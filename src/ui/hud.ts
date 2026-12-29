@@ -17,8 +17,8 @@ import { raceLap } from '../game/data'
 const key = (key: string, title = '') => '<span class="hint"><kbd>' + key + '</kbd>' + title + '</span>'
 const homeTips = (pad: boolean) =>
   pad
-    ? `${key('A')} 出发 <span>·</span> ${key('左摇杆')} 转向 <span>·</span> ${key('RT')} 加速 <span>·</span> ${key('LT')} 刹车`
-    : `${key('W')} 出发 <span>·</span> ${key('A D')} 转向 <span>·</span> ${key('S')} 刹车 <span>·</span> ${key('T')} 观光`
+    ? `${key('A')} 出发 <span>·</span> ${key('左摇杆')} 转向 <span>·</span> ${key('RT')} 加速 <span>·</span> ${key('RB')} 参赛`
+    : `${key('W')} 出发 <span>·</span> ${key('A D')} 转向 <span>·</span> ${key('S')} 刹车 <span>·</span> ${key('E')} 参赛`
 const driveTips = (pad: boolean) =>
   pad
     ? key('RT / LT', '加减速') + key('B', '漂移') + key('A', '氮气') + key('LB', '倒带') + key('X', '复位')
@@ -32,7 +32,7 @@ export const logo =
 const home = `
   <div class="home-art">${logo}
     <div class="home-actions">
-      ${btn('drive', 'play', '自由驾驶', 'action primary go')}${btn('map', 'map', '世界地图', 'action night')}
+      ${btn('drive', 'play', '自由驾驶', 'action primary go')}${btn('sprint', 'flag', '快速比赛', 'action sprint')}${btn('map', 'map', '世界地图', 'action night')}
     </div>
     <div class="home-tip" id="home-tip">${homeTips(false)}</div>
   </div>

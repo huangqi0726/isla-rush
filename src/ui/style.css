@@ -312,6 +312,32 @@ button,
 .home-actions .go {
   font-size: 1.255rem;
 }
+.home-actions .sprint {
+  background: #fff1cf;
+}
+@media (max-width: 1000px) {
+  .home-actions .action {
+    padding-inline: 0.94em;
+  }
+}
+@media (max-width: 600px) {
+  .home-actions {
+    gap: 0.586rem;
+  }
+  .home-art .home-actions .action {
+    font-size: clamp(12px, 3.55vw, 16px);
+    padding-inline: 0.76em;
+    gap: 0.31em;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 360px) {
+  .home-art .home-actions .action {
+    flex-direction: column;
+    gap: 0.15em;
+    min-width: 28vw;
+  }
+}
 .home-tip {
   display: flex;
   gap: 0.4rem;

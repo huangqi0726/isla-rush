@@ -89,6 +89,10 @@ export class Session {
         }
         return true
       }
+      if (key === 'KeyQ' && sim.intro) {
+        this.act('sprint')
+        return true
+      }
       if (confirm && sim.intro) {
         this.act('drive')
         return true
@@ -218,7 +222,7 @@ export class Session {
     }
     if (s.intro) {
       if (['Enter', 'Space', 'KeyW', 'KeyS', 'ArrowUp', 'ArrowDown'].includes(code)) this.act('drive')
-      if (code === 'KeyE') s.startRace(0)
+      if (code === 'KeyE') this.act('sprint')
       return
     }
     if (code === 'KeyR') s.reset()
@@ -267,6 +271,9 @@ export class Session {
           sim.save.charm = n
           pan.garage()
         }
+        break
+      case 'sprint':
+        if (sim.intro && !sim.panel) sim.startRace(0)
         break
       case 'drive':
         if (sim.intro) sim.leaveCamp()
