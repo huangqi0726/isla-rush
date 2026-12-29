@@ -467,7 +467,7 @@ export class Session {
     this.course.update(sim)
     this.lights.update(this.view.camera, sim, motion)
     this.hud.update(sim, now)
-    this.audio.update(sim)
+    this.audio.update(sim, this.view.scenery.metro.trains, this.view.camera.quaternion)
     this.view.portrait =
       sim.intro || panel === 'garage' || panel === 'photo' || panel === 'results' || panel === 'report'
     this.view.rush = this.view.portrait ? 0 : clamp((Math.abs(sim.car.speed) - 45) / 53 + this.camera.boost * 0.547)

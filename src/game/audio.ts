@@ -1,25 +1,147 @@
-import { clamp } from '../core/math'
+import { clamp, damp, randomSeed } from '../core/math'
+import {
+  bridgePanel,
+  contactSound,
+  geothermal,
+  listenerRight,
+  motors,
+  passingTrain,
+  powertrain,
+  waterside,
+  type Train,
+  type Orientation,
+} from './ambience'
 import type { Cue, Simulation } from './sim'
 
-/** The motor follows crank speed and gear shifts. The radio stays on its own gain path. */
+/** A fixed set of audio-rate sources. Motion controls just smooth their parameters. */
+function createMix(ac: AudioContext) {
+  const gain = (v: number) => {
+    const g = ac.createGain()
+    g.gain.value = v
+    return g
+  }
+  const master = gain(0.585)
+  const comp = ac.createDynamicsCompressor()
+  comp.threshold.value = -11
+  comp.ratio.value = 5
+  comp.release.value = 0.15
+  master.connect(comp).connect(ac.destination)
+  // Panels and rewind fade the entire outside world, leaving UI feedback and the radio independent.
+  const world = gain(0)
+  world.connect(master)
+
+  const motor = gain(0),
+    body = gain(0),
+    exhaust = ac.createBiquadFilter()
+  exhaust.type = 'lowpass'
+  exhaust.frequency.value = 418
+  exhaust.Q.value = 0.621
+  exhaust.connect(motor).connect(world)
+  const firing = ac.createOscillator(),
+    crank = ac.createOscillator()
+  firing.connect(exhaust)
+  crank.connect(body).connect(exhaust)
+  const wave = (partials: number[]) =>
+    ac.createPeriodicWave(new Float32Array(partials.length), new Float32Array(partials))
+  const timbres = motors.map(m => ({ firing: wave(m.harmonics), crank: wave(m.crank) }))
+
+  // Different offsets and loop lengths keep wind, spray and rolling noise decorrelated.
+  // Bake the short gravel impulses once instead of allocating a source for each grain.
+  const rng = randomSeed(1711)
+  const noise = ac.createBuffer(1, Math.floor(ac.sampleRate * 3.73), ac.sampleRate)
+  const gravel = ac.createBuffer(1, Math.floor(ac.sampleRate * 2.83), ac.sampleRate)
+  const white = noise.getChannelData(0),
+    grains = gravel.getChannelData(0)
+  for (let i = 0; i < white.length; i++) white[i] = rng() * 2 - 1
+  const decay = Math.exp(-1 / (ac.sampleRate * 0.0037))
+  let burst = 0
+  for (let i = 0; i < grains.length; i++) {
+    burst = rng() < 68 / ac.sampleRate ? 0.3 + rng() * 0.7 : burst * decay
+    grains[i] = (rng() * 2 - 1) * (0.19 + 0.81 * burst)
+  }
+  const loop = (buffer: AudioBuffer, offset: number, rate: number) => {
+    const source = ac.createBufferSource()
+    source.buffer = buffer
+    source.loop = true
+    source.playbackRate.value = rate
+    source.start(0, offset)
+    return source
+  }
+  const wind = loop(noise, 0, 1),
+    terrain = loop(noise, 1.34, 0.84),
+    grit = loop(gravel, 0, 1)
+  const distant = loop(noise, 2.58, 0.72)
+  const pan = () => {
+    const p = ac.createStereoPanner()
+    p.connect(world)
+    return p
+  }
+  const water = pan(),
+    train = pan(),
+    vent = pan()
+  const band = (source: AudioNode, hz: number, q: number, out: AudioNode = world) => {
+    const filter = ac.createBiquadFilter(),
+      level = gain(0)
+    filter.type = 'bandpass'
+    filter.frequency.value = hz
+    filter.Q.value = q
+    source.connect(filter).connect(level).connect(out)
+    return { hz: filter.frequency, gain: level.gain }
+  }
+  const intake = gain(0)
+  terrain.connect(intake).connect(exhaust)
+  firing.start()
+  crank.start()
+  return {
+    master,
+    world,
+    noise,
+    motor: motor.gain,
+    cutoff: exhaust.frequency,
+    intake: intake.gain,
+    body: body.gain,
+    firing,
+    crank,
+    timbres,
+    gritRate: grit.playbackRate,
+    air: band(wind, 328, 0.52),
+    rain: band(wind, 1750, 0.7),
+    roll: band(terrain, 418, 0.83),
+    grain: band(grit, 1400, 0.67),
+    skid: band(terrain, 1360, 3.2),
+    wash: band(distant, 391, 0.54, water),
+    foam: band(wind, 1550, 0.57, water),
+    waterPan: water.pan,
+    rumble: band(distant, 238, 0.75, train),
+    wheels: band(terrain, 1050, 3.4, train),
+    trainPan: train.pan,
+    fumarole: band(terrain, 129, 0.62, vent).gain,
+    steam: band(distant, 1630, 0.62, vent).gain,
+    ventPan: vent.pan,
+    sources: [firing, crank, wind, terrain, grit, distant],
+  }
+}
+
 export class AudioEngine {
   ctx?: AudioContext
-  master?: GainNode
-  motor?: GainNode
-  crank?: OscillatorNode
-  sub?: OscillatorNode
-  exhaust?: BiquadFilterNode
-  air?: GainNode
-  skid?: GainNode
-  rainfall?: GainNode
-  drizzle?: BiquadFilterNode
-  scratch?: BiquadFilterNode
-  noise?: AudioBuffer
+  private mix?: ReturnType<typeof createMix>
+  private voices = new Map<AudioScheduledSourceNode, () => void>()
+  private halted = false
+  private live = false
+  private model = -1
+  private cut = -1
+  private lastUpdate = -1
+  private lastHorn = -1
+  private lastShift = -1
+  private lastSeam = -1
+  private gear = 0
+  private deck = 0
+  private trainRange = 152
+  private approach = 0
   radio = new Audio(__ISLA_AUDIO__)
   radioReady = false
   enabled = true
   music = true
-  private lastHorn = 0
   constructor() {
     this.radio.loop = true
     this.radio.preload = 'none'
@@ -28,18 +150,24 @@ export class AudioEngine {
   unlock(enabled: boolean, music: boolean) {
     this.enabled = enabled
     this.music = music
-    if (!enabled) {
-      this.radio.pause()
+    if (!enabled || document.hidden) {
+      this.halt()
       return
     }
     if (!this.ctx) {
       try {
-        this.setup()
+        this.ctx = new AudioContext({ latencyHint: 'interactive' })
+        this.mix = createMix(this.ctx)
       } catch {
+        this.dispose()
         return
       }
     }
-    if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => {})
+    if (this.halted || this.ctx.state !== 'running') {
+      void this.ctx.resume().catch(() => {})
+      this.mix?.master.gain.setTargetAtTime(0.585, this.ctx.currentTime, 0.014)
+    }
+    this.halted = false
     if (music && this.radio.paused)
       void this.radio
         .play()
@@ -49,110 +177,92 @@ export class AudioEngine {
         .catch(() => {})
     if (!music) this.radio.pause()
   }
-  private setup() {
-    const ac = (this.ctx = new AudioContext({ latencyHint: 'interactive' }))
-    const gain = (v: number) => {
-      const g = ac.createGain()
-      g.gain.value = v
-      return g
+  private halt() {
+    this.radio.pause()
+    if (!this.ctx || this.halted) return
+    this.halted = true
+    this.live = false
+    const t = this.ctx.currentTime
+    for (const node of [this.mix?.master, this.mix?.world]) {
+      node?.gain.cancelScheduledValues(t)
+      node?.gain.setValueAtTime(0, t)
     }
-    const master = (this.master = gain(0.54))
-    const comp = ac.createDynamicsCompressor()
-    comp.threshold.value = -11
-    comp.ratio.value = 5
-    comp.release.value = 0.15
-    master.connect(comp).connect(ac.destination)
-    const motor = (this.motor = gain(0))
-    const f = (this.exhaust = ac.createBiquadFilter())
-    f.type = 'lowpass'
-    f.frequency.value = 418
-    f.Q.value = 0.621
-    f.connect(motor).connect(master)
-    const engine = (harmonics: number[], freq: number, vol: number) => {
-      const osc = ac.createOscillator()
-      osc.setPeriodicWave(ac.createPeriodicWave(new Float32Array(harmonics.length), new Float32Array(harmonics)))
-      osc.frequency.value = freq
-      const pre = gain(vol)
-      osc.connect(pre).connect(f)
-      osc.start()
-      return osc
+    // A suspended audio clock freezes tails. Remove them before the next resume.
+    for (const [source, release] of this.voices) {
+      source.stop()
+      release()
     }
-    this.crank = engine([0, 0.4, 1, 0.26, 0.58, 0.26, 0.23, 0.15, 0.17, 0.115, 0.135, 0.08, 0.06, 0.1, 0.08], 58, 1)
-    this.sub = engine([0, 0.92, 0.6, 0.54, 0.33, 0.48, 0.13, 0.31, 0.13, 0.12, 0.12, 0.25, 0.15], 31, 0.622)
-    const b = (this.noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate))
-    const data = b.getChannelData(0)
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
-    const wind = ac.createBufferSource()
-    wind.buffer = b
-    wind.loop = true
-    wind.start()
-    const air = (this.air = gain(0))
-    const band = ac.createBiquadFilter()
-    band.frequency.value = 517
-    band.Q.value = 0.34
-    band.type = 'lowpass'
-    wind.connect(band).connect(air).connect(master)
-    const rain = (this.rainfall = gain(0))
-    const high = (this.drizzle = ac.createBiquadFilter())
-    high.type = 'bandpass'
-    high.frequency.value = 2170
-    high.Q.value = 0.637
-    wind.connect(high).connect(rain).connect(master)
-    const scratch = (this.scratch = ac.createBiquadFilter())
-    scratch.type = 'bandpass'
-    scratch.frequency.value = 1560
-    scratch.Q.value = 2.144
-    this.skid = gain(0)
-    wind.connect(scratch).connect(this.skid).connect(master)
-    const hiss = gain(0.127)
-    wind.connect(hiss).connect(f)
+    void this.ctx.suspend().catch(() => {})
   }
-  private beep(f: number, to: number, l: number, v: number, type: OscillatorType = 'sine', delay = 0) {
-    if (!this.ctx || !this.master) return
-    const a = this.ctx,
-      t = a.currentTime + delay
-    const o = a.createOscillator(),
-      g = a.createGain()
+  dispose() {
+    this.halt()
+    for (const source of this.mix?.sources ?? []) {
+      source.stop()
+      source.disconnect()
+    }
+    void this.ctx?.close().catch(() => {})
+    this.ctx = this.mix = undefined
+    this.model = -1
+  }
+  private play(
+    source: AudioScheduledSourceNode,
+    t: number,
+    length: number,
+    peak: number,
+    filter?: BiquadFilterNode,
+    moving = false
+  ) {
+    if (!this.ctx || !this.mix || this.voices.size >= 24) return
+    const level = this.ctx.createGain()
+    level.gain.setValueAtTime(0.0001, t)
+    level.gain.exponentialRampToValueAtTime(peak, t + (filter ? 0.016 : 0.008))
+    level.gain.exponentialRampToValueAtTime(0.0001, t + length)
+    const out = filter ? source.connect(filter) : source
+    out.connect(level).connect(moving ? this.mix.world : this.mix.master)
+    const release = () => {
+      source.onended = null
+      source.disconnect()
+      filter?.disconnect()
+      level.disconnect()
+      this.voices.delete(source)
+    }
+    this.voices.set(source, release)
+    source.onended = release
+    source.start(t)
+    source.stop(t + length + 0.011)
+  }
+  private beep(f: number, to: number, l: number, v: number, type: OscillatorType = 'sine', moving = false) {
+    if (!this.ctx) return
+    const t = this.ctx.currentTime,
+      o = this.ctx.createOscillator()
     o.type = type
     o.frequency.setValueAtTime(f, t)
     o.frequency.exponentialRampToValueAtTime(to, t + l)
-    g.gain.setValueAtTime(0.0001, t)
-    g.gain.exponentialRampToValueAtTime(v, t + 0.008)
-    g.gain.exponentialRampToValueAtTime(0.0001, t + l)
-    o.connect(g).connect(this.master)
-    o.start(t)
-    o.stop(t + l + 0.011)
+    this.play(o, t, l, v, undefined, moving)
   }
-  private hiss(f: number, to: number, l: number, v: number) {
-    if (!this.ctx || !this.master || !this.noise) return
-    const a = this.ctx,
-      t = a.currentTime
-    const o = a.createBufferSource(),
-      g = a.createGain(),
-      b = a.createBiquadFilter()
-    o.buffer = this.noise
+  private hiss(f: number, to: number, l: number, v: number, moving = false, delay = 0) {
+    if (!this.ctx || !this.mix) return
+    const t = this.ctx.currentTime + delay,
+      o = this.ctx.createBufferSource(),
+      b = this.ctx.createBiquadFilter()
+    o.buffer = this.mix.noise
     b.type = 'lowpass'
     b.frequency.setValueAtTime(f, t)
     b.frequency.exponentialRampToValueAtTime(to, t + l)
-    g.gain.setValueAtTime(0.0001, t)
-    g.gain.exponentialRampToValueAtTime(v, t + 0.022)
-    g.gain.exponentialRampToValueAtTime(0.0001, t + l)
-    o.connect(b).connect(g).connect(this.master)
-    o.start(t)
-    o.stop(t + l)
+    this.play(o, t, l, v, b, moving)
   }
   cue(c: Cue, power = 1) {
-    if (!this.enabled || !this.ctx) return
+    if (!this.enabled || !this.ctx || this.halted || document.hidden) return
     switch (c) {
       case 'horn':
         if (this.ctx.currentTime - this.lastHorn < 0.3) return
         this.lastHorn = this.ctx.currentTime
-        this.beep(384, 367, 0.49, 0.213, 'square')
-        this.beep(308, 299, 0.475, 0.21, 'triangle')
+        this.beep(384, 367, 0.49, 0.213, 'square', true)
+        this.beep(308, 299, 0.475, 0.21, 'triangle', true)
         break
       case 'start':
-        this.beep(51, 124, 0.41, 0.34, 'triangle')
-        this.hiss(713, 157, 0.57, 0.337)
+        this.beep(51, 124, 0.41, 0.34, 'triangle', true)
+        this.hiss(713, 157, 0.57, 0.337, true)
         break
       case 'click':
         this.beep(731, 498, 0.084, 0.121)
@@ -180,20 +290,20 @@ export class AudioEngine {
         this.beep(347, 1364, 0.963, 0.29, 'triangle')
         break
       case 'cone':
-        this.hiss(1640, 516, 0.213, 0.238)
-        this.beep(185, 57, 0.193, 0.241, 'triangle')
+        this.hiss(1640, 516, 0.213, 0.238, true)
+        this.beep(185, 57, 0.193, 0.241, 'triangle', true)
         break
       case 'boost':
-        this.hiss(3424, 521, 0.796, 0.46)
-        this.beep(109, 42, 0.48, 0.256)
+        this.hiss(3424, 521, 0.796, 0.46, true)
+        this.beep(109, 42, 0.48, 0.256, 'sine', true)
         break
       case 'crash':
-        this.hiss(2371, 321, 0.471, 0.197 + clamp(power / 29) * 0.658)
-        this.beep(128, 21, 0.379, 0.41, 'triangle')
+        this.hiss(2371, 321, 0.471, 0.197 + clamp(power / 29) * 0.658, true)
+        this.beep(128, 21, 0.379, 0.41, 'triangle', true)
         break
       case 'land':
-        this.hiss(1041, 189, 0.558, 0.46)
-        this.beep(92, 33, 0.443, 0.39)
+        this.hiss(1041, 189, 0.558, 0.46, true)
+        this.beep(92, 33, 0.443, 0.39, 'sine', true)
         break
       case 'reset':
       case 'rewind':
@@ -202,45 +312,115 @@ export class AudioEngine {
         break
     }
   }
-  update(sim: Simulation) {
+  update(sim: Simulation, trains: readonly Train[] = [], orientation?: Orientation) {
     this.enabled = sim.save.prefs.sound
     this.music = sim.save.prefs.music
-    const a = this.ctx
-    if (!a || !this.master) return
-    const d = sim.car,
-      t = a.currentTime,
-      paused = !!sim.panel,
-      hidden = document.hidden
-    const param = (p: AudioParam | undefined, v: number, l = 0.069) => p?.setTargetAtTime(v, t, l)
-    param(this.master.gain, this.enabled && !hidden ? 0.585 : 0)
-    const rpm = (d.rpm * 6230 + 486) * (sim.save.model === 2 ? 0.867 : 1)
-    param(this.crank?.frequency, rpm / 29, 0.047)
-    param(this.sub?.frequency, rpm / 60.16, 0.052)
-    param(this.exhaust?.frequency, 215 + rpm * 0.263, 0.081)
-    const speed = clamp(Math.abs(d.speed) / 57)
-    param(
-      this.motor?.gain,
-      paused || sim.rewind ? 0 : sim.intro ? 0.038 : (d.shift > 0 ? 0.112 : 0.209) + d.rpm * 0.101
-    )
-    param(this.air?.gain, paused || sim.rewind ? 0 : speed * 0.515 + (d.boosting ? 0.371 : 0))
-    const drops = sim.climate.rain,
-      wet = sim.climate.wet
-    param(this.rainfall?.gain, (paused ? 0.031 : 0.159) * (drops * 0.81 + wet * speed * 0.54), 0.188)
-    param(this.drizzle?.frequency, 1548 + speed * 791 + Math.sin(t * 1.373) * 133, 0.122)
-    const drift = d.drift || (d.braking && d.speed > 10)
-    param(this.scratch?.frequency, drift ? 1487 + Math.sin(t * 21) * 111 : 422)
-    param(
-      this.skid?.gain,
-      paused || d.flight || sim.rewind ? 0 : drift ? 0.326 : d.surface === 'road' ? 0 : speed * 0.316
-    )
-    const volume = hidden || !this.enabled || !this.music ? 0 : paused ? 0.054 : sim.intro ? 0.102 : 0.162
+    if (!this.enabled || document.hidden) {
+      if (!this.halted) this.halt()
+      return
+    }
+    const a = this.ctx,
+      g = this.mix
+    if (!a || !g || this.halted) return
+    const volume = !this.music ? 0 : sim.panel ? 0.054 : sim.intro ? 0.102 : 0.162
     this.radio.volume += clamp(volume - this.radio.volume, -0.008, 0.008)
-    if (!this.enabled || !this.music) this.radio.pause()
+    if (!this.music && !this.radio.paused) this.radio.pause()
+
+    const t = a.currentTime,
+      d = sim.car
+    if (!sim.driving || sim.rewind) {
+      if (this.live) g.world.gain.setTargetAtTime(0, t, 0.011)
+      this.live = false
+      return
+    }
+    const dt = t - this.lastUpdate
+    const reset = !this.live || sim.cameraCut !== this.cut || dt > 0.2
+    // The audio graph interpolates between targets, even on high-refresh displays.
+    if (!reset && dt < 1 / 64 && d.gear === this.gear) return
+    this.lastUpdate = t
+    this.cut = sim.cameraCut
+    const param = (p: AudioParam, value: number, tau = 0.062) => {
+      if (!this.live) p.setValueAtTime(value, t)
+      else p.setTargetAtTime(value, t, tau)
+    }
+    const model = sim.save.model
+    if (model !== this.model) {
+      this.model = model
+      g.firing.setPeriodicWave(g.timbres[model].firing)
+      g.crank.setPeriodicWave(g.timbres[model].crank)
+      param(g.body, motors[model].body)
+    }
+    const engine = powertrain(d, model, t)
+    param(g.firing.frequency, engine.firing, 0.026)
+    param(g.crank.frequency, engine.crank, 0.026)
+    param(g.cutoff, engine.cutoff, 0.043)
+    param(g.motor, engine.gain, d.shift ? 0.014 : 0.052)
+    param(g.intake, engine.intake)
+
+    const speed = Math.abs(d.speed),
+      fast = clamp(speed / 68)
+    const panel = d.surface === 'road' && !d.flight ? bridgePanel(d) : 0
+    if (!reset && !d.flight && speed > 7) {
+      if (this.gear > 0 && Math.abs(d.gear - this.gear) === 1 && t - this.lastShift > 0.32) {
+        const up = d.gear > this.gear
+        this.hiss(up && model === 1 ? 1830 : 790, 150, up ? 0.149 : 0.091, up ? 0.29 : 0.21, true)
+        this.beep(up ? 101 : 71, up ? 56 : 119, 0.111, 0.072, 'triangle', true)
+        this.lastShift = t
+      }
+      if (panel !== this.deck && t - this.lastSeam > 0.32) {
+        // The second axle follows the first at the actual speed over a joint.
+        this.hiss(530, 92, 0.13, 0.25 + 0.22 * fast, true)
+        this.hiss(417, 85, 0.112, 0.17 + 0.17 * fast, true, 2.65 / speed)
+        this.lastSeam = t
+      }
+    }
+    this.gear = d.gear
+    this.deck = panel
+
+    const c = sim.climate
+    const surface = contactSound(d, c.wet, !!panel)
+    param(g.roll.gain, surface.body, 0.041)
+    param(g.roll.hz, surface.bodyHz)
+    param(g.grain.gain, surface.grain, 0.044)
+    param(g.grain.hz, surface.grainHz)
+    param(g.gritRate, surface.rate)
+    param(g.skid.hz, surface.scrubHz + 86 * Math.sin(t * 22), 0.035)
+    param(g.skid.gain, surface.scrub, 0.038)
+    const gust = c.wind * (0.79 + 0.21 * Math.sin(t * 0.83 + Math.sin(t * 0.53)))
+    param(
+      g.air.gain,
+      fast * (0.285 + (panel ? 0.108 : 0)) + gust * (0.05 + 0.073 * c.dust) + (d.boosting ? 0.201 : 0)
+    )
+    param(g.air.hz, 188 + 217 * fast + gust * 106)
+    param(g.rain.gain, c.rain * (0.119 + 0.041 * fast), 0.18)
+    param(g.rain.hz, 1518 + fast * 762 + Math.sin(t * 1.373) * 133, 0.12)
+
+    const right = listenerRight(d.h, orientation)
+    const water = waterside(d, right, c, t)
+    param(g.wash.gain, water.wash, 0.183)
+    param(g.foam.gain, water.foam, 0.141)
+    param(g.waterPan, water.pan, 0.107)
+    const vent = geothermal(d, right, t)
+    param(g.fumarole, vent.rumble, 0.128)
+    param(g.steam, vent.steam, 0.094)
+    param(g.ventPan, vent.pan, 0.132)
+
+    const rail = passingTrain(d, right, trains)
+    const closing = reset || dt <= 0 ? 0 : clamp((this.trainRange - rail.range) / dt, -76, 76)
+    this.approach = reset ? 0 : damp(this.approach, closing, 15, dt)
+    this.trainRange = rail.range
+    const doppler = 343 / (343 - this.approach)
+    const moving = sim.journey?.id === 3 && sim.journey.count > 0 ? 0 : 1
+    param(g.rumble.hz, 238 * doppler)
+    param(g.wheels.hz, 1050 * doppler)
+    param(g.rumble.gain, rail.rumble * moving, 0.059)
+    param(g.wheels.gain, rail.wheels * moving, 0.028)
+    param(g.trainPan, rail.pan, 0.053)
+    if (!this.live) g.world.gain.setTargetAtTime(1, t, 0.033)
+    this.live = true
   }
   muteOnHide() {
-    if (document.hidden) {
-      this.radio.pause()
-      void this.ctx?.suspend()
-    } else if (this.ctx) this.unlock(this.enabled, this.music)
+    if (document.hidden) this.halt()
+    else if (this.ctx) this.unlock(this.enabled, this.music)
   }
 }

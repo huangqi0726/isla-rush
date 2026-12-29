@@ -1,0 +1,196 @@
+import { falls } from '../core/features'
+import { coastDistance } from '../core/land'
+import { clamp, dist, mix, smooth, type Point } from '../core/math'
+import { bridges } from '../core/roads'
+import { waterfront } from '../core/world'
+import type { Climate } from './climate'
+import type { Driver } from './drive'
+
+// Firing pulses per revolution, crank resonances and exhaust harmonics, in carSpecs order.
+// Both oscillators stay phase-continuous through shifts, including on a held throttle.
+export const motors = [
+  {
+    // Comet GT, even six
+    idle: 920,
+    limit: 7240,
+    pulses: 3,
+    cutoff: 1280,
+    body: 0.65,
+    harmonics: [0, 1, 0.65, 0.29, 0.4, 0.14, 0.12, 0.12, 0.08, 0.04],
+    crank: [0, 0.43, 1, 0.07, 0.45, 0.26, 0.09, 0.32, 0.16, 0.23],
+  },
+  {
+    // Zephyr RS, rougher four with an open intake
+    idle: 1060,
+    limit: 7770,
+    pulses: 2,
+    cutoff: 1690,
+    body: 0.48,
+    harmonics: [0, 0.66, 1, 0.23, 0.53, 0.41, 0.08, 0.23, 0.11, 0.17, 0.16],
+    crank: [0, 0.45, 0.25, 1, 0.31, 0.37, 0.37, 0.16, 0.24, 0.31],
+  },
+  {
+    // Fox R4, low-revving, uneven pickup rumble
+    idle: 790,
+    limit: 5330,
+    pulses: 2,
+    cutoff: 970,
+    body: 0.83,
+    harmonics: [0, 1, 0.46, 0.71, 0.19, 0.22, 0.3, 0.1, 0.14, 0.09],
+    crank: [0, 0.84, 0.25, 1, 0.14, 0.85, 0.18, 0.56, 0.19, 0.2],
+  },
+  {
+    // Lumen X, high-revving flat-plane eight
+    idle: 1140,
+    limit: 8890,
+    pulses: 4,
+    cutoff: 1830,
+    body: 0.74,
+    harmonics: [0, 1, 0.48, 0.36, 0.18, 0.16, 0.09, 0.045],
+    crank: [0, 0.32, 1, 0.12, 0.13, 0.18, 0.46, 0.25, 0.12],
+  },
+]
+
+export function powertrain(car: Driver, model: number, t: number) {
+  const voice = motors[model]
+  const speed = Math.abs(car.speed)
+  const rev = car.gear < 0 ? 0.72 * clamp(speed / 16) : clamp((car.rpm - 0.128) / 0.872)
+  // Dive is the filtered longitudinal acceleration from drive(). Account for slopes
+  // so coasting downhill doesn't sound like opening the throttle.
+  const effort = (car.dive / 0.00295 + (speed > 1.66 ? Math.sin(car.pitch) * 9.81 : 0)) * Math.sign(car.speed)
+  const load = car.braking ? 0 : car.boosting ? 1 : car.gear === 0 ? rev : smooth(-1.6, 7.6, effort)
+  const idle = 1 - smooth(0, 0.14, rev)
+  const flutter = (Math.sin(t * 5.13) + 0.48 * Math.sin(t * 13.73)) * (0.002 + 0.013 * idle)
+  const crank = (mix(voice.idle, voice.limit, rev) * (1 + flutter)) / 60
+  const torque = car.shift > 0 ? 0.42 : car.flight ? 0.66 : 1
+  return {
+    crank,
+    firing: crank * voice.pulses,
+    cutoff: 203 + voice.cutoff * (0.22 + 0.78 * rev) * (0.59 + 0.49 * load) * torque,
+    gain: (0.048 + 0.072 * (1 - idle) + 0.05 * rev + 0.121 * load) * torque,
+    intake: (0.052 + load * (model === 1 ? 0.58 : 0.31)) * torque,
+  }
+}
+
+// Contact patch resonance, loose grains, and lateral scrub vary independently.
+const surfaces: Record<string, { roll: number; grit: number; body: number; grain: number; slide: number }> = {
+  road: { roll: 510, grit: 1490, body: 0.19, grain: 0.053, slide: 1 },
+  dirt: { roll: 354, grit: 1280, body: 0.29, grain: 0.41, slide: 0.52 },
+  grass: { roll: 405, grit: 1940, body: 0.22, grain: 0.24, slide: 0.34 },
+  loam: { roll: 288, grit: 920, body: 0.34, grain: 0.35, slide: 0.4 },
+  sand: { roll: 469, grit: 1670, body: 0.29, grain: 0.21, slide: 0.29 },
+  snow: { roll: 228, grit: 708, body: 0.29, grain: 0.26, slide: 0.31 },
+  ice: { roll: 641, grit: 2090, body: 0.12, grain: 0.095, slide: 0.75 },
+  water: { roll: 512, grit: 1860, body: 0.41, grain: 0.47, slide: 0.11 },
+}
+
+export function contactSound(car: Driver, wet: number, onBridge: boolean) {
+  const patch = surfaces[car.shallow ? 'water' : car.surface] ?? surfaces.dirt
+  const speed = Math.abs(car.speed)
+  const fast = clamp(speed / 68)
+  const roll = car.flight ? 0 : smooth(0, 4, speed) * (0.28 + 0.72 * Math.sqrt(fast))
+  const spray = car.shallow ? 0 : wet * (car.surface === 'road' ? 1 : 0.4)
+  const slide = Math.max(smooth(0.11, 0.46, Math.abs(car.slip)), car.slide, car.braking ? 0.52 : 0)
+  return {
+    body: roll * (patch.body + (onBridge ? 0.08 : 0)),
+    bodyHz: patch.roll * (0.65 + 0.85 * fast) * (onBridge ? 0.61 : 1),
+    grain: roll * (patch.grain + spray * 0.23),
+    grainHz: patch.grit * (0.77 + 0.42 * fast) + 170 * spray,
+    rate: 0.51 + 1.14 * fast,
+    scrub: roll * smooth(3, 12, speed) * slide * patch.slide * (0.43 - wet * 0.14),
+    scrubHz: (car.surface === 'ice' ? 1720 : 906) + 367 * fast + 284 * slide,
+  }
+}
+
+// The straight decks in view/bridges.ts start 16 m in and use panels up to 96 m long.
+const decks = bridges.map(road => {
+  const p = road.points[0]
+  const length = road.length - 32
+  return {
+    p,
+    length,
+    width: road.width / 2 + 0.7,
+    sn: Math.sin(p.h),
+    cs: Math.cos(p.h),
+    panel: length / Math.ceil(length / 96),
+  }
+})
+export function bridgePanel(car: Point) {
+  for (const b of decks) {
+    const dx = car.x - b.p.x,
+      dz = car.z - b.p.z
+    if (Math.abs(dx * b.cs + dz * b.sn) > b.width) continue
+    const s = dx * b.sn - dz * b.cs - 16
+    if (s >= 0 && s < b.length) return 1 + Math.floor(s / b.panel)
+  }
+  return 0
+}
+
+export type Orientation = { x: number; y: number; z: number; w: number }
+export type Train = { visible: boolean; position: Point & { y: number } }
+
+// Project the camera's local right vector onto the map, including reverse and orbit views.
+export function listenerRight(h: number, q?: Orientation): Point {
+  if (!q) return { x: Math.cos(h), z: Math.sin(h) }
+  return { x: 1 - 2 * (q.y * q.y + q.z * q.z), z: 2 * (q.x * q.z - q.y * q.w) }
+}
+
+export function passingTrain(car: Driver, right: Point, trains: readonly Train[]) {
+  let range = 152,
+    pan = 0,
+    clatter = 0
+  for (const { visible, position: p } of trains) {
+    if (!visible) continue
+    // The origin is the leading car. Centre the sound on the four-car consist.
+    const dx = p.x - car.x,
+      dz = p.z - 1.5 * 12.36 - car.z
+    const distance = Math.hypot(dx, dz, p.y - car.y - 1.4)
+    if (distance >= range) continue
+    range = distance
+    pan = (0.85 * (dx * right.x + dz * right.z)) / Math.max(16, distance)
+    const phase = Math.cos((dz * Math.PI * 2) / 12.36)
+    clatter = smooth(0.26, 1, phase) + 0.68 * smooth(-0.56, -1, phase)
+  }
+  const level = smooth(152, 13, range) ** 2
+  return { range, pan, rumble: level * (0.38 + 0.14 * clatter), wheels: level * (0.076 + 0.154 * clatter) }
+}
+
+const crater = { x: 3092, z: 2422 }
+const springs = { x: 2042, z: 2842 }
+export function geothermal(car: Point, right: Point, t: number) {
+  const lava = smooth(436, 158, dist(car, crater))
+  const geyser = smooth(209, 43, dist(car, springs))
+  if (!lava && !geyser) return { rumble: 0, steam: 0, pan: 0 }
+  const source = lava ? crater : springs
+  const across = (source.x - car.x) * right.x + (source.z - car.z) * right.z
+  const pressure = Math.sin(1.91 * t + Math.sin(0.63 * t)) + 0.4 * Math.sin(3.37 * t)
+  const pulse = smooth(-0.12, 1.3, pressure)
+  return {
+    rumble: lava * (0.31 + 0.25 * pulse) + geyser * 0.079,
+    steam: lava * (0.019 + 0.037 * pulse) + geyser * (0.036 + 0.149 * pulse),
+    pan: (0.69 * across) / Math.max(37, dist(car, source)),
+  }
+}
+
+export function waterside(car: Driver, right: Point, climate: Climate, t: number) {
+  const { x, y, z } = car
+  const shore = Math.abs(coastDistance(x, z))
+  const surf = smooth(109, 6, shore) * smooth(62, 9, y)
+  const distance = dist(car, falls)
+  const cascade = smooth(216, 45, distance)
+  if (!surf && !cascade) return { wash: 0, foam: 0, pan: 0 }
+  const lake = waterfront(climate.region, x, z) < 142
+  const wave = 0.5 + 0.34 * Math.sin(t * 0.88 + Math.sin(t * 0.31)) + 0.16 * Math.sin(t * 1.54)
+  const swell = surf * (lake ? 0.39 : 1) * (0.77 + 0.49 * climate.wind) * (0.24 + wave * 0.76)
+  const pan = clamp(
+    (coastDistance(x - right.x * 8, z - right.z * 8) - coastDistance(x + right.x * 8, z + right.z * 8)) / 16,
+    -1,
+    1
+  )
+  const fallsPan = ((falls.x - x) * right.x + (falls.z - z) * right.z) / Math.max(distance, 24)
+  return {
+    wash: swell * 0.3 + cascade * (0.29 + 0.032 * Math.sin(t * 2.11)),
+    foam: (swell * wave * 0.16 + cascade * 0.17) * (1 - 0.17 * climate.night),
+    pan: mix(pan * 0.6, fallsPan * 0.78, cascade),
+  }
+}
