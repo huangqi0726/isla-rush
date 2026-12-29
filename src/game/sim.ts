@@ -246,7 +246,7 @@ export class Simulation {
     this.run = createRace(this.race)
     this.results = null
     this.nav = null
-    this.car = driver(segmentPose(this.race.path, -21.49, this.race.solo ? 0 : 2.58))
+    this.car = driver(segmentPose(this.race.path, this.run.progress, this.race.solo ? 0 : 2.58))
     this.recording = this.race.solo ? { model: this.save.model, points: [], splits: [] } : null
     if (this.recording) recordGhost(this.recording, this.car, 0)
     this.intro = false

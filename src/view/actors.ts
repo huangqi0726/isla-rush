@@ -353,7 +353,7 @@ export class Actors {
       other.root.position.set(bot.x, elevation(bot) + 0.048, bot.z)
       const turn = angle(-other.root.rotation.y - bot.h)
       other.root.rotation.set(slope.pitch, -bot.h, slope.roll, 'YXZ')
-      other.tick(bot.speed * dt, -turn * 4, 0, turn * 0.761, false, false)
+      other.tick(bot.speed * dt, -turn * 4, 0, turn * 0.761, false, !!bot.braking)
     })
     this.people.update(sim, this.pose)
     this.traffic.update(sim)

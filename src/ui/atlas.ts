@@ -513,7 +513,7 @@ export class Atlas {
       const p = sim.race.path
       stroke(c, p, '#51323f', 25)
       stroke(c, p, '#ffbe2c', 16)
-      for (const rival of sim.run.rivals) dot(c, rival.x, rival.z, 8, '#ed6360', '#371f34', 3)
+      for (const rival of sim.run.rivals) if(!rival.finish) dot(c, rival.x, rival.z, 8, '#ed6360', '#371f34', 3)
       const q = p.at(sim.race.gates[sim.run.gate] ?? p.length)
       dot(c, q.x, q.z, 14, '#ebff5c', '#36273d', 4)
     } else {
