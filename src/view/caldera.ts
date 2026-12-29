@@ -1,3 +1,4 @@
+import { crater } from '../core/outer-islands'
 import * as T from 'three/webgpu'
 import {
   attribute,
@@ -287,7 +288,6 @@ export function calderaModels(): { kit: Record<string, Kit>; emission: Record<st
   }
 }
 
-const crater = { x: 3092, z: 2422 }
 const vents = [
   { x: -7, z: -9, size: 1 },
   { x: 58, z: 43, size: 0.64 },

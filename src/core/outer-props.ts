@@ -1,3 +1,4 @@
+import { registerRim, rimRadius } from './rim'
 import type { ObjectMap } from './objects'
 import { angle, bearing, dist, offset, randomSeed, TAU, type Point } from './math'
 import { highland, volcano, crater, springs, saltFlat, tidalBasin, saltRadius } from './outer-islands'
@@ -32,6 +33,7 @@ export function furnishOuter(map: ObjectMap, reserved: Check, vacant: Check) {
   const random = randomSeed(793406)
   const outside = roads.filter(r => r.region >= 5 && !r.bridge)
   const wild = wildPlaces.filter(w => w.region >= 5)
+  registerRim(map)
   map.addCollider(crater, 136, 'lava', 43, 266)
   const remote = (p: Point, r: number) =>
     trailDistance(p.x, p.z, r) > r + 11.9 && !wild.some(w => dist(p, w.pose) < r + 18)
@@ -42,6 +44,7 @@ export function furnishOuter(map: ObjectMap, reserved: Check, vacant: Check) {
     if (
       p.x > 0 &&
       (dist(p, crater) < 152 + r ||
+        Math.abs(dist(p, crater) - rimRadius) < 9 + r ||
         dist(p, springs) < 81 + r ||
         saltRadius(p.x - volcano.x, p.z - volcano.z) < 258 + r ||
         (tidalBasin(p.x, p.z) > 0.6 && terrainY(p.x, p.z) < 1.0))
@@ -325,7 +328,7 @@ export function furnishOuter(map: ObjectMap, reserved: Check, vacant: Check) {
   }
   // A ring of mineral deposits outside the caldera. The central lava surface is inaccessible.
   for (let i = 0; i < 83; i++) {
-    const p = offset(crater, i * 2.399, 0, 166 + random() * 34)
+    const p = offset(crater, i * 2.399, 0, 160 + random() * 61)
     const kind = i % 5 ? 'sulphur' : 'cinderRock'
     plant(kind, p, 0.56 + random() * 1.341, bearing(p, crater))
   }

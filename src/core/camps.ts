@@ -1,3 +1,5 @@
+import { crater } from './outer-islands'
+import { rimRadius } from './rim'
 import type { ObjectMap } from './objects'
 import { wildPlaces, trailDistance, type WildPlace } from './backcountry'
 import { offset, dist, type Point } from './math'
@@ -12,6 +14,7 @@ export function placeCampProps(map: ObjectMap) {
   for (const place of wildPlaces) {
     const { pose, paths, kind } = place
     const hasRoom = (p: Point, r: number, entry = false) => {
+      if (kind === 'crater' && dist(p, crater) < rimRadius + r + 1) return false
       if (ground(p.x, p.z) < 0.19) return false
       const road = roadNear(p.x, p.z)
       if (road && road.error < road.road.width * 0.5 + r + 0.64) return false
@@ -93,10 +96,10 @@ export function placeCampProps(map: ObjectMap) {
       near('sled', -7.41, 5.023, 1.387, 1.068, 0.141)
     } else {
       near('scope', -5.647, 7.392, 0.726, 2.617, 0.37)
-      near('bench', 7.873, 6.445, 1.74, 1.419, 3.241)
+      near('bench', 7.873, kind === 'crater' ? -6.73 : 6.445, 1.74, 1.419, 3.241)
       near('wind', -12.631, 3.847, 0.671, 8.346, 2.37)
       if (kind === 'summit' || kind === 'cliff' || kind === 'crater' || kind === 'dolmen')
-        near('cairn', 11.927, 11.45, 1.676, 3.21, 0)
+        near('cairn', 11.927, kind === 'crater' ? -8.32 : 11.45, 1.676, 3.21, 0)
       if (kind === 'meadow' || kind === 'dune' || kind === 'pasture' || kind === 'spring')
         near('tent', -13.611, -5.764, 2.67, 3.33, -1.648)
     }

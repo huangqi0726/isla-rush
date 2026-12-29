@@ -993,7 +993,7 @@ export function outerElevation(id: number, u: number, v: number) {
   const h =
     349 + (Math.sin(5 * Math.atan2(dx, dz)) * 6.1 + 4.42 * Math.sin(u * 0.038 - v * 0.009)) * smooth(220, 392, r)
   const cones = mix(h, shore, smooth(231, 1321, r))
-  const caldera = mix(266, cones, smooth(116, 208, r))
+  const caldera = mix(266, cones, smooth(116, 190, r))
   const base = mix(7.65, caldera, smooth(279, 447, saltRadius(u, v)))
   return mix(29.96, base, smooth(70, 170, Math.hypot(u + 710, v - 90)))
 }

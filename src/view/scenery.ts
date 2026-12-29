@@ -1,3 +1,4 @@
+import { rimModels } from './rim'
 import { highlandMotion, highlandModels } from './highlands'
 import { calderaModels, calderaScene } from './caldera'
 import { geyserScene } from './geysers'
@@ -59,7 +60,12 @@ export class Scenery {
     public map: ObjectMap
   ) {
     this.windmills = highlandMotion(map.props)
-    this.objects.push(...this.windmills.objects, ...this.volcano.objects, ...this.geothermal.objects)
+    this.objects.push(
+      ...this.windmills.objects,
+      ...this.volcano.objects,
+      ...this.geothermal.objects,
+      ...rimModels()
+    )
     this.commuter = transit(map)
     this.objects.push(...this.commuter.objects)
     this.trails = camps(map)

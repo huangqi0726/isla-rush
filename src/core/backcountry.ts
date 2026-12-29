@@ -1,3 +1,4 @@
+import { springs } from './outer-islands'
 import { clamp, smooth, mix, dist, gridKey, type Pair, type Point } from './math'
 import { curve, roadById, Path, navigate, subpath, nearestRoad, type Pose } from './roads'
 import { regionAt, REGIONS } from './world'
@@ -149,11 +150,11 @@ export const wildPlaces = [
   location(
     'pasture',
     '云梢牧场',
-    '沿风车下的小径爬上山脊，穿过白桦和羊群，在花田最上方回望河谷。',
+    '沿风车下的小径爬上山脊，经过柏树和羊群，在花田最上方回望河谷。',
     -3800,
     -3150,
     1.26,
-    190.55,
+    190.48,
     125,
     ['丘牧', 218, [-3827, -3224], [-3820, -3193]],
     ['风丘', 696, [-3705, -3067], [-3760, -3101]]
@@ -164,8 +165,8 @@ export const wildPlaces = [
     '顺着石柱的阴影驶入高原腹地。山风把雾吹开时，北侧可以望见海岸。',
     -3590,
     -3600,
-    -2.051,
-    138.67,
+    0.726,
+    138.59,
     146,
     ['丘瀑', 253, [-3751, -3480], [-3680, -3520], [-3637, -3584]],
     ['鹿瀑', 523, [-3666, -3844], [-3614, -3771], [-3638, -3674]]
@@ -176,8 +177,8 @@ export const wildPlaces = [
     '沿峡谷西缘绕下草坡，从下方望向三座谷桥。靠近水边时记得提前收油。',
     -2930,
     -2300,
-    0.88,
-    24.76,
+    0.61,
+    24.68,
     93,
     ['井坪', 474, [-2994, -2371], [-2959, -2350]],
     ['井坪', 643, [-3006, -2240], [-2960, -2255]]
@@ -189,7 +190,7 @@ export const wildPlaces = [
     -2340,
     -2420,
     -1.89,
-    28.24,
+    28.16,
     106,
     ['涧虹', 92, [-2355, -2503], [-2369, -2463]],
     ['涧虹', 319, [-2230, -2372], [-2292, -2388]]
@@ -201,7 +202,7 @@ export const wildPlaces = [
     3092,
     2622,
     0,
-    346.3,
+    348.76,
     87,
     ['渣焰', 162, [2982, 2626], [3030, 2612]],
     ['熔渣', 321, [3196, 2640], [3138, 2612]]
@@ -213,7 +214,7 @@ export const wildPlaces = [
     2042,
     2893,
     0.03,
-    29.8,
+    29.72,
     94,
     ['泷炽', 371, [2099, 2917], [2065, 2894]],
     ['泷炽', 553, [1974, 2950], [1996, 2908]]
@@ -225,7 +226,7 @@ export const wildPlaces = [
     2084,
     3601,
     0.671,
-    7.49,
+    7.41,
     251,
     ['泷洞', 445, [2011, 3268], [2000, 3389], [2044, 3482]],
     ['洞屿', 434, [1843, 3756], [1924, 3697], [2025, 3673]]
@@ -245,6 +246,11 @@ export const wildPlaces = [
 ]
 export const wilderness = Array.from({ length: REGIONS.length }, (_, i) => wildPlaces.filter(a => a.region === i))
 export const wildAt = (p: Point) => wildPlaces.find(f => f.pose === p)
+// The spring parking area and the four geothermal pools form one destination.
+export function nearVista(p: Point, distance: number) {
+  const region = regionAt(p.x, p.z)
+  return wilderness[region].find(f => dist(p, f.pose) < distance || (f.kind === 'spring' && dist(p, springs) < 55))
+}
 export function scenicWeight(p: Point) {
   let f = 0
   for (const site of wilderness[regionAt(p.x, p.z)])

@@ -457,6 +457,20 @@ export function camps(map: ObjectMap) {
       for (let s = 23; s < path.length - 12; s += 29.18) {
         const p = path.at(s, 5.364 * (s % 4 > 2 ? 1 : -1)),
           y = ground(p.x, p.z)
+        if (site.kind === 'tide' && y < 1.31) {
+          // Coloured floats stay legible above the highest tide, even with route lines off.
+          for (const side of [-1, 1]) {
+            const q = path.at(s, side * 9.43),
+              base = ground(q.x, q.z)
+            const hue = side === 1 ? '#fb6441' : '#10a8a4'
+            if (base < -0.1 || base > 1.37) continue
+            k.tube(hue, [q.x, base + 0.36, q.z], 0.374, 0.524, 0.91, 8)
+            k.tube('#fff7d0', [q.x, base + 0.647, q.z], 0.406, 0.451, 0.22, 8)
+            k.tube(hue, [q.x, base + 1.091, q.z], 0.083, 0.121, 0.677, 7)
+            k.ball('#ffdb48', [q.x, base + 1.478, q.z], [0.226, 0.24, 0.226])
+          }
+          continue
+        }
         const tone = site.region === 1 ? '#508dbc' : site.region === 6 ? '#6a4660' : '#88543e'
         k.ball(tone, [p.x, y + 0.04, p.z], [0.428, 0.312, 0.417], [0.18, p.h, 0.09])
         k.ball(gold, [p.x, y + 0.292, p.z], [0.25, 0.18, 0.247])

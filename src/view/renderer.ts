@@ -44,7 +44,7 @@ export class View {
   async init(stage?: (value: number, label: string) => Promise<void>) {
     this.engine.frameAutoUpdate = false
     await this.engine.init()
-    await stage?.(26, '正在生成五岛地形')
+    await stage?.(26, '正在生成七岛地形')
     this.sky = new Sky(this.scene)
     this.land = new Landscape(this.scene)
     await stage?.(48, '正在铺设公路与越野路线')

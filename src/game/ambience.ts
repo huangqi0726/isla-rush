@@ -1,3 +1,4 @@
+import { crater, springs } from '../core/outer-islands'
 import { falls } from '../core/features'
 import { coastDistance } from '../core/land'
 import { clamp, dist, mix, smooth, type Point } from '../core/math'
@@ -129,7 +130,7 @@ export function bridgePanel(car: Point) {
 export type Orientation = { x: number; y: number; z: number; w: number }
 export type Train = { visible: boolean; position: Point & { y: number } }
 
-// Project the camera's local right vector onto the map, including reverse and orbit views.
+// Project the camera's local right vector onto the map, including manual rear and orbit views.
 export function listenerRight(h: number, q?: Orientation): Point {
   if (!q) return { x: Math.cos(h), z: Math.sin(h) }
   return { x: 1 - 2 * (q.y * q.y + q.z * q.z), z: 2 * (q.x * q.z - q.y * q.w) }
@@ -155,8 +156,6 @@ export function passingTrain(car: Driver, right: Point, trains: readonly Train[]
   return { range, pan, rumble: level * (0.38 + 0.14 * clatter), wheels: level * (0.076 + 0.154 * clatter) }
 }
 
-const crater = { x: 3092, z: 2422 }
-const springs = { x: 2042, z: 2842 }
 export function geothermal(car: Point, right: Point, t: number) {
   const lava = smooth(436, 158, dist(car, crater))
   const geyser = smooth(209, 43, dist(car, springs))

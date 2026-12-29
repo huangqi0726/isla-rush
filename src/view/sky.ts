@@ -1,4 +1,4 @@
-import { tideHere } from '../core/outer-islands'
+import { tideLevel, tidePool } from '../core/outer-islands'
 import * as T from 'three/webgpu'
 import { buildLand, grid } from '../core/land'
 import { setReflections, reflectionMix, reflectionTint } from './enamel'
@@ -78,6 +78,7 @@ export class Sky {
   halo = uniform(1)
   disc = uniform(0.0018)
   waterColor = uniform(new T.Color('#46d7cb'))
+  private tide = uniform(0)
   skyTint = uniform(new T.Color('#ffffff'))
   farMat = new T.MeshBasicMaterial({ vertexColors: true, fog: false, side: T.DoubleSide })
   constructor(public scene: T.Scene) {
@@ -130,6 +131,12 @@ export class Sky {
     scene.add(this.dome)
     // The ocean uses view-dependent glints in flat, wind-driven bands.
     const sea = new T.MeshBasicNodeMaterial({ fog: false, side: T.DoubleSide })
+    // The rotated plane lies in XZ. Its origin follows the camera, while the tide
+    // is sampled at each vertex in world coordinates, independent of the driver.
+    const uv = vec2(positionLocal.x, positionLocal.y.negate()).add(cameraPosition.xz)
+    const basin = uv.sub(vec2(tidePool.x, tidePool.z)).mul(vec2(0.74, 1))
+    const tideWeight = smoothstep(185, 405, basin.length()).oneMinus()
+    sea.positionNode = positionLocal.add(vec3(0, 0, tideWeight.mul(this.tide)))
     const v = normalize(positionWorld.sub(cameraPosition)),
       x = positionWorld.x,
       z = positionWorld.z
@@ -147,7 +154,7 @@ export class Sky {
     coast.minFilter = coast.magFilter = T.LinearFilter
     coast.needsUpdate = true
     const waterDepth = texture(coast, positionWorld.xz.add(grid.edge + grid.step * 0.5).div(grid.res * grid.step)).r
-    const foam = smoothstep(0.114, 0.219, waterDepth.add(wave.sub(0.5).mul(0.289)))
+    const foam = smoothstep(0.114, 0.219, waterDepth.sub(positionWorld.y.div(12)).add(wave.sub(0.5).mul(0.289)))
     const ocean = mix(p[7], this.waterColor, smoothstep(0.004, 0.28, v.y.negate()).mul(0.94))
     const distant = smoothstep(0.007, 0.173, v.y.negate()).oneMinus()
     const reflectionUV = vec2(
@@ -160,7 +167,9 @@ export class Sky {
     const seaColor = mix(ocean, skyReflection.rgb.mul(this.skyTint), distant.mul(0.51)).mul(
       wave.mul(0.37).add(0.814)
     )
-    sea.colorNode = mix(seaColor, p[6], foam.mul(0.725).mul(this.halo))
+    const sandbar = smoothstep(0.08, 0.48, positionWorld.y)
+    const shoalTint = mix(seaColor, this.waterColor, sandbar.mul(0.36).mul(foam))
+    sea.colorNode = mix(shoalTint, p[6], foam.mul(sandbar.mul(0.48).oneMinus()).mul(0.725).mul(this.halo))
       .add(p[6].mul(stripe.mul(0.59).add(sheen.mul(2.9)).mul(this.halo.mul(0.72).add(0.28))))
       .add(p[5].mul(gloss.mul(0.156)))
     sea.colorNode = mix(
@@ -170,7 +179,7 @@ export class Sky {
         0.914
       )
     )
-    this.water = new T.Mesh(new T.PlaneGeometry(4300, 4300, 1, 1), sea)
+    this.water = new T.Mesh(new T.PlaneGeometry(4300, 4300, 128, 128), sea)
     this.water.rotation.x = -Math.PI / 2
     scene.add(this.water)
 
@@ -323,7 +332,8 @@ export class Sky {
     this.dome.position.copy(camera.position)
     this.stars.position.copy(camera.position)
     this.far.position.set(camera.position.x * 0.85, 0, camera.position.z * 0.85)
-    this.water.position.set(camera.position.x, tideHere(center, this.climate.hour), camera.position.z)
+    this.tide.value = tideLevel(this.climate.hour)
+    this.water.position.set(camera.position.x, 0, camera.position.z)
     const sun = this.sun,
       dir = this.dir.value
     const sx = Math.round(center.x * 4) / 4,
