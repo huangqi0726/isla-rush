@@ -106,7 +106,14 @@ app.controls.poll = () =>
     ? rider(sim)
     : auto && sim.race && !sim.results
       ? pilot(sim)
-      : { throttle: 0, steer: 0, brake: 0, boost: false, rewind: false, handbrake: false }
+      : {
+          throttle: 0,
+          steer: 0,
+          brake: search.has('reverse') ? 1 : 0,
+          boost: false,
+          rewind: false,
+          handbrake: false,
+        }
 function locationChanged() {
   const [, road, s] = options[site.selectedIndex]
   auto = false
@@ -119,8 +126,12 @@ function locationChanged() {
     sim.startJourney(s)
     if (search.has('auto')) auto = true
     else if (search.has('end')) tryAdventure(sim, s, sim.save.model)
-  } else if (road === 'race') sim.startRace(s, search.has('trial'))
-  else if (road === 'home') sim.home()
+  } else if (road === 'race') {
+    sim.startRace(s, search.has('trial'))
+    if (search.has('end')) {
+      for (let tick = 0; !sim.results && tick < 140000; tick++) sim.tick(pilot(sim))
+    } else if (search.has('auto')) auto = true
+  } else if (road === 'home') sim.home()
   else {
     const pose = roadById[road].at(s + Number(search.get('ahead') ?? 0), Number(search.get('lane') ?? 1.5))
     sim.teleport({ ...pose, h: pose.h + Number(search.get('turn') ?? 0) })
@@ -164,6 +175,7 @@ if (search.has('trial')) await sim.personal.load()
 if (search.has('ghost')) lap(sim, 3, 0)
 if (search.has('touch')) document.body.classList.add('touch')
 locationChanged()
+if (search.has('map')) app.act('map')
 if (search.has('passport')) app.act('post-' + Number(search.get('passport')))
 if (search.has('garage')) app.act('garage')
 let capture = false

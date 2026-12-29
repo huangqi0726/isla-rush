@@ -1,10 +1,21 @@
 import * as T from 'three/webgpu'
 import { angle, clamp, damp, mix, offset, smooth } from '../core/math'
-import { wildPlaces, scenicWeight } from '../core/backcountry'
+import { nearVista, scenicWeight } from '../core/backcountry'
 import { ground } from '../core/land'
 import type { Controls } from '../game/input'
 import type { Simulation } from '../game/sim'
 
+// Camera setback, height, look-ahead, horizontal offset and field of view.
+const postcardViews: Record<string, number[]> = {
+  pasture: [14, 8.3, 7, -2.3, 48],
+  dolmen: [17.2, 9.8, 14.3, -2.3, 58],
+  gorge: [15.2, 8.1, 16.6, -1.45, 52],
+  orchard: [14.1, 10.4, 9.4, -1.62, 53],
+  crater: [13.6, 13.1, 10.7, -1.28, 52],
+  spring: [16.8, 21.5, 17, -4.9, 55],
+  salt: [14.2, 3.98, 5.93, -1.29, 60],
+  tide: [16, 12.5, 13.2, -3.1, 52],
+}
 export class CameraRig {
   launch = 0
   yaw = 0
@@ -16,6 +27,7 @@ export class CameraRig {
   private introSpin = -2.1815
   private orbitClock = 0
   private hood = false
+  private rearView = false
   private clearDistance = 1
   private dip = 0
   constructor(
@@ -36,6 +48,11 @@ export class CameraRig {
     const orbit = isIntro || isGarage || podium || isPhoto
     const reset = sim.cameraCut !== this.cut
     this.cut = sim.cameraCut
+    const rear = ctrl.lookBack && !orbit
+    // A front and a rear sightline can have different obstructions. Do not
+    // carry the shortened boom or its tilt through a manual look-back.
+    const resetBoom = reset || rear !== this.rearView
+    this.rearView = rear
     if (reset) {
       this.launch = isIntro ? 0 : 1
       this.yaw = d.h
@@ -55,13 +72,12 @@ export class CameraRig {
     }
     const carYaw = d.h - d.slip * 0.49
     const speed = clamp(this.speed / 65)
-    const reverse = d.speed < -1.46
-    const target = carYaw + (reverse ? Math.PI : 0)
-    this.yaw += angle(target - this.yaw) * (1 - Math.exp(-dt * (reverse ? 7.2 : 9.26)))
+    // Follow the car's heading through gear changes. Only lookBack turns the view around.
+    this.yaw += angle(carYaw - this.yaw) * (1 - Math.exp(-dt * 9.26))
     this.pitch = damp(this.pitch, d.pitch, 5.4, dt)
     const toy = selected === 1,
       low = selected === 2
-    this.hood = selected === 3 && !orbit && start > 0.988 && !ctrl.lookBack && !reverse
+    this.hood = selected === 3 && !orbit && start > 0.988 && !ctrl.lookBack
     if (this.hood) {
       const p = offset(d, d.h, 0, 1.075)
       c.position.set(
@@ -97,7 +113,7 @@ export class CameraRig {
       focus = mix(1.03, focus, start)
       side = 0.26 * t
     }
-    if (ctrl.lookBack && !orbit) {
+    if (rear) {
       h = d.h + Math.PI
       ahead = 1
       focus = 1.182
@@ -112,7 +128,7 @@ export class CameraRig {
       ahead = 0
       fov = isGarage ? 29.04 : 32.58
       if (isPhoto) {
-        const spot = wildPlaces.find(s => Math.hypot(s.pose.x - d.x, s.pose.z - d.z) < 33)
+        const spot = nearVista(d, 33)
         if (spot) {
           const peak =
             spot.kind === 'summit' || spot.kind === 'city' || spot.kind === 'cliff' || spot.kind === 'meadow'
@@ -123,6 +139,10 @@ export class CameraRig {
           focus = 1.24
           ahead = peak ? 11.17 : 5.304
           fov = peak ? 52 : 54
+          if (spot.region >= 5) {
+            const preset = postcardViews[spot.kind]
+            if (preset) [dist, height, ahead, side, fov] = preset
+          }
         }
       }
     }
@@ -159,7 +179,8 @@ export class CameraRig {
     }
     if (!orbit) fov += narrow * 5.731 * start
     const p = offset(d, h, 0, -dist)
-    let py = d.y + height - this.pitch * dist * (orbit ? 0 : 0.641) * start
+    const followPitch = rear ? -this.pitch : this.pitch
+    let py = d.y + height - followPitch * dist * (orbit ? 0 : 0.641) * start
     if (!isIntro || ctrl.orbit !== 0) {
       const ay = d.y + (truck ? 1.67 : 1.16)
       // Sweep the boom with a padded lens. A lower line passes under signboards,
@@ -167,7 +188,7 @@ export class CameraRig {
       const sight = (to: { x: number; z: number }, y: number) => sim.map.sightline(d, ay, to, y, 0.396)
       const idealY = py
       let fraction = sight(p, py)
-      if (reset) this.dip = 0
+      if (resetBoom) this.dip = 0
       else this.dip = damp(this.dip, 0, 4.1, dt)
       if (fraction < 1 && py > ay + 2.68) {
         const under = ground(p.x, p.z) + (truck ? 4.04 : 3.67)
@@ -181,7 +202,7 @@ export class CameraRig {
         py = Math.max(ay + 0.874, idealY - this.dip)
         fraction = sight(p, py)
       }
-      this.clearDistance = reset ? fraction : Math.min(fraction, damp(this.clearDistance, fraction, 6.54, dt))
+      this.clearDistance = resetBoom ? fraction : Math.min(fraction, damp(this.clearDistance, fraction, 6.54, dt))
       if (this.clearDistance < 0.999) {
         const k = this.clearDistance
         p.x = mix(d.x, p.x, k)
@@ -203,7 +224,7 @@ export class CameraRig {
     }
     const shake = sim.panel ? 0 : d.crash * 0.103 + this.boost * 0.012 + (d.surface !== 'road' ? speed * 0.037 : 0)
     const aim = offset(d, h, side, ahead)
-    const tilt = orbit ? 0 : this.pitch * ahead * 0.644
+    const tilt = orbit ? 0 : followPitch * ahead * 0.644
     c.position.set(
       p.x + (Math.random() - 0.5) * shake,
       Math.max(py, ground(p.x, p.z) + 0.54) + (Math.random() - 0.5) * shake,
