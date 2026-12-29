@@ -57,6 +57,7 @@ export interface Driver extends Pose {
   launchDistance: number
   landing: number
   climbRate: number
+  chassisLift: number
   shallow: boolean
 }
 export function toLocal(q: Pose, p: Point) {
@@ -113,6 +114,7 @@ export function driver(p: Pose): Driver {
     launchDistance: 0,
     landing: 0,
     climbRate: 0,
+    chassisLift: 0,
     shallow: false,
   }
 }
@@ -209,10 +211,58 @@ function rampContact(d: Driver, model: number) {
     if (push) hit(d, push.nx, push.nz, push.depth + 0.002, 0.061)
   }
 }
-function suspension(d: Driver, dt: number, openCourse: boolean, waterLevel: number) {
+// On cliff faces the contact plane under the centre can be metres below a
+// wheel or a bumper. Project the axle and overhang probes with the body's tilt.
+function supportHeight(d: Driver, model: number, groundY: number, pitch: number, roll: number) {
+  const { width, length } = hulls[model]
+  const sn = Math.sin(d.h),
+    cs = Math.cos(d.h)
+  const sp = Math.sin(pitch),
+    cp = Math.cos(pitch),
+    sr = Math.sin(roll),
+    cr = Math.cos(roll)
+  let height = groundY
+  function probe(along: number, side: number, clearance: number) {
+    const rise = side * sr + clearance * cr
+    const forward = along * cp - rise * sp
+    const lateral = side * cr - clearance * sr
+    const above = along * sp + rise * cp
+    const y = ground(d.x + forward * sn + lateral * cs, d.z - forward * cs + lateral * sn)
+    height = Math.max(height, y - above)
+  }
+  for (const end of [-1, 1]) {
+    // The pickup's bumpers sit higher than the splitters on the road cars.
+    const clearance = model === 2 ? 0.25 : 0.075
+    probe(end * length, 0, clearance)
+    for (const side of [-1, 1]) {
+      probe(end * length * 0.59, side * (width - 0.3), 0)
+      probe(end * length, side * (width - 0.18), clearance)
+    }
+  }
+  return height
+}
+// A sharp dip can have a flat average grade with both bumpers on higher ground.
+function crossesFold(d: Driver, model: number, y: number) {
+  const length = hulls[model].length
+  const front = offset(d, d.h, 0, length),
+    rear = offset(d, d.h, 0, -length)
+  return ground(front.x, front.z) + ground(rear.x, rear.z) - 2 * y > 0.38
+}
+function takeoff(d: Driver, speed: number, drop: number, dt: number, naturalGround: boolean) {
+  if (speed > 14 && d.climbRate > 1.8 && drop + d.climbRate * dt > 0.032) return clamp(d.climbRate, -3, 12.3)
+  // A downhill lip can break contact even with no upward momentum. Compare
+  // the drop with the incoming grade, not the damped suspension velocity.
+  if (!naturalGround || speed <= 5 || drop <= Math.max(0.045, speed * dt * 0.65)) return null
+  const back = offset(d, d.vel, 0, -Math.sign(d.speed) * (speed * dt + 1.5))
+  const incoming = Math.min(0, (speed * (d.y - d.chassisLift - ground(back.x, back.z))) / 1.5)
+  return drop + incoming * dt > 0.025 ? Math.max(-speed, incoming) : null
+}
+function suspension(d: Driver, dt: number, openCourse: boolean, waterLevel: number, model: number) {
   const road = roadNear(d.x, d.z)
   d.surface = surface(road, d.x, d.z)
   const groundY = ground(d.x, d.z, road)
+  // Body clearance is not spring velocity and cannot launch the car.
+  const previousGround = d.y - d.chassisLift
   let lift = 0,
     ramp = -1
   const prior = openCourse ? d.ramp : -1
@@ -243,31 +293,48 @@ function suspension(d: Driver, dt: number, openCourse: boolean, waterLevel: numb
   // Off-road crests release the suspension when the ground falls away faster
   // than gravity. The heightfield remains the collision surface throughout flight.
   const free = (!road || road.error > road.road.width * 0.5 + 3.33) && groundY > 0.32
-  if (
+  const v = grade(d)
+  const offroad =
     openCourse &&
     free &&
-    !d.flight &&
     ramp < 0 &&
-    d.rampClock <= 0 &&
-    Math.abs(d.speed) > 14 &&
-    d.impact < 0.01 &&
-    d.climbRate > 1.8 &&
-    d.y + d.climbRate * dt > groundY + 0.032
-  ) {
-    d.flight = 1
-    d.vy = clamp(d.climbRate, -3, 12.3)
-    d.lastRamp = -1
-    d.rampClock = 0.57
-    d.launchDistance = 0
+    prior < 0 &&
+    d.surface !== 'ice' &&
+    !d.shallow &&
+    (d.lastRamp < 0 || d.rampClock <= 0)
+  const steep = offroad && (Math.abs(v.pitch) > 0.49 || Math.abs(v.roll) > 0.49 || crossesFold(d, model, groundY))
+  // After pitch rotates the chassis, less roll is needed on a side slope.
+  if (steep) v.roll = Math.atan(Math.tan(v.roll) * Math.cos(v.pitch))
+  const speed = Math.abs(d.speed)
+  if (openCourse && free && !d.flight && ramp < 0 && d.rampClock <= 0 && d.impact < 0.01) {
+    const vertical = takeoff(d, speed, previousGround - groundY, dt, offroad)
+    if (vertical !== null) {
+      d.flight = 1
+      d.vy = vertical
+      d.lastRamp = -1
+      d.rampClock = 0.57
+      d.launchDistance = 0
+    }
   }
-  d.shallow = groundY - waterLevel < 0.168 && groundY > -0.44 && !d.flight
+  d.chassisLift = 0
+  d.shallow = groundY - waterLevel < (waterLevel > 0 ? 0.018 : 0.168) && groundY > -0.44 && !d.flight
   d.landing = 0
   if (d.flight) {
     d.vy -= 18.45 * dt
     d.y += d.vy * dt
     d.airtime += dt
     d.launchDistance += dt * Math.abs(d.speed)
-    if (d.y <= groundY + lift) {
+    let landingY = groundY + lift
+    const gap = d.y - groundY
+    if (steep && d.lastRamp < 0 && d.vy < 0 && gap < d.air && gap < 6) {
+      // On approach the wheels align with the landing instead of catching
+      // the rear bumper on the cliff we just left.
+      const settle = smooth(6, 1, gap)
+      d.pitch = mix(d.pitch, v.pitch, settle)
+      d.roll = mix(d.roll, v.roll, settle)
+      landingY = supportHeight(d, model, groundY, v.pitch, v.roll)
+    }
+    if (d.y <= landingY) {
       // Let the springs settle after a ramp before small terrain ridges can launch the car again.
       if (d.lastRamp >= 0) d.rampClock = Math.max(d.rampClock, 1.13)
       d.landing = d.launchDistance
@@ -278,12 +345,11 @@ function suspension(d: Driver, dt: number, openCourse: boolean, waterLevel: numb
       d.dive = -0.075
     }
   } else {
-    d.climbRate = damp(d.climbRate, clamp((groundY + lift - d.y) / dt, -17, 16), 32, dt)
+    d.climbRate = damp(d.climbRate, clamp((groundY + lift - previousGround) / dt, -17, 16), 32, dt)
     d.y = groundY + lift
   }
   if (d.flight || d.landing > 0) d.climbRate = 0
   d.air = Math.max(0, d.y - groundY)
-  const v = grade(d)
   if (ramp >= 0) {
     const p = ramps[ramp][0],
       slant = d.h - p.h
@@ -291,16 +357,22 @@ function suspension(d: Driver, dt: number, openCourse: boolean, waterLevel: numb
     v.pitch += delta * Math.cos(slant)
     v.roll -= delta * Math.sin(slant)
   }
-  d.pitch = damp(
-    d.pitch,
-    d.flight ? Math.atan2(d.vy, Math.max(d.speed, 13)) * 0.503 : v.pitch,
-    d.flight ? 4 : ramp >= 0 ? 54 : 23,
-    dt
-  )
-  d.roll = damp(d.roll, d.flight ? 0 : v.roll, 23, dt)
-  if (!d.flight) {
+  const falling = steep && d.flight && d.lastRamp < 0 && d.vy < 0
+  const release = falling ? smooth(1.5, 5, d.air) : 1
+  const targetPitch = !d.flight
+    ? v.pitch
+    : falling
+      ? Math.atan2(d.vy, Math.max(1, speed)) * Math.sign(d.speed)
+      : Math.atan2(d.vy, Math.max(d.speed, 13)) * 0.503
+  d.pitch = damp(d.pitch, targetPitch, d.flight ? 4 * release : ramp >= 0 ? 54 : 23, dt)
+  d.roll = damp(d.roll, d.flight ? 0 : v.roll, 23 * release, dt)
+  if (!d.flight || (offroad && d.air < 0.6 && d.impact > 2)) {
     d.pitch = clamp(d.pitch, v.pitch - 0.071, v.pitch + 0.083)
     d.roll = clamp(d.roll, v.roll - 0.097, v.roll + 0.097)
+    if (!d.flight && steep) {
+      d.chassisLift = supportHeight(d, model, groundY, d.pitch + d.dive, d.roll + d.lean) - groundY
+      d.y += d.chassisLift
+    }
   }
 }
 
@@ -390,7 +462,7 @@ export function drive(
   const model = Math.max(0, carSpecs.indexOf(car))
   if (openCourse) rampContact(d, model)
   resolveObstacles(d, map, model)
-  suspension(d, dt, openCourse, waterLevel)
+  suspension(d, dt, openCourse, waterLevel, model)
   const rate = clamp((d.speed - before) / dt, -24, 14)
   d.dive = damp(d.dive, air ? 0 : rate * 0.00295, 9.2, dt)
   d.lean = damp(d.lean, clamp(d.yaw * d.speed * 0.00237, -0.092, 0.092), 7.8, dt)
