@@ -1,17 +1,24 @@
 # 风屿飞驰 · ISLA RUSH
 
+## [▶ 在线试玩　点击进入风屿飞驰](https://huangqi0726.github.io/isla-rush/)
+
+无需登录或安装。加载完成后点「自由驾驶」或按 **W** 出发，按 **M** 选岛，按 **T** 自动观光。使用电脑上的新版 Edge 或 Chrome 体验最佳。首次加载需要下载游戏资源。
+
+[![点击在线试玩 · 岚川高原的迎风磨坊](docs/gallery/dale.jpg)](https://huangqi0726.github.io/isla-rush/)
+
+### 离线游玩
+
 [**下载单文件版　ISLA-RUSH.html**](https://github.com/huangqi0726/isla-rush/releases/latest/download/ISLA-RUSH.html)　·　[**下载 Windows 游玩包**](https://github.com/huangqi0726/isla-rush/releases/latest/download/ISLA-RUSH-Play.zip)　·　[所有版本](https://github.com/huangqi0726/isla-rush/releases)
 
-**下载后在电脑上双击打开。** GitHub 仓库页面只展示文件，不运行游戏。若下载没有开始，请到 [最新版本的 Assets](https://github.com/huangqi0726/isla-rush/releases/latest) 选择同名文件。
+下载完成后在电脑上双击打开。如果下载没有开始，请到 [最新版本的 Assets](https://github.com/huangqi0726/isla-rush/releases/latest) 选择同名文件。
 
 从海边的木栈桥出发，穿越七座岛屿、16 座跨海桥和 3 座峡谷桥。路网全长约 160 公里。离开公路可以从牧场下到谷底，驶过退潮的沙洲，或攀登海拔约 346 米的火山口。
 
-![岚川高原 · 迎风磨坊](docs/gallery/dale.jpg)
-
-## 开始玩
+## 启动方式
 
 | 想怎么玩 | 启动方式 |
 | --- | --- |
+| 直接游玩 | [打开网页版](https://huangqi0726.github.io/isla-rush/)。将这个链接发给朋友即可直接进入游戏。 |
 | 下载一个文件，离线游玩 | 下载上面的 `ISLA-RUSH.html`，在下载文件夹里双击，用新版 Edge 或 Chrome 打开，内嵌引擎、美术、字体和电台。 |
 | Windows 经常游玩 | 下载 `ISLA-RUSH-Play.zip`，先完整解压，再双击文件夹中的 `启动游戏.cmd`。安装了 Node.js 时优先使用本机服务，否则打开单文件。 |
 | 修改代码 | 通过 Git 克隆或使用 Code → Download ZIP 获取源码，按下方「本地开发」构建。源码压缩包里不含预编译的游戏。 |
