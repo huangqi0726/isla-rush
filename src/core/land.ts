@@ -1,8 +1,8 @@
-import { outerCoast, outerElevation, outerRoughness, shapeForeshore, saltRadius } from './outer-islands'
+import { outerCoast, outerElevation, outerRoughness, shapeForeshore, saltRadius, tidalBasin } from './outer-islands'
 import { sidewalkWidth, alley } from './city'
 import { uplift, blueIce, softenSlopes } from './backcountry'
 import { clamp, mix, mod, smooth, TAU, type Point } from './math'
-import { bridges, coastPath, roadNear, roadById, spawn, type Hit } from './roads'
+import { bridges, coastPath, roadNear, roadById, roads, spawn, type Hit } from './roads'
 import { EDGE, REGIONS, regionAt, paved, waterfront, basinRadius } from './world'
 
 export const REGION = [
@@ -60,13 +60,16 @@ for (let i = 1; i < bayRadius.length; i++) if (!bayRadius[i]) bayRadius[i] = bay
 export const campWeight = (x: number, z: number) =>
   smooth(33, 11, Math.abs(z - 296)) * smooth(-505, -516, x) * smooth(-543, -536, x)
 export function coastDistance(x: number, z: number) {
-  const region = regionAt(x, z)
+  return coastline(x, z, regionAt(x, z), false)
+}
+function coastline(x: number, z: number, region: number, gridPoint: boolean) {
   if (region) {
     const c = REGIONS[region],
       u = x - c.x,
       v = z - c.z
     if (region >= 5) return outerCoast(region, u, v)
-    const r = Math.hypot(u, v)
+    // Grid coordinates are small integers: both squares and their sum are exact.
+    const r = gridPoint ? Math.sqrt(u * u + v * v) : Math.hypot(u, v)
     if (r > 1445) return 1030 - r
     const a = Math.atan2(v, u)
     const edge =
@@ -105,9 +108,8 @@ export function coastDistance(x: number, z: number) {
 }
 const hill = (x: number, z: number, a: number, b: number, sx: number, sz: number) =>
   Math.exp(-(((x - a) / sx) ** 2 + ((z - b) / sz) ** 2))
-function nativeHeight(x: number, z: number) {
-  const r = regionAt(x, z),
-    u = x - REGIONS[r].x,
+function nativeHeight(x: number, z: number, r = regionAt(x, z)) {
+  const u = x - REGIONS[r].x,
     v = z - REGIONS[r].z
   if (r >= 5) return outerElevation(r, u, v)
   if (r === 1)
@@ -154,11 +156,12 @@ function nativeHeight(x: number, z: number) {
 const bridgeSpans = bridges.map(road => {
   const from = road.points[0],
     to = road.points.at(-1)!
-  const margin = regionAt(to.x,to.z) >= 5 ? 60 : 18
+  const margin = regionAt(to.x, to.z) >= 5 ? 60 : 18
   return {
     from,
     to,
-    road, margin,
+    road,
+    margin,
     h0: nativeHeight(from.x, from.z),
     h1: nativeHeight(to.x, to.z),
     lowX: Math.min(from.x, to.x) - margin,
@@ -170,7 +173,10 @@ const bridgeSpans = bridges.map(road => {
   }
 })
 export function pavementY(x: number, z: number) {
-  for (const b of bridgeSpans) {
+  return roadHeight(x, z, regionAt(x, z), bridgeSpans)
+}
+function roadHeight(x: number, z: number, region: number, spans: typeof bridgeSpans) {
+  for (const b of spans) {
     if (x < b.lowX || x > b.highX || z < b.lowZ || z > b.highZ) continue
     const dx = x - b.from.x,
       dz = z - b.from.z,
@@ -181,11 +187,11 @@ export function pavementY(x: number, z: number) {
     const t = s / len
     const deck = mix(b.h0, b.h1, t) + Math.sin(t * Math.PI) * (len > 900 ? 26 : 12)
     const end = Math.min(s, len - s)
-    if (b.margin === 18) return end > 93 ? deck : mix(nativeHeight(x, z), deck, smooth(13, 93, end))
+    if (b.margin === 18) return end > 93 ? deck : mix(nativeHeight(x, z, region), deck, smooth(13, 93, end))
     if (lateral < 10 && end > 93) return deck
-    return mix(nativeHeight(x,z),deck,smooth(13,93,end)*smooth(b.margin-1,10,lateral))
+    return mix(nativeHeight(x, z, region), deck, smooth(13, 93, end) * smooth(b.margin - 1, 10, lateral))
   }
-  return nativeHeight(x, z)
+  return nativeHeight(x, z, region)
 }
 function outerRelief(region: number, x: number, z: number) {
   const q = REGIONS[region],
@@ -228,49 +234,110 @@ export const grid = {
   shore: new Float32Array(RES * RES),
   verge: new Float32Array(RES * RES),
 }
+
+// Work one 64 metre strip at a time. Project only grid points within the
+// same search radius as roadNear. Heights still use the exact double-precision
+// distance, so the Float32 verge texture never feeds back into the terrain.
+const reach = 32,
+  rowsPerStrip = 16
+function roadBounds() {
+  return roads.map(road => {
+    let low = Infinity,
+      high = -Infinity
+    for (const p of road.points) {
+      low = Math.min(low, p.z)
+      high = Math.max(high, p.z)
+    }
+    return { road, low: low - reach, high: high + reach }
+  })
+}
+function surveyStrip(start: number, spans: ReturnType<typeof roadBounds>, best: Float64Array, half: Float64Array) {
+  best.fill(reach ** 2)
+  half.fill(0)
+  const z0 = start * STEP - EDGE
+  const z1 = z0 + (rowsPerStrip - 1) * STEP
+  for (const { road, low, high } of spans) {
+    if (low > z1 || high < z0) continue
+    const width = road.width / 2
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1],
+        b = road.points[i]
+      const first = Math.max(0, Math.ceil((Math.min(a.z, b.z) - reach - z0) / STEP))
+      const last = Math.min(rowsPerStrip - 1, Math.floor((Math.max(a.z, b.z) + reach - z0) / STEP))
+      if (first > last) continue
+      const left = Math.max(0, Math.ceil((Math.min(a.x, b.x) + EDGE - reach) / STEP))
+      const right = Math.min(RES - 1, Math.floor((Math.max(a.x, b.x) + EDGE + reach) / STEP))
+      const dx = b.x - a.x,
+        dz = b.z - a.z,
+        lengthSq = dx * dx + dz * dz
+      for (let row = first; row <= last; row++) {
+        const v = z0 + row * STEP - a.z
+        for (let col = left; col <= right; col++) {
+          const k = row * RES + col,
+            u = col * STEP - EDGE - a.x
+          const t = clamp((u * dx + v * dz) / lengthSq)
+          const d = (u - t * dx) ** 2 + (v - t * dz) ** 2
+          if (d < best[k]) {
+            best[k] = d
+            half[k] = width
+          } else if (d === best[k] && half[k] !== 0 && half[k] !== width) {
+            // Only roadNear can decide an exact tie between different road widths.
+            half[k] = -1
+          }
+        }
+      }
+    }
+  }
+}
 let ready = false
 export function buildLand() {
   if (ready) return
-  for (let j = 0; j < RES; j++)
+  const strips = roadBounds()
+  const best = new Float64Array(RES * rowsPerStrip),
+    half = new Float64Array(RES * rowsPerStrip)
+  for (let j = 0; j < RES; j++) {
+    const z = -EDGE + j * STEP
+    const spans = bridgeSpans.filter(b => z >= b.lowZ && z <= b.highZ)
+    if (j % rowsPerStrip === 0) surveyStrip(j, strips, best, half)
+    const row = (j % rowsPerStrip) * RES
     for (let i = 0; i < RES; i++) {
       const x = -EDGE + i * STEP,
-        z = -EDGE + j * STEP,
         k = i + j * RES
-      const d = coastDistance(x, z)
+      const area = regionAt(x, z)
+      const d = coastline(x, z, area, true)
       grid.shore[k] = d
       if (d < -15) {
         grid.heights[k] = -3
         continue
       }
-      const base = pavementY(x, z)
-      const road = roadNear(x, z)
-      const verge = road ? road.error - road.road.width / 2 : 32
+      const base = roadHeight(x, z, area, spans)
+      const verge = Math.sqrt(best[row + i]) - (half[row + i] < 0 ? roadNear(x, z)!.road.width / 2 : half[row + i])
       grid.verge[k] = verge
-      const area = regionAt(x, z)
       const rough = smooth(area >= 5 ? 3.7 : 1, 24, verge)
-      const relief = area
-        ? outerRelief(area, x, z)
-        : 2.1 * Math.sin(0.045 * x + 0.028 * z) +
-          1.4 * Math.sin(0.066 * z - 0.039 * x) +
-          0.65 * Math.sin(x * 0.136 + z * 0.11) +
-          0.29 * Math.cos(z * 0.42 + x * 0.285) +
-          44 * hill(x, z, 146, -320, 63, 84) +
-          32 * hill(x, z, -289, -335, 90, 57) +
-          30 * hill(x, z, -88, 124, 72, 83) +
-          19 * hill(x, z, 405, 43, 61, 73)
-      const nearWater = 1 - smooth(24, 114, waterfront(area, x, z))
-      const shoreSlope = smooth(-3, 52, d)
-      const rawHeight =
-        (base - (area >= 5 ? .236 : area ? 0.159 : 0.107) + rough * (relief + (area === 3 ? 0 : 1.1))) *
-        (1 - nearWater * (1 - shoreSlope) * smooth(3, 16, verge) * 0.883)
-      const y =
-        area === 2
-          ? mix(
-              15.759 + 0.699 * Math.sin(x * 0.073 + z * 0.016) + 0.574 * Math.cos(z * 0.091 - x * 0.032),
-              rawHeight,
-              smooth(143, 189, basinRadius(x, z))
-            )
-          : rawHeight
+      let y = base - (area >= 5 ? 0.236 : area ? 0.159 : 0.107)
+      if (rough) {
+        const relief = area
+          ? outerRelief(area, x, z)
+          : 2.1 * Math.sin(0.045 * x + 0.028 * z) +
+            1.4 * Math.sin(0.066 * z - 0.039 * x) +
+            0.65 * Math.sin(x * 0.136 + z * 0.11) +
+            0.29 * Math.cos(z * 0.42 + x * 0.285) +
+            44 * hill(x, z, 146, -320, 63, 84) +
+            32 * hill(x, z, -289, -335, 90, 57) +
+            30 * hill(x, z, -88, 124, 72, 83) +
+            19 * hill(x, z, 405, 43, 61, 73)
+        y += rough * (relief + (area === 3 ? 0 : 1.1))
+      }
+      if (d < 52) {
+        const nearWater = 1 - smooth(24, 114, waterfront(area, x, z))
+        y *= 1 - nearWater * (1 - smooth(-3, 52, d)) * smooth(3, 16, verge) * 0.883
+      }
+      if (area === 2)
+        y = mix(
+          15.759 + 0.699 * Math.sin(x * 0.073 + z * 0.016) + 0.574 * Math.cos(z * 0.091 - x * 0.032),
+          y,
+          smooth(143, 189, basinRadius(x, z))
+        )
       const coast = smooth(
         -4,
         area
@@ -278,9 +345,13 @@ export function buildLand() {
           : Math.min(29, 10 + Math.abs(verge) * 0.42),
         d
       )
-      const original = mix(mix(-3, y, coast), mix(-2, 4.197, smooth(-534, -531, x)), campWeight(x, z))
-      grid.heights[k] = area >= 5 ? shapeForeshore(area, x, z, original, verge, d) : uplift(area, x, z, verge, base, original, d)
+      y = mix(-3, y, coast)
+      if (!area) y = mix(y, mix(-2, 4.197, smooth(-534, -531, x)), campWeight(x, z))
+      if (area < 5) y = uplift(area, x, z, verge, base, y, d)
+      else if (area === 6 && tidalBasin(x, z) > 0) y = shapeForeshore(area, x, z, y, verge, d)
+      grid.heights[k] = y
     }
+  }
   softenSlopes(grid)
   ready = true
 }
