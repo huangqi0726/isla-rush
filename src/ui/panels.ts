@@ -1,0 +1,448 @@
+import { approach, stunts, rating, totalStuntStars } from '../game/stunts'
+import { wildAt } from '../core/backcountry'
+import { terrainY } from '../core/land'
+import { landmarks } from '../core/places'
+import { passport, journeyReport, keepsakes, showCard, getCard } from './journal'
+import { REGIONS, regionAt } from '../core/world'
+import { gateways } from '../game/data'
+import { nearestRoad, roads } from '../core/roads'
+import { dist, km, timeText } from '../core/math'
+import { type Simulation } from '../game/sim'
+import { boards, carSpecs, paints, races, traps, ramps, starCount } from '../game/data'
+import { type Preferences, unlocked } from '../game/save'
+import { type Hud } from './hud'
+import { btn, ctl, icon, stars } from './icons'
+import type { View } from '../view/renderer'
+import { timeNames, weatherNames, paceNames } from '../game/climate'
+
+const cards = import.meta.glob<string>('../art/cards/*.webp', { eager: true, query: '?url', import: 'default' })
+const cover = (id: number) =>
+  `--tone:${REGIONS[id].color};--vista:url('${cards['../art/cards/' + id + '.webp'] || ''}')`
+const network = roads.reduce((sum, r) => sum + r.length, 0)
+export const cameraNames = ['追逐', '微缩', '低机位', '车头']
+const qualities = ['流畅', '均衡', '精致'],
+  difficulty = ['休闲', '标准', '高手']
+const hints = [
+  ['W / ↑', '加速'],
+  ['S / ↓', '刹车 · 倒车'],
+  ['A D / ← →', '转向'],
+  ['Space', '手刹漂移'],
+  ['Shift', '氮气加速'],
+  ['Z', '按住倒带'],
+  ['R', '复位'],
+  ['Q', '向后看'],
+  ['C', '切换视角'],
+  ['鼠标拖动', '环视'],
+  ['M', '世界地图'],
+  ['B', '公路护照'],
+  ['T', '环岛观光'],
+  ['G', '车库'],
+  ['E / Enter', '附近的赛事与挑战'],
+  ['F', '拍照模式'],
+  ['H', '鸣笛'],
+  ['V', '声音开关'],
+  ['Esc', '暂停 · 返回'],
+]
+const title = (name: string, sub: string) =>
+  '<header><div><small>' +
+  sub +
+  '</small><h2>' +
+  name +
+  '</h2></div>' +
+  ctl('back', 'close', '返回 Esc', 'dot close') +
+  '</header>'
+const row = (act: string, symbol: string, txt: string, info = '') =>
+  '<button class="row" data-act="' +
+  act +
+  '">' +
+  icon(symbol) +
+  '<span>' +
+  txt +
+  '</span><small>' +
+  info +
+  '</small>' +
+  icon('right') +
+  '</button>'
+const stats = (label: string, value: string) =>
+  '<div class="stat"><small>' + label + '</small><b>' + value + '</b></div>'
+
+export class Panels {
+  chapter = 0
+  cardRegion = 0
+  stored = true
+  passport(id: number) {
+    this.chapter = id
+    this.el.innerHTML = passport(this.sim, id, cover)
+  }
+  constructor(
+    public sim: Simulation,
+    public hud: Hud,
+    public view: View
+  ) {}
+  get el() {
+    return this.hud.overlay
+  }
+  draw() {
+    const sim = this.sim,
+      p = sim.panel
+    this.el.hidden = !p
+    if (!p) {
+      this.el.innerHTML = ''
+      return
+    }
+    this.el.className = 'mode-' + p
+    if (p === 'passport') this.passport(this.chapter)
+    if (p === 'report') this.el.innerHTML = journeyReport(sim)
+    if (p === 'postcard') this.el.innerHTML = showCard(this.cardRegion, this.stored)
+    if (p === 'map') this.map()
+    if (p === 'garage') this.garage()
+    if (p === 'settings') this.settings()
+    if (p === 'pause') this.pause()
+    if (p === 'results') this.results()
+    if (p === 'help') this.help()
+    if (p === 'photo') this.photo()
+  }
+  startMap() {
+    const a = this.hud.atlas,
+      d = this.sim.car
+    a.region = regionAt(d.x, d.z)
+    a.overview = this.sim.intro
+    this.initializePage('events')
+    this.sim.open('map', this.sim.panel)
+  }
+  enter(id: number, nav = false) {
+    if (nav) this.sim.setWaypoint(gateways[id], REGIONS[id].name)
+    else {
+      this.sim.teleport(gateways[id])
+      this.sim.notify(REGIONS[id].name, REGIONS[id].subtitle)
+    }
+  }
+  world() {
+    const a = this.hud.atlas,
+      sim = this.sim
+    a.overview = true
+    const current = regionAt(sim.car.x, sim.car.z)
+    const list = REGIONS.map(
+      (r, i) => `<div class="place${i === a.region ? ' chosen' : ''}" style="${cover(i)}">
+      <button data-act="area-${i}" class="place-name"><b>${r.name}${current === i ? icon('pin') : ''}</b><small>${r.subtitle}</small></button>
+      <button class="jump" data-act="jump-${i}" aria-label="前往${r.name}">前往 ${icon('right')}</button></div>`
+    ).join('')
+    this.el.innerHTML = `<section class="book world">
+      <div class="chart"><canvas id="chart" width="1600" height="1600" aria-label="群岛全图，选择地区查看详细地图"></canvas>
+      <div class="chart-name"><b>ISLA</b> 群岛</div><span class="compass">N</span>
+      <div class="legend"><span>道路 ${km(network)}</span><span>${races.length} 场赛事</span><span>${stunts.length} 项特技</span></div></div>
+      <div class="routes">${title('世界地图', 'ISLA  /  TRAVEL GUIDE')}
+        <div class="destinations">${list}</div>
+        <div class="map-help"><button data-act="passport">${icon('book')} 公路护照 ${sim.save.stamps.filter(Boolean).length}/5</button><button data-act="area-${current}">${icon('pin')} 当前位置</button></div>
+      </div></section>`
+    const canvas = this.el.querySelector<HTMLCanvasElement>('#chart')!
+    canvas.onclick = e => {
+      const rect = canvas.getBoundingClientRect(),
+        p = a.point((e.clientX - rect.x) / rect.width, (e.clientY - rect.y) / rect.height)
+      const id = regionAt(p.x, p.z)
+      if (dist(p, REGIONS[id]) < REGIONS[id].span * 0.52) this.area(id)
+    }
+    a.paint(sim, canvas)
+  }
+  area(id: number) {
+    const a = this.hud.atlas
+    a.region = id
+    a.overview = false
+    this.switchMap('events')
+  }
+  stepMap(axis: number, shift: boolean) {
+    const a = this.hud.atlas
+    if (a.overview || shift) {
+      const i = (a.region + axis + REGIONS.length) % REGIONS.length
+      if (!a.overview) {
+        this.area(i)
+        return
+      }
+      a.region = i
+      this.el.querySelectorAll('.place').forEach((el, k) => el.classList.toggle('chosen', k === i))
+      a.paint(this.sim, this.el.querySelector<HTMLCanvasElement>('#chart')!)
+      this.el.querySelector('.place.chosen')?.scrollIntoView({ block: 'nearest' })
+      return
+    }
+    const items = Array.from(this.el.querySelectorAll<HTMLButtonElement>('.track'))
+    const at = items.findIndex(el => el.classList.contains('selected'))
+    const el = items[(at + axis + items.length) % items.length]
+    el?.click()
+    el?.scrollIntoView({ block: 'nearest' })
+  }
+  map() {
+    if (this.hud.atlas.overview) {
+      this.world()
+      return
+    }
+    const a = this.hud.atlas,
+      s = this.sim.save
+    const locations = a.challenges ? stunts : landmarks,
+      region = REGIONS[a.region]
+    const items =
+      a.exhibit || a.challenges
+        ? locations
+            .map((r, i) => {
+              if (!a.contains(r.pose) || (a.exhibit && !!wildAt(r.pose) !== a.wild)) return ''
+              const t = stunts[i],
+                known = s.visited[i]
+              const color = a.challenges ? t.color : known ? '#82ebc1' : '#ffda59'
+              const status = a.challenges
+                ? stars(rating(t, s))
+                : '<small>' + (known ? '已发现' : '未发现') + '</small>'
+              return `<button data-act="landmark-${i}" class="track spot" style="--track:${color}"><i>${i + 1}</i><b>${r.name}</b>${status}</button>`
+            })
+            .join('')
+        : races
+            .map((r, i) =>
+              r.region !== a.region
+                ? ''
+                : `<button data-act="pick-${i}" class="track" style="--track:${r.color}"><i>${icon('flag')}</i><span><b>${r.name}</b><small>${r.type} · ${km(r.path.length)}</small></span>${stars(s.medals[i])}</button>`
+            )
+            .join('')
+    this.el.innerHTML = `<section class="book">
+    <div class="chart"><canvas id="chart" width="1450" height="1450" aria-label="风屿全图，可点击道路放置导航点"></canvas>
+      <button class="to-world" data-act="world">${icon('left')} 世界地图</button><span class="compass">N</span>
+      <div class="legend"><span><b></b>奖励牌 ${s.boards.filter(Boolean).length}/${boards.length}</span><span><b></b>赛事 ${starCount(s.medals)}/${races.length * 3} ★</span><span><b></b>特技 ${totalStuntStars(s)}/${stunts.length * 3} ★</span></div>
+    </div>
+    <div class="routes ${a.exhibit ? 'tour-list' : ''}"><div class="place region-cover" style="${cover(a.region)}"><button class="place-name" data-act="world"><b>${region.name}</b><small>${region.subtitle}</small></button><button class="jump" data-act="jump-${a.region}">进入地区 ${icon('right')}</button></div>
+    <header><div class="tabs"><button data-act="events" class="${!a.exhibit && !a.challenges ? 'here' : ''}">赛事</button><button data-act="stunts" class="${a.challenges ? 'here' : ''}">特技</button><button data-act="wild" class="${a.wild ? 'here' : ''}">越野</button><button data-act="scenes" class="${a.exhibit && !a.wild ? 'here' : ''}">打卡</button></div>${ctl('back', 'close', '返回 Esc', 'dot close')}</header>
+      <div class="eventlist ${a.challenges ? 'challenges' : ''}">${items}</div>
+      <button data-act="post-${a.region}" class="journal-cta">${icon('book')} 公路护照 <span>${s.stamps[a.region] ? '已盖章' : '本地挑战'}</span>${icon('right')}</button>
+      <div class="selection"></div>
+      <div class="map-help"><button data-act="route-${a.region}">导航至${region.name}</button> ${this.sim.nav ? '<button data-act="clear">取消导航</button>' : '<button data-act="tour-' + a.region + '">环岛观光 ' + icon('arrow') + '</button>'}</div>
+    </div></section>`
+    const canvas = this.el.querySelector<HTMLCanvasElement>('#chart')!
+    canvas.onclick = e => {
+      const rect = canvas.getBoundingClientRect()
+      const p = a.point((e.clientX - rect.x) / rect.width, (e.clientY - rect.y) / rect.height)
+      if (a.displayAll) {
+        const id = regionAt(p.x, p.z)
+        if (dist(p, REGIONS[id]) < REGIONS[id].span * 0.52) this.area(id)
+        return
+      }
+      if (a.exhibit || a.challenges) {
+        const place = locations.findIndex(t => (!a.exhibit || !!wildAt(t.pose) === a.wild) && dist(t.pose, p) < 54)
+        if (place !== -1) {
+          this.mark(place)
+          return
+        }
+      }
+      const event = a.exhibit || a.challenges ? -1 : races.findIndex(r => dist(p, r.spawn) < 53)
+      if (event !== -1) {
+        this.select(event)
+        return
+      }
+      const trap = traps.find(t => dist(p, t.pose) < 35),
+        jump = ramps.find(([t]) => dist(p, t) < 35),
+        board = boards.find((q, i) => !s.boards[i] && dist(p, q) < 24)
+      const road = nearestRoad(p)
+      a.pin = trap?.pose || jump?.[0] || board || (road.error > 18 && terrainY(p.x, p.z) > 0.6 ? p : road)
+      this.select(-1)
+    }
+    this.select(a.selection)
+    if (a.selection >= 0) {
+      const item = this.el.querySelector<HTMLElement>('.track.selected'),
+        list = this.el.querySelector<HTMLElement>('.eventlist')!
+      if (item && list.scrollHeight > list.clientHeight)
+        list.scrollTop = Math.max(0, item.offsetTop - list.offsetTop - list.clientHeight + item.clientHeight)
+    }
+  }
+  private initializePage(page: 'events' | 'scenes' | 'stunts' | 'wild') {
+    const a = this.hud.atlas
+    a.exhibit = page === 'scenes' || page === 'wild'
+    a.wild = page === 'wild'
+    a.challenges = page === 'stunts'
+    a.pin = a.challenges
+      ? (stunts.find(t => a.contains(t.pose))?.pose ?? null)
+      : a.exhibit
+        ? ((
+            landmarks.find(
+              (t, i) => a.contains(t.pose) && !!wildAt(t.pose) === a.wild && !this.sim.save.visited[i]
+            ) ?? landmarks.find(t => a.contains(t.pose) && !!wildAt(t.pose) === a.wild)
+          )?.pose ?? null)
+        : null
+    const near = this.sim.near
+    a.selection =
+      page === 'events'
+        ? races[near]?.region === a.region
+          ? near
+          : races.findIndex(r => r.region === a.region)
+        : -1
+  }
+  switchMap(page: 'events' | 'scenes' | 'stunts' | 'wild') {
+    this.initializePage(page)
+    this.map()
+  }
+  mark(i: number) {
+    this.hud.atlas.pin = (this.hud.atlas.challenges ? stunts : landmarks)[i].pose
+    this.select(-1)
+  }
+  select(i: number) {
+    const a = this.hud.atlas,
+      sim = this.sim,
+      s = sim.save
+    const places = a.challenges ? stunts : landmarks
+    const r = a.exhibit || a.challenges ? undefined : races[i]
+    a.selection = r ? i : -1
+    if (r) a.pin = null
+    this.el.querySelectorAll('.track').forEach(el => {
+      const k = Number(el.getAttribute('data-act')!.split('-')[1])
+      el.classList.toggle('selected', a.exhibit || a.challenges ? a.pin === places[k].pose : k === i)
+    })
+    a.paint(this.sim, this.el.querySelector<HTMLCanvasElement>('#chart')!)
+    const selected = this.el.querySelector<HTMLElement>('.selection')!
+    let text = '自定义路标',
+      label = '沿路导航到标记的位置。'
+    if (a.pin) {
+      const p = a.pin
+      const spot = landmarks.findIndex(t => t.pose === p)
+      if (spot !== -1) {
+        text = landmarks[spot].name
+        label = s.visited[spot]
+          ? '已收录。用拍照模式留一张纪念照。'
+          : '自由驾驶靠近地标可得 250 XP，集齐全部地标另有奖励。'
+      }
+      const stunt = stunts.find(t => t.pose === p)
+      if (stunt) {
+        const best = s[stunt.group][stunt.i]
+        text = stunt.name + ' · ' + stunt.kind
+        label = '星级目标  ' + stunt.targets.join(' / ') + ' ' + stunt.unit
+        if (best) label += '　最佳 ' + best + ' ' + stunt.unit
+      }
+      if (boards.some(b => b === p)) {
+        text = '奖励牌'
+        label = '撞碎奖励牌可获得 500 XP。'
+      }
+    }
+    const wild = a.pin && wildAt(a.pin)
+    if (wild) label = wild.description
+    else if (a.pin && !landmarks.some(t => t.pose === a.pin) && nearestRoad(a.pin).error > 18)
+      label = '路线末段为越野方向提示，留意坡度和水域。'
+    const pb = r
+      ? s.times[i]
+        ? '最佳 ' + timeText(s.times[i])
+        : r.solo
+          ? '目标 ' + r.solo + ' 秒'
+          : '尚无成绩'
+      : wild
+        ? '海拔 ' + Math.round(terrainY(wild.pose.x, wild.pose.z)) + ' m · ' + wild.paths.length + ' 条路线'
+        : a.exhibit
+          ? '打卡 ' + s.visited.filter(Boolean).length + ' / ' + landmarks.length
+          : ''
+    selected.innerHTML = `<div class="info"><div><b>${r?.name ?? text}</b><small>${pb}</small></div><p>${r?.solo && s.ghost ? '青色影子会重现你的最快一趟，过检查点可见时间差。' : (r?.description ?? label)}</p></div>
+    <div class="duo">${btn('nav', 'route', '导航', 'action quiet')}${r ? btn('start', 'flag', '开始比赛', 'action primary') : btn('travel', 'boost', wild ? '从入口出发' : '快速前往', 'action primary')}</div>`
+  }
+  travel(nav: boolean) {
+    const a = this.hud.atlas,
+      r = races[a.selection],
+      sim = this.sim
+    if (nav) {
+      if (r) sim.setWaypoint(r.spawn, r.name)
+      else if (a.pin)
+        sim.setWaypoint(
+          a.pin,
+          landmarks.find(l => l.pose === a.pin)?.name || stunts.find(t => t.pose === a.pin)?.name || '地图路标'
+        )
+    } else if (a.pin) {
+      const wild = wildAt(a.pin)
+      if (wild) {
+        sim.teleport(wild.paths[0].at(0))
+        sim.setWaypoint(wild.pose, wild.name)
+        sim.notify(wild.name, '自由越野 · 跟随路标，或自己找路线')
+        return
+      }
+      const p = nearestRoad(a.pin)
+      const stunt = stunts.find(t => t.pose === a.pin)
+      sim.teleport(stunt ? approach(stunt) : p.road.at(Math.max(0, p.s - 13), 1.394))
+      if (stunt) sim.setWaypoint(a.pin, stunt.name)
+      else if (p.error > 18) sim.setWaypoint(a.pin, '越野路标')
+    }
+  }
+  garage() {
+    const s = this.sim.save,
+      m = s.model,
+      car = carSpecs[m]
+    const stat = (txt: string, f: number) =>
+      '<div class="car-rating"><span>' +
+      txt +
+      '</span><i><b style="width:' +
+      Math.min(100, f * 100) +
+      '%"></b></i></div>'
+    this.el.innerHTML = `<div class="card garage-card">${title('我的车库', 'GARAGE')}
+      <div class="car-current"><small>${car.tag}  ·  ${car.title}</small><h3>${car.name}</h3></div>
+      <div class="car-stats">${stat('极速', car.speed / 74)}${stat('加速', car.power / 15.2)}${stat('操控', car.grip * 0.84)}${stat('越野', car.trail)}</div>
+      <div class="colors">${paints.map((c, i) => '<button data-act="paint-' + i + '" aria-label="漆色 ' + (i + 1) + '" style="--color:' + c + '" class="' + (s.paints[m] === i ? 'selected' : '') + '">' + (s.paints[m] === i ? icon('check') : '') + '</button>').join('')}</div>
+      ${keepsakes(this.sim)}
+      <div class="cars">${carSpecs.map((c, i) => `<button class="${i === m ? 'selected' : ''}" data-act="car-${i}" ${unlocked(s, i) ? '' : 'disabled'}>${unlocked(s, i) ? '<i style="--color:' + paints[s.paints[i]] + '"></i>' : icon('lock')} ${c.name}</button>`).join('')}</div>
+      ${unlocked(s, 3) ? '' : '<div class="unlock">集齐 6 颗赛事星或 8,000 XP 解锁凌光 X<br>' + starCount(s.medals) + ' / 6 ★　' + s.xp.toLocaleString() + ' / 8,000 XP</div>'}
+      ${btn('drive', 'play', '驾驶这辆车', 'action primary wide')}
+    </div><div class="orbit-hint">拖动旋转 · 滚轮缩放</div>`
+  }
+  pause() {
+    const r = this.sim.inEvent,
+      s = this.sim.save
+    this.el.innerHTML = `<div class="card pause">${title('已暂停', 'PIT STOP')}
+      <div class="trip">${stats('累计里程', km(s.metres))}${stats('最高时速', s.speed + ' km/h')}${stats('赛事星数', starCount(s.medals) + ' / ' + races.length * 3)}</div>
+      ${btn('back', 'play', '继续驾驶', 'action primary wide')}
+      <div class="rows">
+      ${r ? row('retry', 'reset', '重新比赛') + row('retire', 'flag', this.sim.journey ? '退出挑战' : '退出赛事') : row('map', 'map', '世界地图', 'M') + row('garage', 'garage', '车库', 'G')}
+      ${r ? '' : row('passport', 'book', '公路护照', 'B')}
+      ${r ? '' : row('tour', 'route', this.sim.tour ? '接管车辆' : '环岛观光', 'T')}
+      ${row('photo', 'camera', '拍照模式', 'F')}${row('help', 'keys', '驾驶指南')}${row('settings', 'settings', '设置')}${r ? '' : row('home', 'home', '返回营地')}
+      </div></div>`
+  }
+  settings() {
+    const prefs = this.sim.save.prefs
+    const cycle = (key: keyof Preferences, label: string, values: string[]) => {
+      const v = Number(prefs[key])
+      return `<div class="setting"><span>${label}</span><div>${ctl('prev-' + key, 'left', '上一个' + label, 'cycle')}<b>${values[v]}</b>${ctl('next-' + key, 'right', '下一个' + label, 'cycle')}</div></div>`
+    }
+    const toggle = (key: keyof Preferences, label: string) =>
+      '<button data-act="toggle-' +
+      key +
+      '" class="setting" role="switch" aria-checked="' +
+      prefs[key] +
+      '"><span>' +
+      label +
+      '</span><i class="switch"></i></button>'
+    this.el.innerHTML = `<div class="card settings">${title('游戏设置', 'OPTIONS')}
+      ${cycle('quality', '画面质量', qualities)}${cycle('light', '时段', timeNames)}${cycle('flow', '时间流速', paceNames)}${cycle('weather', '天气', weatherNames)}${cycle('camera', '驾驶视角', cameraNames)}
+      ${cycle('difficulty', '对手难度', difficulty)}${toggle('guide', '地面引导线')}${toggle('sound', '游戏声音')}${toggle('music', '电台 · Tangerine FM')}
+      <div class="duo">${btn('help', 'keys', '驾驶指南', 'action quiet')}${btn('full', 'full', '切换全屏', 'action quiet')}</div>
+      <small class="backend">Three.js  ·  ${this.view.backend}</small></div>`
+  }
+  help() {
+    this.el.innerHTML = `<div class="card manual">${title('驾驶指南', 'FIELD GUIDE')}
+    <div class="manual-keys">${hints.map(([key, label]) => '<div><kbd>' + key + '</kbd><span>' + label + '</span></div>').join('')}</div>
+    <div class="instructions">
+    <p>按 B 翻开公路护照。完成五座岛的挑战，收集车顶纪念品。按 F 可以拍一张明信片，放进对应地区的相册。</p>
+    <p>按 M 打开地图，选择“越野”可从入口出发并自由登顶。林中可开到镜湖岸边，靠近观景点按 F 拍照。选择地区可在地图底部开启跨岛导航。选一场比赛，或开到彩旗拱门附近按 E。依次穿过亮色检查旗，错过时按 R 返回赛道。</p>
+    <p>转弯时短按空格让车尾滑出，回正后加速出弯。漂移更快补充氮气，松开 Shift 后也会缓慢恢复。</p>
+    <p>自由驾驶时可撞碎奖励牌、挑战测速和跳台。紫色路段为漂移区，滑行时按前进距离和侧滑角度计分。集齐 6 颗赛事星或 8,000 XP 解锁凌光 X。</p>
+    <p>手柄 RT 加速、LT 制动、左摇杆转向、A 氮气、B 漂移、X 复位、Y 视角、LB 倒带、Start 暂停。菜单内用方向键选择，A 确定，B 返回。</p></div></div>`
+  }
+  results() {
+    const sim = this.sim,
+      x = sim.results!,
+      r = sim.race!,
+      solo = r.solo > 0
+    const headline = solo
+      ? x.time <= r.solo
+        ? '挑战达成'
+        : '完赛'
+      : x.place === 1
+        ? '冠军！'
+        : '第 ' + x.place + ' 名'
+    this.el.innerHTML = `<section class="card results"><small>${r.name}　/　${r.type}</small>
+      <h2>${headline}</h2>${stars(x.stars)}
+      <div class="time">${timeText(x.time)}</div>
+      <div class="record">${x.best ? '个人新纪录' : '个人最佳 ' + timeText(sim.save.times[races.indexOf(r)])}　 +${x.xp} XP</div>
+      ${x.unlocked ? '<p>新车已解锁 · 凌光 X</p>' : ''}
+      <div class="duo">${btn('retry', 'reset', '再来一次', 'action quiet')}${btn('retire', 'play', '继续探索', 'action primary')}</div>
+      ${btn('nextRace', 'flag', '下一场比赛', 'action quiet wide')}</section>`
+  }
+  photo() {
+    this.el.innerHTML = `<div class="photo-tools">${ctl('back', 'close', '退出拍照模式')}${btn('time', 'clock', this.sim.climate.clock, 'action night')}${btn('weather', 'cloud', weatherNames[this.sim.save.prefs.weather], 'action night')}${btn('postcard', 'book', getCard(regionAt(this.sim.car.x, this.sim.car.z)) ? '更新明信片' : '存入护照', 'action night')}${btn('save-photo', 'save', '保存照片', 'action primary')}</div><div class="orbit-hint">拖动环视 · 滚轮缩放 · 护照每岛保留一张明信片</div>`
+  }
+}

@@ -1,0 +1,706 @@
+import { Climate } from './climate'
+import { dist, bearing, angle, km, type Point, gridKey } from '../core/math'
+import { routeAcrossTerrain, wildAt, wildPlaces } from '../core/backcountry'
+import { nearestRoad, spawn, Path, type Pose } from '../core/roads'
+import { EDGE, regionAt, REGIONS } from '../core/world'
+import { buildLand, ground } from '../core/land'
+import { landmarks } from '../core/places'
+import {
+  adventures,
+  beginJourney,
+  journeyReset,
+  updateJourney,
+  completeJourney,
+  outposts,
+  type Journey,
+  type Report,
+} from './journeys'
+import { traffic, clearTraffic, liveTraffic, tours, tourInput, type Tour } from './explore'
+import { enterDrift, slideScore, zones, stunts, rating, type DriftRun } from './stunts'
+import { recordGhost, type Ghost } from './ghost'
+import { ObjectMap } from '../core/objects'
+import { boards, carSpecs, eventRating, races, ramps, gateways, segmentPose, traps, type Race } from './data'
+import { driver, drive, resolveObstacles, toLocal, type Driver, type Input } from './drive'
+import { createRace, raceStep, resetPose, type RaceStatus } from './race'
+import { defaultSave, unlocked, type SaveData } from './save'
+
+export const STEP = 1 / 100
+export type Panel =
+  'map' | 'pause' | 'garage' | 'settings' | 'photo' | 'results' | 'help' | 'passport' | 'report' | 'postcard'
+export type Cue =
+  | 'click'
+  | 'start'
+  | 'tick'
+  | 'go'
+  | 'pass'
+  | 'win'
+  | 'boost'
+  | 'crash'
+  | 'xp'
+  | 'board'
+  | 'reset'
+  | 'cone'
+  | 'rewind'
+  | 'land'
+  | 'trap'
+  | 'horn'
+export type Score = { time: number; best: boolean; stars: number; place: number; xp: number; unlocked: boolean }
+interface Snapshot {
+  climate: Climate
+  metres: number
+  safer: Pose | null
+  airToken: number
+  journey: Journey | null
+  zone: DriftRun | null
+  car: Driver
+  run: RaceStatus | null
+  locals?: Float32Array
+}
+export class Simulation {
+  map: ObjectMap
+  car: Driver
+  locals = traffic()
+  zone: DriftRun | null = null
+  tour: Tour | null = null
+  journey: Journey | null = null
+  report: Report | null = null
+  intro = true
+  race: Race | null = null
+  run: RaceStatus | null = null
+  results: Score | null = null
+  recording: Ghost | null = null
+  panel: Panel | null = null
+  prevPanel: Panel | null = null
+  elapsed = 0
+  nav: { point: Point; label: string; route: Path; distance: number } | null = null
+  navCooldown = 0
+  toast = { title: '', detail: '', time: 0 }
+  combo = 0
+  comboTime = 0
+  skill = ''
+  rewind = false
+  history: Snapshot[] = []
+  recordStep = 0
+  private rewindClock = 0
+  private traps = traps.map(() => 0)
+  knocked = new Map<number, number>()
+  fx: (cue: Cue, p?: Point, strength?: number) => void = () => {}
+  persist: () => void = () => {}
+  onChange: () => void = () => {}
+  cameraCut = 0
+  private safer: Pose | null = null
+  private recovered = -20
+  private arrived: Point | null = null
+  private airToken = 0
+  private serial = 0
+  private credited = 0
+  climate = new Climate()
+  private climateCut = -1
+  refreshClimate(dt = 0) {
+    this.climate.sync(
+      this.car,
+      this.save.prefs,
+      dt,
+      this.journey?.light,
+      this.climateCut !== this.cameraCut,
+      this.intro
+    )
+    this.climateCut = this.cameraCut
+  }
+  constructor(
+    public save: SaveData = defaultSave(),
+    map?: ObjectMap
+  ) {
+    buildLand()
+    this.map = map ?? new ObjectMap()
+    this.car = driver(spawn)
+    clearTraffic(this.locals, this.car)
+    this.refreshClimate()
+  }
+  get spec() {
+    return carSpecs[this.save.model]
+  }
+  get inEvent() {
+    return !!(this.journey || this.race)
+  }
+  get daylight() {
+    return this.journey?.light ?? this.save.prefs.light
+  }
+  get nearPost() {
+    if (this.inEvent || this.intro || this.tour) return -1
+    const post = outposts.findIndex(p => dist(this.car, p) < 30.4)
+    if (post < 0) return -1
+    const race = this.near
+    if (race < 0) return post
+    const choice = this.nav?.point ?? this.arrived
+    if (choice === races[race].spawn) return -1
+    if (choice === outposts[post]) return post
+    return dist(this.car, outposts[post]) < dist(this.car, races[race].spawn) ? post : -1
+  }
+  get near() {
+    if (this.inEvent || this.intro || this.tour) return -1
+    let index = -1,
+      best = 54
+    races.forEach((r, i) => {
+      const d = dist(r.spawn, this.car)
+      if (d < best) {
+        index = i
+        best = d
+      }
+    })
+    return index
+  }
+  get driving() {
+    return !this.panel && !this.intro
+  }
+  get nitro() {
+    return this.car.nitro
+  }
+  get speed() {
+    return Math.round(Math.abs(this.car.speed) * 3.6)
+  }
+  get remaining() {
+    return this.history.length / 20
+  }
+  notify(title: string, detail = '', time = 2.814) {
+    this.toast = { title, detail, time }
+  }
+  open(panel: Panel | null, from: Panel | null = null) {
+    this.prevPanel = from
+    this.panel = panel
+    this.refreshClimate()
+    this.onChange()
+  }
+  back() {
+    if (this.panel === 'results' || this.panel === 'report') this.finishFree()
+    else if (this.prevPanel) this.open(this.prevPanel)
+    else if (this.panel) this.open(null)
+    else if (!this.intro) this.open('pause')
+    else this.open('settings')
+  }
+  private clearMoment() {
+    this.arrived = null
+    this.safer = null
+    this.airToken = 0
+    this.zone = null
+    this.rewind = false
+    this.recordStep = 0
+    this.history.length = 0
+    this.combo = 0
+    this.skill = ''
+    this.comboTime = 0
+    this.toast.time = 0
+    this.cameraCut++
+  }
+  leaveCamp() {
+    this.intro = false
+    this.open(null)
+    this.fx('start')
+  }
+  startTour(region = regionAt(this.car.x, this.car.z)) {
+    this.finishFree()
+    const path = tours[region]
+    this.tour = { start: 31, distance: 0, done: false, path, region }
+    this.nav = null
+    this.car = driver(path.at(31, region === 3 ? -1.571 : 1.571))
+    this.cameraCut++
+    this.open(null)
+    this.fx('start')
+  }
+  endTour() {
+    this.tour = null
+    clearTraffic(this.locals, this.car)
+    this.notify('已接管车辆', '自由驾驶', 1.35)
+  }
+  startJourney(id: number) {
+    const spec = adventures[id]
+    if (!spec) return
+    this.clearMoment()
+    this.journey = beginJourney(id)
+    this.tour = this.race = this.run = this.recording = this.report = this.results = this.nav = null
+    this.car = driver(spec.start)
+    this.intro = false
+    this.open(null)
+    this.fx('tick')
+  }
+  bankTreasure() {
+    const j = this.journey
+    if (j?.id === 2 && j.found >= 6 && !this.panel) this.endJourney(true)
+  }
+  private endJourney(won: boolean) {
+    const j = this.journey!
+    this.report = completeJourney(j, this.save, won)
+    if (won) {
+      this.report.unlocked = this.addXP(this.report.xp)
+      this.fx('win')
+    } else this.fx('reset')
+    this.history.length = 0
+    this.open('report')
+  }
+  startRace(i: number) {
+    if (!races[i]) return
+    this.clearMoment()
+    this.tour = null
+    this.journey = this.report = null
+    this.race = races[i]
+    this.run = createRace(this.race)
+    this.results = null
+    this.nav = null
+    this.car = driver(segmentPose(this.race.path, -21.49, this.race.solo ? 0 : 2.58))
+    this.recording = this.race.solo ? { model: this.save.model, points: [], splits: [] } : null
+    if (this.recording) recordGhost(this.recording, this.car, 0)
+    this.intro = false
+    this.open(null)
+    this.fx('tick')
+  }
+  finishFree() {
+    this.journey = this.report = null
+    this.race = null
+    this.run = null
+    this.results = null
+    this.tour = null
+    this.recording = null
+    this.clearMoment()
+    this.intro = false
+    this.car = driver(this.car)
+    resolveObstacles(this.car, this.map, this.save.model)
+    clearTraffic(this.locals, this.car)
+    this.open(null)
+  }
+  home() {
+    this.finishFree()
+    this.car = driver(spawn)
+    this.cameraCut++
+    this.intro = true
+    clearTraffic(this.locals, this.car)
+    this.nav = null
+    this.open(null)
+  }
+  retry() {
+    if (this.journey) this.startJourney(this.journey.id)
+    else if (this.race) this.startRace(races.indexOf(this.race))
+  }
+  teleport(p: Pose, home = false) {
+    this.finishFree()
+    this.nav = null
+    this.intro = home
+    this.car = driver(p)
+    this.cameraCut++
+    clearTraffic(this.locals, p)
+    this.fx('reset')
+    this.open(null)
+  }
+  private routeTo(point: Point) {
+    return routeAcrossTerrain(this.car, point)
+  }
+  setWaypoint(point: Point, label: string) {
+    this.arrived = null
+    this.tour = null
+    let route = this.routeTo(point)
+    const launch = ramps.find(([p]) => p === point)
+    if (launch && dist(this.car, point) < 62) route = new Path([this.car, point])
+    this.nav = { point, label, route, distance: route.length }
+    this.navCooldown = 0
+    if (this.intro) this.leaveCamp()
+    this.open(null)
+    this.notify('已规划路线', label + ' · ' + km(route.length))
+  }
+  reset(flood = false) {
+    this.tour = null
+    const d = this.car
+    let p: Pose,
+      offroad = false
+    if (this.journey) {
+      if (this.journey.count > 0) return
+      p = journeyReset(this.journey)
+    } else if (this.race && this.run) {
+      if (this.run.count > 0) return
+      p = resetPose(this.race, this.run)
+      this.run.outside = 0
+      this.run.wrong = 0
+      this.run.missed = false
+    } else {
+      const q = nearestRoad(d)
+      const field = wildPlaces.find(f => dist(f.pose, d) < 46)
+      const anchor = this.safer && dist(this.safer, d) < 58 ? this.safer : field?.pose
+      if (anchor && (flood || this.elapsed - this.recovered > 3.4) && q.error > q.road.width * 0.5 + 3.71) {
+        p = { x: anchor.x, z: anchor.z, h: flood && dist(anchor, d) > 0.58 ? bearing(d, anchor) : anchor.h }
+        offroad = true
+        this.recovered = this.elapsed
+      } else {
+        if (Math.cos(d.h - q.h) < 0) q.h += Math.PI
+        p = q
+      }
+    }
+    this.clearMoment()
+    this.car = driver(p)
+    if (!this.run) clearTraffic(this.locals, p)
+    this.car.nitro = d.nitro
+    this.open(null)
+    this.fx('reset')
+    if (offroad) {
+      this.safer = p
+      this.notify(flood ? '已回到岸边' : '已回到安全位置', '再按 R 返回公路', 2.361)
+    } else this.notify('已回到赛道', '', 1.1)
+  }
+  swapCar(model: number) {
+    if (!unlocked(this.save, model)) return
+    this.save.model = model
+    this.car = driver(this.car)
+    resolveObstacles(this.car, this.map, model)
+    this.car = driver(this.car)
+    this.clearMoment()
+    this.persist()
+  }
+  private addXP(n: number) {
+    const locked = !unlocked(this.save, 3)
+    this.save.xp += Math.round(n)
+    this.persist()
+    const fresh = locked && unlocked(this.save, 3)
+    if (fresh) this.notify('已解锁凌光 X', '打开车库试驾新车', 4)
+    return fresh
+  }
+  private endRace() {
+    const r = this.race!,
+      run = this.run!,
+      i = races.indexOf(r)
+    const stars = eventRating(r, run.place, run.time)
+    const best = this.save.times[i] === 0 || this.save.times[i] > run.time
+    if (best) {
+      this.save.times[i] = run.time
+      if (r.solo) this.save.ghost = run.time <= 600 ? this.recording : null
+    }
+    const old = this.save.medals[i]
+    const xp = 350 + stars * 175 + (best ? 150 : 0) + Math.max(0, stars - old) * 90 + Math.floor(this.combo)
+    const isNew = !unlocked(this.save, 3)
+    this.save.medals[i] = Math.max(stars, old)
+    this.addXP(xp)
+    this.results = { time: run.time, best, stars, place: run.place, xp, unlocked: isNew && unlocked(this.save, 3) }
+    this.combo = 0
+    this.history.length = 0
+    this.open('results')
+    this.fx('win')
+  }
+  private skillPoints(value: number, name: string) {
+    this.combo += value
+    this.comboTime = 2.3
+    this.skill = name
+  }
+  private checkDiscoveries(prev: Point, dt: number) {
+    const d = this.car
+    if (d.drift) this.skillPoints(dt * (32 + Math.abs(d.slip) * 85), '漂移')
+    if (this.speed > 172) this.skillPoints(dt * 42, '极速')
+    if (d.landing > 3 && d.lastRamp >= 0 && !this.race) {
+      const i = d.lastRamp,
+        n = Math.round(d.landing)
+      const best = this.save.ramps[i] < n
+      this.save.ramps[i] = Math.max(this.save.ramps[i], n)
+      const result = stunts.find(s => s.group === 'ramps' && s.i === i)!
+      const level = result.targets.filter(t => n >= t).length
+      this.notify(
+        ramps[i][1] + ' · ' + n + ' m',
+        '★'.repeat(level) +
+          '☆'.repeat(3 - level) +
+          (best ? '   飞跃新纪录' : '   最佳 ' + this.save.ramps[i] + ' m')
+      )
+      if (best && !this.race) this.addXP(85 + level * 85)
+      if (this.airToken > this.credited) {
+        this.credited = this.airToken
+        this.skillPoints(n * 3, '腾空')
+      }
+      this.fx('land', d)
+    }
+    if (d.impact > 10) {
+      this.combo = 0
+      this.comboTime = 0
+    }
+    if (this.combo > 0 && (this.comboTime -= dt) <= 0) {
+      const score = Math.max(1, Math.round(this.combo))
+      this.combo = 0
+      this.notify('技巧得分  +' + score + ' XP', this.skill, 1.819)
+      this.addXP(score)
+      this.fx('xp')
+    }
+    if (this.race) return
+    if (!this.zone) {
+      this.zone = enterDrift(d, prev)
+      if (this.zone) this.toast.time = 0
+    }
+    if (this.zone) {
+      const result = slideScore(this.zone, d, dt)
+      const i = this.zone.zone,
+        z = zones[i],
+        n = Math.round(this.zone.points)
+      if (result === 'done') {
+        const best = this.save.drifts[i] < n
+        this.save.drifts[i] = Math.max(this.save.drifts[i], n)
+        const count = rating(
+          stunts.find(t => t.group === 'drifts' && t.i === i)!,
+          this.save
+        )
+        if (n > 0) {
+          this.notify(
+            z.name + ' · ' + n + ' 分',
+            '★'.repeat(count) +
+              '☆'.repeat(3 - count) +
+              (best ? '   漂移新纪录' : '   个人最佳 ' + this.save.drifts[i])
+          )
+          if (best) this.addXP(100 + count * 110)
+          this.fx('pass')
+        }
+      }
+      if (result !== 'active') this.zone = null
+    }
+    for (let i = 0; i < landmarks.length; i++) {
+      const a = landmarks[i]
+      if (!this.save.visited[i] && dist(d, a.pose) < (a.icon === 'offroad' ? 13.3 : 27)) {
+        this.save.visited[i] = true
+        const count = this.save.visited.filter(Boolean).length
+        const bonus = count === landmarks.length ? 1000 : 250
+        this.notify(
+          '发现 ' + a.name,
+          '风景打卡 ' + count + ' / ' + landmarks.length + '  ·  +' + bonus + ' XP',
+          3.5
+        )
+        this.addXP(bonus)
+        this.fx('xp')
+      }
+    }
+    for (let i = 0; i < boards.length; i++) {
+      if (this.save.boards[i] || dist(d, boards[i]) > 2.72 || d.air > 2.5) continue
+      this.save.boards[i] = true
+      this.fx('board', boards[i])
+      this.notify('奖励牌  +500 XP', this.save.boards.filter(Boolean).length + ' / ' + boards.length + ' 块')
+      this.addXP(500)
+    }
+    for (let i = 0; i < traps.length; i++) {
+      const t = traps[i]
+      if (this.elapsed < this.traps[i] || dist(d, t.pose) > 13) continue
+      const before = toLocal(t.pose, prev),
+        q = toLocal(t.pose, d)
+      if (before.along * q.along > 0 || Math.abs(q.side) > 9.79 || this.speed < 10) continue
+      const best = this.speed > this.save.traps[i]
+      const stars = t.targets.filter(n => this.speed >= n).length
+      this.save.traps[i] = Math.max(this.speed, this.save.traps[i])
+      this.notify(
+        t.name + '  ' + this.speed + ' km/h',
+        '★'.repeat(stars) +
+          '☆'.repeat(3 - stars) +
+          (best ? '   个人新纪录' : '   最佳 ' + this.save.traps[i] + ' km/h')
+      )
+      this.traps[i] = this.elapsed + 4
+      if (best) this.addXP(80 + stars * 100)
+      this.fx('trap', t.pose)
+    }
+    if (this.nav && (this.navCooldown -= dt) < 0) {
+      if (dist(d, this.nav.point) < (wildAt(this.nav.point) ? 11 : 17)) {
+        this.arrived = this.nav.point
+        if (!this.zone && this.toast.time < 0.216) this.notify('已抵达', this.nav.label, 1.16)
+        this.fx('pass')
+        this.nav = null
+      } else {
+        const path = this.nav.route,
+          q = path.closest(d)
+        if (q.error > 15 || Math.abs(angle(d.h - q.h)) > 2.4) this.nav.route = this.routeTo(this.nav.point)
+        this.nav.distance = this.nav.route === path ? path.length - q.s : this.nav.route.length
+        this.navCooldown = 0.39
+      }
+    }
+  }
+  private saveSnapshot() {
+    if (this.recordStep++ % 5 !== 0) return
+    const run = this.run
+    const locals = this.inEvent ? undefined : new Float32Array(this.locals.length * 4)
+    if (locals)
+      for (const a of this.locals) {
+        const i = 4 * a.id
+        locals[i] = a.s
+        locals[i + 1] = a.lane
+        locals[i + 2] = a.h
+        locals[i + 3] = a.avoid
+      }
+    this.history.push({
+      climate: this.climate.snapshot(),
+      metres: this.save.metres,
+      safer: this.safer,
+      airToken: this.airToken,
+      zone: this.zone ? { ...this.zone } : null,
+      car: { ...this.car },
+      journey: this.journey ? { ...this.journey } : null,
+      run: run ? { ...run, rivals: run.rivals.map(a => ({ ...a })) } : null,
+      locals,
+    })
+    if (this.history.length > 180) this.history.shift()
+  }
+  private restoreMoment(dt: number) {
+    if (!this.rewind) {
+      this.rewind = true
+      this.fx('rewind')
+      this.rewindClock = 0.05
+      this.toast.time = 0
+    }
+    this.rewindClock += dt * 2.31
+    while (this.rewindClock > 0.049999 && this.history.length) {
+      const last = this.history.pop()!
+      this.zone = last.zone
+      this.safer = last.safer
+      this.airToken = last.airToken
+      this.save.metres = last.metres
+      Object.assign(this.climate, last.climate)
+      this.car = last.car
+      this.run = last.run
+      this.journey = last.journey
+      if (last.locals)
+        for (const a of this.locals) {
+          const i = 4 * a.id
+          a.s = last.locals[i]
+          a.lane = last.locals[i + 1]
+          a.h = last.locals[i + 2]
+          a.avoid = last.locals[i + 3]
+          const q = a.path.at(a.s, a.lane)
+          a.x = q.x
+          a.z = q.z
+        }
+      this.rewindClock -= 0.05
+    }
+    this.combo = 0
+    this.comboTime = 0
+    this.navCooldown = 0
+  }
+  tick(input: Input, dt = STEP) {
+    if (this.panel) return
+    if (this.intro) {
+      if (input.throttle > 0 || input.brake > 0) this.leaveCamp()
+      else return
+    }
+    this.elapsed += dt
+    this.toast.time = Math.max(0, this.toast.time - dt)
+    const race = this.race,
+      run = this.run
+    const journey = this.journey
+    if (journey && journey.count > 0) {
+      this.refreshClimate(dt)
+      const count = Math.ceil(journey.count)
+      journey.count = Math.max(0, journey.count - dt)
+      if (!journey.count) this.fx('go')
+      else if (count !== Math.ceil(journey.count)) this.fx('tick')
+      return
+    }
+    if (run && run.count > 0) {
+      this.refreshClimate(dt)
+      const count = Math.ceil(run.count)
+      run.count = Math.max(0, run.count - dt)
+      this.car.rpm = input.throttle ? 0.664 + Math.sin(this.elapsed * 27) * 0.058 : 0.135
+      if (run.count <= 0) {
+        this.fx('go')
+        run.notice = 0.88
+      } else if (count !== Math.ceil(run.count) && count !== 4) this.fx('tick')
+      return
+    }
+    if (this.tour) {
+      if (input.throttle || input.brake || input.handbrake || input.steer || input.boost || input.rewind)
+        this.endTour()
+      else {
+        input = tourInput(this.tour, this.car)
+        if (this.tour.done) {
+          const region = this.tour.region
+          if (!region) this.home()
+          else {
+            this.teleport(gateways[region])
+            this.notify('观光结束', REGIONS[region].name + ' · 自由驾驶')
+          }
+          return
+        }
+      }
+    }
+    if (input.rewind && (this.history.length || this.rewind)) {
+      this.restoreMoment(dt)
+      return
+    }
+    if (this.rewind) {
+      this.rewind = false
+      this.rewindClock = 0
+      this.fx('click')
+    }
+    if (!this.tour && (Math.abs(this.car.speed) > 0.4 || this.inEvent)) this.saveSnapshot()
+    this.refreshClimate(dt)
+    const d = this.car,
+      prev = { x: d.x, z: d.z },
+      boost = d.boosting,
+      wasFlying = d.flight,
+      lastGate = run?.gate ?? 0
+    d.cargo = journey?.id === 0 ? 0.841 : [0, 0.431, 1.13, 1.09, 0.581, 0.858, 0.967][this.save.charm] || 0
+    drive(d, input, this.spec, this.map, dt, !this.inEvent && !this.tour, this.climate.wet)
+    if (!wasFlying && d.flight && d.lastRamp >= 0) this.airToken = ++this.serial
+    if (!this.inEvent && !this.tour) {
+      const near = liveTraffic(this.locals, d, this.elapsed, dt, this.save.model)
+      if (near) this.skillPoints(near * 110, '贴身超车')
+    }
+    if (run && race) raceStep(race, run, d, prev, dt, this.save.prefs.difficulty, this.save.model)
+    if (dist(d, prev) > 0.001) resolveObstacles(d, this.map, this.save.model)
+    if (!boost && d.boosting) this.fx('boost')
+    if (d.impact > 2.46) this.fx('crash', d, d.impact)
+    this.save.metres += dist(d, prev)
+    this.save.speed = Math.max(this.speed, this.save.speed)
+    if (this.arrived && dist(this.arrived, d) > 72) this.arrived = null
+    if (
+      !this.inEvent &&
+      !d.flight &&
+      d.y > 0.795 &&
+      Math.abs(d.pitch) < 0.512 &&
+      Math.abs(d.roll) < 0.421 &&
+      d.surface !== 'road' &&
+      (!this.safer || dist(this.safer, d) > 5.71) &&
+      ground(d.x, d.z) > 0.78
+    )
+      this.safer = { x: d.x, z: d.z, h: d.h }
+    if (d.y < -0.37 || Math.abs(d.x) > EDGE - 10 || Math.abs(d.z) > EDGE - 10) {
+      this.reset(true)
+      return
+    }
+    const breakables = this.map.loose.get(gridKey(d.x, d.z, 16))
+    if (breakables)
+      for (const q of breakables) {
+        if (Math.abs(q.x - d.x) > 3.48 || Math.abs(q.z - d.z) > 3.48 || d.air > 1.21) continue
+        const local = toLocal(d, q)
+        if (Math.abs(local.side) < 1.59 && Math.abs(local.along) < 2.77) {
+          const age = this.elapsed - (this.knocked.get(q.id) ?? -20)
+          if (age > 9.57) {
+            this.knocked.set(q.id, this.elapsed)
+            this.fx('cone', q)
+          } else if (age > 9) this.knocked.set(q.id, this.elapsed - 8)
+        }
+      }
+    if (journey) {
+      const before = journey.found,
+        miss = journey.misses
+      const status = updateJourney(journey, d, prev, dt)
+      if (journey.found > before) this.fx('board', adventures[journey.id].marks[journey.lastMark])
+      else if (journey.misses > miss && journey.id === 3) this.fx('cone', d)
+      if (status === 'won' || status === 'lost') this.endJourney(status === 'won')
+      else if (status === 'reset') this.reset()
+      return
+    }
+    if (!this.tour) this.checkDiscoveries(prev, dt)
+    if (run && race) {
+      if (this.recording) {
+        recordGhost(this.recording, d, run.time)
+        if (run.gate > lastGate) {
+          this.recording.splits[lastGate] = Number(run.time.toFixed(2))
+          const pb = this.save.ghost?.splits[lastGate]
+          if (pb) {
+            const delta = run.time - pb
+            this.notify(
+              (delta > 0 ? '落后 ' : '领先 ') + Math.abs(delta).toFixed(2) + ' 秒',
+              '与个人纪录对比',
+              1.37
+            )
+          }
+        }
+      }
+      if (run.gate === race.gates.length) this.endRace()
+      else if (run.gate > lastGate) this.fx('pass', d)
+      else if (run.outside > 7) this.reset()
+    }
+  }
+}

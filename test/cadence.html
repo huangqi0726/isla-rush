@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><title>Refresh cadence</title>
+  <p>Browser animation callback baseline</p>
+  <button id="switch">Reset</button>
+  <output>Waiting…</output>
+  <script>
+    let last = performance.now(),
+      times = [],
+      ticks = 0
+    const panel = document.querySelector('output')
+    document.querySelector('button').onclick = () => {
+      times = []
+      ticks = 0
+      last = performance.now()
+    }
+    setInterval(() => {
+      ticks++
+    }, 50)
+    function frame(t) {
+      times.push(Math.round(t - last))
+      last = t
+      panel.textContent =
+        'No canvas · ' +
+        document.visibilityState +
+        ' · ' +
+        times.length +
+        ' frames · ' +
+        ticks +
+        ' timers · last intervals in ms ' +
+        times.slice(-6).join(' ')
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  </script>
+</html>

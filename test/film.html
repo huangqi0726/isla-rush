@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="UTF-8" /><title>风屿飞驰 · 实机录像</title>
+  <style>
+    body {
+      margin: 0;
+      background: #1e192f;
+      color: #fff6c2;
+      font: 15px system-ui;
+    }
+    canvas {
+      width: 100% !important;
+      height: auto !important;
+      display: block;
+    }
+    #panel {
+      position: fixed;
+      bottom: 0;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 7px;
+      background: #291938c4;
+    }
+    button,
+    select {
+      background: #ffe06e;
+      color: #431d38;
+      border-radius: 5px;
+      font-weight: bold;
+      padding: 7px;
+      border: none;
+    }
+    output {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="panel">
+      <select id="clip" aria-label="片段"></select
+      ><button id="a">开头</button><button id="b">中间</button><button id="c">结尾</button
+      ><button id="jpg">存图</button><button id="pilot">样片</button><button id="film">开始录像</button
+      ><output>正在布景</output>
+    </div>
+    <script type="module" src="./film.ts"></script>
+  </body>
+</html>

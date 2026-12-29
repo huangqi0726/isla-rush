@@ -1,0 +1,312 @@
+import * as T from 'three/webgpu'
+import { randomSeed, dist, type Point } from '../core/math'
+import { windSites } from '../core/places'
+import { terrainY } from '../core/land'
+import { softKinds, type ObjectMap } from '../core/objects'
+import { roadById } from '../core/roads'
+import { races } from '../game/data'
+import { camps } from './camps'
+import { vintages } from './vistas'
+import { lakes } from './lakes'
+import { aerialLifts } from './tramway'
+import { passages } from './passages'
+import { farm } from './countryside'
+import { transit } from './transit'
+import { streetDetails, parked, marketKinds } from './market'
+import { localModels, streetType } from './town'
+import { metroProps, metroLine, shopBatches } from './metro'
+import { outposts } from './outposts'
+import { terrainProps } from './wildlife'
+import { crossings } from './bridges'
+import { Life } from './life'
+import { Meadow } from './meadow'
+import { streetworks } from './streets'
+import { shop, shopSign, parasol, wheel } from './village'
+import { cove } from './cove'
+import { grassMaterial, windTime, windStrength } from './surfaces'
+import { Batch, solids, contact, sign, type Cone } from './kit'
+import { templates } from './models'
+import { arch, boat, lighthouse, balloon, windmill } from './landmarks'
+
+export class Scenery {
+  batches = new Map<string, Batch>()
+  dynamic: Batch[] = []
+  animateMarkers = () => {}
+  objects: T.Object3D[] = []
+  balloons: { m: T.Mesh; x: number; y: number }[] = []
+  turbines: T.Mesh[] = []
+  arches: T.Group[] = []
+  ferris: ReturnType<typeof wheel>
+  life: Life
+  boats: T.Mesh[] = []
+  meadow: Meadow
+  metro = metroLine()
+  commuter: ReturnType<typeof transit>
+  lifts = aerialLifts()
+  waterSites = lakes()
+  dioramas: ReturnType<typeof vintages>
+  trails: ReturnType<typeof camps>
+  t = 0
+  lanterns: T.Vector3[] = []
+  constructor(
+    public scene: T.Scene,
+    public map: ObjectMap
+  ) {
+    this.commuter = transit(map)
+    this.objects.push(...this.commuter.objects)
+    this.trails = camps(map)
+    this.objects.push(...this.trails.objects)
+    scene.add(this.trails.flicker)
+    this.dioramas = vintages(map)
+    this.objects.push(...this.dioramas.objects)
+    scene.add(this.dioramas.smoke)
+    this.meadow = new Meadow(scene)
+    this.life = new Life(scene)
+    const city = metroProps(),
+      local = localModels(),
+      market = streetDetails()
+    const meshes: Record<string, import('./kit').Kit> = Object.assign(
+        templates(),
+        terrainProps(),
+        outposts(),
+        city.kit,
+        local.kit,
+        market.kit
+      ),
+      foliage = grassMaterial()
+    for (let i = 0; i < 5; i++) meshes['shop' + i] = shop(i)
+    meshes.parasol = parasol()
+    this.ferris = wheel()
+    this.objects.push(this.ferris.wheel)
+    for (const [name, kit] of Object.entries(meshes)) {
+      const grass = name.endsWith('rass'),
+        small = ['flower', 'bush', 'yucca', 'marker', 'cone'].includes(name)
+      const tree = name === 'oak' || name.endsWith('Tree') || name === 'jacaranda'
+      const large = /^(peak|spire|granite|tower|needle)/.test(name)
+      const range = parked(name)
+        ? 131
+        : marketKinds.has(name)
+          ? 76
+          : name === 'needle'
+            ? 1098
+            : /^(shoten|home)/.test(name)
+              ? 198
+              : /^(izakaya|sakura|cablePole|cityPot|vending)/.test(name)
+                ? 129
+                : large
+                  ? 527
+                  : /^(fern|mushrooms|lupine|agave|snowPile|snowShrub|dryBush)/.test(name)
+                    ? 96
+                    : /^(birch|aspen|fir|cedar|redwood|frostFir|frostPine|cityTree)/.test(name)
+                      ? 213
+                      : tree
+                        ? 156
+                        : grass
+                          ? 64
+                          : small
+                            ? 104
+                            : name === 'mesa'
+                              ? 414
+                              : name === 'rock'
+                                ? 169
+                                : 271
+      const b = new Batch(
+        kit.geometry(),
+        grass ? foliage : solids,
+        range,
+        !grass && (!marketKinds.has(name) || parked(name) || name === 'parasolSet'),
+        true
+      )
+      if (softKinds.has(name)) this.dynamic.push(b)
+      this.batches.set(name, b)
+    }
+    for (const [name, kit] of Object.entries({ ...city.emission, ...local.emission, ...market.emission })) {
+      const material = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })
+      this.batches.set(
+        name + '-lit',
+        new Batch(kit.geometry(), material, this.batches.get(name)!.range, false, false)
+      )
+    }
+    const contactPlane = contact(1, 1, 0.45)
+    const shadows = new Batch(
+      new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+      contactPlane.material,
+      84,
+      false,
+      false
+    )
+    this.batches.set('shade', shadows)
+    const rng = randomSeed(3901)
+    const shadowSizes: Record<string, number> = {
+      foodTruck: 5,
+      localBus: 6,
+      taxiWait: 4.47,
+      milkVan: 4.567,
+      produce: 3.64,
+      ramenCart: 3.64,
+      coffee: 3.54,
+      flowerBox: 2.24,
+      smallMoped: 2.016,
+      parasolSet: 2.326,
+      birch: 4,
+      aspen: 4,
+      frostPine: 6,
+      frostFir: 6,
+      snowRock: 3,
+      forestRock: 3.7,
+      cedar: 5,
+      redwood: 7,
+      fir: 5,
+      sandRock: 3.5,
+      lookout: 10,
+      cityTree: 3.2,
+      palm: 3,
+      pine: 6,
+      oak: 5,
+      limeTree: 5,
+      coralTree: 5,
+      jacaranda: 5,
+      rock: 3.8,
+      cactus: 2.21,
+      villa: 11,
+      casa: 11,
+      bush: 2.87,
+      flower: 2.97,
+      mesa: 9.86,
+    }
+    let id = 0
+    for (const p of map.props) {
+      const b = this.batches.get(p.kind)
+      if (!b) throw new Error('Missing model: ' + p.kind)
+      b.add(
+        [p.x, p.y, p.z],
+        -p.h,
+        p.vertical && p.vertical !== 1 ? [p.s, p.s * p.vertical, p.s] : p.s,
+        0,
+        0,
+        softKinds.has(p.kind) ? id++ : undefined
+      )
+      const lit = this.batches.get(p.kind + '-lit')
+      if (lit) lit.add([p.x, p.y, p.z], -p.h, [p.s, p.s * (p.vertical ?? 1), p.s])
+      const size = shadowSizes[p.kind] * p.s
+      if (size) {
+        const pitch = terrainY(p.x, p.z - 0.5) - terrainY(p.x, p.z + 0.5),
+          roll = terrainY(p.x + 0.5, p.z) - terrainY(p.x - 0.5, p.z)
+        shadows.add([p.x, p.y + 0.093, p.z], 0, [size, 1, size], pitch, roll)
+      }
+    }
+    for (const store of map.sites) {
+      const h = store.h,
+        style = Number(store.kind.slice(4))
+      const s = store.scale,
+        r = style === 4 ? 3.923 : 5.487
+      const x = store.x - Math.sin(h) * r * s,
+        z = store.z + Math.cos(h) * r * s
+      const board = sign(
+        shopSign(style),
+        [x, store.y + s * (style === 4 ? 4.057 : 3.514), z],
+        4.626 * s,
+        0.89 * s,
+        -h
+      )
+      this.objects.push(board)
+      if (style === 0 || style === 2) {
+        const p = roadById[store.road].at(
+          store.along + 5.786,
+          store.side * (roadById[store.road].width * 0.5 + 3.53)
+        )
+        this.batches.get('parasol')!.add([p.x, terrainY(p.x, p.z), p.z], -h, s)
+      }
+    }
+    for (const b of this.batches.values()) b.build(scene)
+
+    for (const lamp of map.glows) this.lanterns.push(new T.Vector3(...lamp))
+    streetType(scene, map).forEach((b, i) => this.batches.set('kanban-' + i, b))
+    shopBatches(scene, map).forEach((batch, i) => this.batches.set((i < 12 ? 'ad-' : 'display-') + i, batch))
+    scene.add(...this.metro.trains)
+    this.objects.push(...this.metro.structures, ...this.lifts.objects, ...this.waterSites.objects, ...passages())
+    const fields = farm()
+    this.turbines.push(...fields.rotors)
+    this.objects.push(lighthouse(), cove(), ...fields.list, ...crossings())
+    for (const race of races) {
+      const g = arch(race)
+      this.arches.push(g)
+      this.objects.push(g)
+    }
+    for (const [i, [x, y, z, s]] of [
+      [-556, 22.3, 142, 1.05],
+      [-672, 34, -57, 0.86],
+      [-643, 59, -169, 1.16],
+      [-200, 100, -423, 1.36],
+      [269, 98, 91, 1.2],
+      [52, 93, 413, 1.56],
+      [91, 70, 447, 0.94],
+      [311, 73, -390, 1.15],
+    ].entries()) {
+      const m = balloon(['#ff5155', '#17c4cb', '#fba633'][i % 3], ['#ed3848', '#2e83bc', '#e86834'][i % 3])
+      m.position.set(x, y, z)
+      m.scale.setScalar(s)
+      this.objects.push(m)
+      this.balloons.push({ m, x, y })
+    }
+    for (const [x, z] of [
+      [-586, 241],
+      [-604, 205],
+      [-747, 84],
+      [-664, -217],
+      [689, 242],
+      [15, 692],
+      [-467, 554],
+      [358, 657],
+    ]) {
+      const sail = boat()
+      sail.position.set(x, 0.067, z)
+      sail.rotation.y = rng() * 1.51 + 0.639
+      sail.scale.setScalar(0.684 + rng() * 0.66)
+      this.objects.push(sail)
+      this.boats.push(sail)
+    }
+    for (const [x, z] of windSites) {
+      const { g, blades } = windmill()
+      g.position.set(x, terrainY(x, z), z)
+      g.rotation.y = -0.8 + rng() * 1.49
+      this.objects.push(g)
+      this.turbines.push(blades)
+    }
+    scene.add(...this.objects)
+    this.objects.push(...streetworks(scene, map, this.lanterns))
+  }
+  update(center: Point, factor: number, cone?: Cone, rotate = false) {
+    if (!rotate) this.meadow.update(center, factor)
+    for (const b of this.batches.values()) if (!rotate || b.range * factor > 83) b.update(center, factor, cone)
+    for (const obj of this.objects) obj.visible = dist(center, obj.position) < 480 * factor
+  }
+  animate(dt: number, p: Point, night: number) {
+    this.animateMarkers()
+    this.metro.update(this.t, p)
+    this.commuter.update(this.t)
+    this.lifts.update(this.t, p)
+    this.waterSites.update(this.t, p)
+    this.dioramas.update(p, this.t, windStrength.value)
+    this.trails.update(p, this.t)
+    for (const [name, b] of this.batches) {
+      if (name.startsWith('kanban-')) (b.material as T.MeshBasicMaterial).color.setScalar(0.853 + night * 0.473)
+      if (name.startsWith('display-')) (b.material as T.MeshBasicMaterial).color.setScalar(0.632 + night * 0.489)
+      if (name.endsWith('-lit') || name.startsWith('ad-'))
+        (b.material as T.MeshBasicMaterial).color.setScalar(0.832 + night * 1.011)
+    }
+    this.t += dt
+    windTime.value = this.t
+    this.ferris.update(this.t)
+    this.boats.forEach((sail, i) => {
+      sail.position.y = 0.065 + Math.sin(this.t * 1.42 + i) * 0.123
+      sail.rotation.z = 0.058 * Math.sin(this.t * 0.921 + i * 1.72)
+    })
+    this.balloons.forEach(({ m, x, y }, i) => {
+      m.position.y = y + Math.sin(this.t * 0.39 + i) * 1.7
+      m.position.x = x + Math.sin(this.t * 0.132 + i) * 4.35
+      m.rotation.y += dt * 0.047
+    })
+    this.turbines.forEach(m => (m.rotation.z -= dt * 0.74))
+  }
+}

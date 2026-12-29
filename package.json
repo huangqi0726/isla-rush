@@ -1,0 +1,38 @@
+{
+  "name": "isla-rush",
+  "version": "1.0.0",
+  "description": "风屿飞驰 · Three.js + WebGPU island racing and off-road exploration",
+  "scripts": {
+    "test": "tsx --test test/*.test.ts",
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "play": "node scripts/play.mjs",
+    "portable": "vite build --mode portable",
+    "test:routes": "tsx scripts/road-check.ts",
+    "test:all-routes": "tsx scripts/road-check.ts --all",
+    "check": "tsc --noEmit",
+    "format": "prettier --write src test scripts vite.config.ts index.html",
+    "verify": "npm run check && npm test && npm run test:routes && npm run build && npm run portable && node scripts/verify-build.mjs && node scripts/play.mjs --check"
+  },
+  "license": "UNLICENSED",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@fontsource-variable/noto-sans-sc": "^6.0.0",
+    "@fontsource-variable/teko": "^6.0.0",
+    "@fontsource/barlow": "^6.0.1",
+    "@fontsource/barlow-condensed": "^6.0.1",
+    "@fontsource/racing-sans-one": "^6.0.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

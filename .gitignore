@@ -1,0 +1,16 @@
+node_modules/
+dist/
+portable/
+release/
+.work/
+*.log
+.env*
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+*.ivf
+docs/*.mp4
+*.local
+*.pem
+*.key

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#231d39" />
+    <meta name="description" content="风屿飞驰 · ISLA RUSH，一款可以自由驾驶、越野和环岛竞速的 3D 赛车游戏。" />
+    <link rel="icon" type="image/svg+xml" href="./isla.svg" />
+    <title>风屿飞驰 · ISLA RUSH</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #281e38;
+        color: white;
+        width: 100%;
+        height: 100%;
+      }
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        gap: 16px;
+        font: 700 14px system-ui;
+        background: radial-gradient(ellipse at 40% 105%, #ff9150 2%, #df5463 31%, #563065 67%, #201c3b);
+        z-index: 99;
+        transition: opacity 0.36s;
+      }
+      #loading strong {
+        font:
+          400 clamp(36px, 8vw, 80px)/1 'Racing Sans One',
+          Arial,
+          sans-serif;
+        letter-spacing: -0.065em;
+        transform: skewX(-5deg);
+      }
+      #loading span {
+        color: #ffda59;
+      }
+      #loading small {
+        letter-spacing: 0.13em;
+      }
+      #loading progress {
+        accent-color: #ffda59;
+        width: min(275px, 65vw);
+        height: 8px;
+      }
+      #loading button {
+        padding: 12px 22px;
+        border: 0;
+        border-radius: 9px;
+        background: #ffda59;
+        font-weight: 800;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="world" aria-label="风屿飞驰 3D 驾驶场景"></canvas>
+    <div id="ui"></div>
+    <div id="loading">
+      <strong>ISLA <span>RUSH</span></strong
+      ><progress max="100" value="14"></progress><small>正在驶入风屿</small>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

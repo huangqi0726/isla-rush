@@ -1,0 +1,316 @@
+import { blockType, districts } from '../core/city'
+import { wildPlaces } from '../core/backcountry'
+import { adventures, journeyGuide, remaining, targetOf } from '../game/journeys'
+import { REGIONS } from '../core/world'
+import { zones } from '../game/stunts'
+import { icon, ctl, btn } from './icons'
+import { Atlas } from './atlas'
+import { carSpecs, races } from '../game/data'
+import { REGION, district } from '../core/land'
+import { type Simulation } from '../game/sim'
+import { angle, bearing, clamp, dist, km, timeText } from '../core/math'
+import { nextGate } from '../game/race'
+import { raceLap } from '../game/data'
+const key = (key: string, title = '') => '<span class="hint"><kbd>' + key + '</kbd>' + title + '</span>'
+const hold = (k: string, ic: string, title: string) =>
+  '<button aria-label="' + title + '" type="button" data-hold="' + k + '">' + icon(ic) + '</button>'
+const line = (len: number, offset: number) =>
+  Array.from({ length: len }, (_, i) => '<i style="--i:' + (i + offset) + '"></i>').join('')
+export const logo =
+  '<div class="wordmark" aria-label="风屿飞驰 ISLA RUSH"><div class="brand-cn"><b></b>风 屿 飞 驰<b></b></div><div class="brand-en"><span>ISLA</span><em>RUSH</em></div><div class="brand-streaks"><s></s><s></s><s></s></div></div>'
+const home = `
+  <div class="home-art">${logo}
+    <div class="home-actions">
+      ${btn('drive', 'play', '自由驾驶', 'action primary go')}${btn('map', 'map', '世界地图', 'action night')}
+    </div>
+    <div class="home-tip">${key('W')} 出发 <span>·</span> ${key('A D')} 转向 <span>·</span> ${key('S')} 刹车 <span>·</span> ${key('T')} 观光</div>
+  </div>
+  <div class="tools home-tools">
+    <button class="passport-tool" data-act="passport">${icon('book')} 公路护照 <span id="collected">0/5</span></button>
+    ${ctl('tour', 'route', '环岛观光 T')}${ctl('garage', 'garage', '车库 G')}${ctl('sound', 'sound', '声音 V')}${ctl('settings', 'settings', '设置')}
+  </div>
+`
+const dashboard = `
+  <div class="top-veil"></div>
+  <div class="idtag" id="idtag">
+    <div class="level"><small>LV</small><b id="lvl">01</b></div>
+    <div class="who"><b id="vehicle"></b><div class="xp-meter"><i id="xp"></i></div></div>
+  </div>
+  <button id="forecast" class="forecast" data-act="settings" aria-label="时间与天气设置"></button>
+  <div class="tools" id="drive-tools">
+    ${ctl('passport', 'book', '公路护照 B')}${ctl('map', 'map', '世界地图 M')}${ctl('garage', 'garage', '车库 G')}${ctl('camera', 'camera', '切换视角 C')}${ctl('pause', 'pause', '暂停 Esc')}
+  </div>
+  <section class="race-meter" id="race-meter">
+    <div id="placement"></div>
+    <div class="race-stats"><div id="race-title"></div><div id="race-delta"></div><div class="progress"><i id="progress"></i></div></div>
+    <span id="timer"></span>
+  </section>
+  <div class="banner" id="guide"><div id="guide-icon">${icon('arrow')}</div><div id="guide-content"></div></div>
+  <div class="journey-guide" id="journey-guide"></div>
+  <button class="bank-now" id="bank-now" data-act="bank">收下金币 <kbd>Enter</kbd></button>
+  <div class="countdown" id="countdown"></div>
+  <div class="toast" id="toast"></div>
+  <div class="drift" id="drift"></div>
+  <div class="combo" id="combo"></div>
+  <div class="rewinding" id="rewinding"></div>
+  <button class="event" id="event" data-act="near"></button>
+  <button type="button" class="radar" data-act="map" aria-label="地图 M">
+    <canvas id="minimap" width="420" height="420"></canvas>
+    <span class="region">${icon('pin')}<b id="location"></b></span>
+  </button>
+  <div class="altitude" id="altitude"></div>
+  <div class="dial">
+    <div class="tach" id="tach">${line(22, 0)}</div>
+    <div class="readings"><span class="gear" id="gear">N</span><b id="speed">000</b><span class="kph">KM/H</span></div>
+    <div class="nitro">${icon('boost')}<span><i id="nitro"></i></span></div>
+  </div>
+  <div class="keys" id="keys">${key('WASD', '驾驶')}${key('Space', '漂移')}${key('Shift', '氮气')}${key('Z', '倒带')}${key('R', '复位')}</div>
+  <div class="tour-hud" id="tour-hud"><span>${icon('route')} 环岛观光 <b id="tour-remaining"></b></span><button data-act="tour">接管车辆</button></div>
+  <div class="touchpad">
+    <div>${hold('KeyA', 'left', '左转')}${hold('KeyD', 'right', '右转')}</div>
+    <div class="pedals">${hold('Space', 'brake', '漂移')}${hold('ShiftLeft', 'boost', '氮气')}${hold('KeyS', 'down', '刹车与倒车')}${hold('KeyW', 'up', '加速')}</div>
+    <div class="utility">${ctl('reset', 'reset', '复位')}${hold('KeyZ', 'rewind', '倒带')}</div>
+  </div>
+`
+const show = (el: HTMLElement, on: boolean) => el.hidden === on && (el.hidden = !on)
+const put = (el: HTMLElement, s: string) => {
+  if (el.textContent !== s) el.textContent = s
+}
+const html = (el: HTMLElement, s: string) => {
+  if (el.innerHTML !== s) el.innerHTML = s
+}
+export class Hud {
+  root: HTMLElement
+  elements: Record<string, HTMLElement>
+  atlas: Atlas
+  overlay: HTMLElement
+  nearIndex = -1
+  private lastSound: boolean | null = null
+  private oldCue = ''
+  private speed = -1
+  constructor() {
+    this.root = document.querySelector('#ui')!
+    this.root.innerHTML =
+      '<div class="home" id="home">' +
+      home +
+      '</div><div id="game" hidden>' +
+      dashboard +
+      '</div><div id="overlay" hidden></div><div id="pulse"></div>'
+    this.elements = Object.fromEntries([...this.root.querySelectorAll<HTMLElement>('[id]')].map(e => [e.id, e]))
+    this.overlay = this.elements.overlay
+    this.atlas = new Atlas(this.elements.minimap as HTMLCanvasElement)
+    if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('touch')
+  }
+  flash() {
+    this.elements.pulse.animate([{ opacity: 0.754 }, { opacity: 0 }], { duration: 311, easing: 'ease-out' })
+  }
+  update(sim: Simulation, now: number) {
+    const e = this.elements,
+      d = sim.car,
+      save = sim.save,
+      run = sim.run,
+      race = sim.race
+    const ui = !sim.panel
+    show(e.home, ui && sim.intro)
+    show(e.game, ui && !sim.intro)
+    if (this.lastSound !== save.prefs.sound) {
+      this.lastSound = save.prefs.sound
+      for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-act=sound]'))
+        btn.innerHTML = icon(this.lastSound ? 'sound' : 'mute')
+    }
+    if (sim.intro) put(e.collected, save.stamps.filter(Boolean).length + '/5')
+    if (!sim.driving) return
+    this.root.classList.toggle('touring', !!sim.tour)
+    show(e['tour-hud'], !!sim.tour)
+    if (sim.tour) put(e['tour-remaining'], km(sim.tour.path.length - sim.tour.distance))
+    this.atlas.radar(sim, now)
+    const wild = sim.inEvent ? undefined : wildPlaces.find(a => dist(a.pose, d) < 32)
+    const outside = !sim.inEvent && !sim.tour && (d.surface !== 'road' || !!wild)
+    put(e.location, wild?.name ?? (sim.climate.region === 3 ? districts[blockType(d)] : REGION[district(d.x, d.z)]))
+    show(e.altitude, outside)
+    if (outside) {
+      const surface = d.shallow
+        ? '浅水'
+        : d.flight
+          ? '腾空'
+          : d.surface === 'ice'
+            ? '冰面'
+            : d.surface === 'snow'
+              ? '积雪'
+              : d.surface === 'sand'
+                ? '沙地'
+                : d.surface === 'grass'
+                  ? '草地'
+                  : '林土'
+      put(
+        e.altitude,
+        (wild && Math.abs(d.speed) < 4 ? 'F 观景' : surface) + '   ·   海拔 ' + Math.max(0, Math.round(d.y)) + ' m'
+      )
+    }
+    let speed = sim.speed
+    if (speed !== this.speed) {
+      this.speed = speed
+      e.speed.innerHTML = '<em>' + (speed < 10 ? '00' : speed < 100 ? '0' : '') + '</em>' + speed
+    }
+    put(e.gear, d.gear < 0 ? 'R' : d.gear ? String(d.gear) : 'N')
+    e.gear.classList.toggle('redline', d.rpm > 0.931)
+    e.nitro.style.transform = 'scaleX(' + d.nitro + ')'
+    const active = Math.ceil(d.rpm * 22)
+    if (e.tach.dataset.active !== String(active)) {
+      e.tach.dataset.active = String(active)
+      Array.from(e.tach.children).forEach((c, i) => c.classList.toggle('on', i < active))
+    }
+    const j = sim.journey
+    show(e.idtag, !sim.inEvent)
+    show(e.forecast, !sim.inEvent)
+    if (!sim.inEvent) {
+      const climate = sim.climate,
+        sign = ['cloud', climate.night > 0.5 ? 'moon' : 'sun', 'cloud', 'rain', 'snow', 'haze', 'haze', 'rain'][
+          climate.condition
+        ]
+      const tag = climate.description + climate.clock + sign
+      if (e.forecast.dataset.weather !== tag) {
+        e.forecast.dataset.weather = tag
+        html(e.forecast, icon(sign) + '<span>' + climate.clock + '</span>' + climate.description)
+      }
+    }
+    ;(e.minimap.parentElement as HTMLButtonElement).disabled = sim.inEvent
+    show(e['race-meter'], sim.inEvent)
+    this.root.classList.toggle('inrace', sim.inEvent)
+    this.root.classList.toggle('injourney', !!j)
+    this.root.classList.toggle('boosting', d.boosting)
+    show(e['journey-guide'], !!j && !sim.rewind)
+    show(e['bank-now'], j?.id === 2 && j.found >= 6 && !sim.rewind)
+    if (j) {
+      const a = adventures[j.id],
+        qty = ['邮戳', '穿旗', '金币', '充能', '萤火'][j.id]
+      html(e.placement, icon('book'))
+      put(e['race-title'], a.name)
+      const left = j.id === 4 ? j.fuel : remaining(j)
+      const amount =
+        j.id === 4 ? '余光 ' + left.toFixed(1) + ' s' : j.id === 2 ? '自由寻宝' : km(a.path.length - j.progress)
+      put(e['race-delta'], qty + ' ' + j.found + ' / ' + a.marks.length + '　' + amount)
+      e.progress.style.transform =
+        'scaleX(' + clamp(j.id === 4 ? j.fuel / 18 : j.id === 2 ? j.progress : j.progress / a.path.length) + ')'
+      put(e.timer, left.toFixed(1) + ' s')
+      e.timer.classList.toggle('urgent', left < 6)
+      const tip = journeyGuide(j, d)
+      put(e['journey-guide'], tip)
+      e['journey-guide'].classList.toggle('success', j.hintTime > 0)
+    } else e.timer.classList.remove('urgent')
+    if (!race) {
+      put(e.lvl, String(Math.floor(save.xp / 1500) + 1).padStart(2, '0'))
+      put(e.vehicle, carSpecs[save.model].name)
+      e.xp.style.transform = 'scaleX(' + (save.xp % 1500) / 1500 + ')'
+    }
+    const post = sim.nearPost
+    const near = post >= 0 ? post + 100 : sim.near
+    const event =
+      !sim.zone &&
+      (!sim.nav || sim.nav.distance < 23) &&
+      near >= 0 &&
+      speed < 48 &&
+      !sim.rewind &&
+      sim.toast.time < 0.1
+    show(e.event, event)
+    if (event && post >= 0 && near !== this.nearIndex) {
+      const a = adventures[post]
+      this.nearIndex = near
+      e.event.style.setProperty('--accent', REGIONS[post].color)
+      e.event.innerHTML =
+        icon('book') +
+        '<span><b>' +
+        a.name +
+        '</b><small>公路护照 · ' +
+        REGIONS[post].name +
+        '</small></span><kbd>E</kbd><strong>查看</strong>'
+    } else if (event && near !== this.nearIndex) {
+      this.nearIndex = near
+      const r = races[near]
+      e.event.style.setProperty('--accent', r.color)
+      e.event.innerHTML =
+        icon('flag') +
+        '<span><b>' +
+        r.name +
+        '</b><small>' +
+        r.type +
+        ' · ' +
+        km(r.path.length) +
+        '</small></span><kbd>E</kbd><strong>参赛</strong>'
+    }
+    show(e.keys, !sim.tour && !event && sim.elapsed < 18 && speed < 113 && !sim.inEvent && !sim.rewind)
+    const entry = run || j
+    const banner = entry && (entry.count > 0 || entry.time < 0.662)
+    show(e.countdown, !!banner)
+    if (run && race) {
+      const solo = !!race.solo
+      html(e.placement, solo ? icon('clock') : '<b>' + run.place + '</b><small>/6</small>')
+      put(e['race-title'], race.name)
+      const lap = race.laps > 1 ? '第 ' + raceLap(race, run.progress) + ' / ' + race.laps + ' 圈   ' : ''
+      put(
+        e['race-delta'],
+        lap + (solo ? '目标 ' + race.solo + ' 秒  ·  ' : '') + '检查点 ' + run.gate + ' / ' + race.gates.length
+      )
+      e.progress.style.transform = 'scaleX(' + clamp(run.progress / race.path.length) + ')'
+      put(e.timer, timeText(run.time))
+    }
+    if (entry) {
+      if (banner) {
+        const txt = entry.count > 0 ? String(Math.ceil(Math.min(entry.count, 3))) : 'GO!'
+        if (e.countdown.textContent !== txt) {
+          e.countdown.textContent = txt
+          e.countdown.animate(
+            [
+              { transform: 'translate(-50%,-50%) scale(1.32)', opacity: 0.47 },
+              { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
+            ],
+            { duration: 289, easing: 'ease-out' }
+          )
+        }
+      }
+    }
+    const nav = sim.nav
+    show(e.guide, !!(race || nav || j) && !banner && !sim.rewind)
+    if (!e.guide.hidden) {
+      const q = j ? targetOf(j, d) : race && run ? nextGate(race, run) : nav!.route.at(nav!.route.closest(d).s + 41)
+      const h = angle(bearing(d, q) - d.h)
+      const wrong = run && (run.wrong > 1 || run.outside > 1.01 || run.missed)
+      const n = j
+        ? j.id === 2
+          ? '金币'
+          : j.next >= adventures[j.id].marks.length
+            ? '终点'
+            : ['邮戳', '旗门', '金币', '充能带', '萤火'][j.id]
+        : run && race
+          ? run.gate === race.gates.length - 1
+            ? '终点'
+            : '检查点'
+          : nav!.label
+      e['guide-icon'].style.transform = 'rotate(' + (h - Math.PI * 0.5) + 'rad)'
+      put(e['guide-content'], wrong ? '偏离赛道 · R 复位' : n + '  ' + km(run || j ? dist(d, q) : nav!.distance))
+      e.guide.classList.toggle('warning', !!wrong)
+    }
+    show(e.toast, sim.toast.time > 0 && !sim.rewind && !banner && !sim.zone)
+    if (!e.toast.hidden) {
+      const content = '<b>' + sim.toast.title + '</b><small>' + sim.toast.detail + '</small>'
+      if (content !== this.oldCue) {
+        this.oldCue = content
+        e.toast.innerHTML = content
+      }
+    }
+    show(e.drift, !!sim.zone && !sim.rewind && !!e.toast.hidden)
+    if (sim.zone && !e.drift.hidden) {
+      const z = zones[sim.zone.zone]
+      const label = sim.zone.points > 0 ? Math.round(sim.zone.points) + ' 分' : '转弯时按手刹'
+      const remaining = Math.ceil(z.path.length - sim.zone.high)
+      html(
+        e.drift,
+        '<b>' + z.name + ' · 漂移区</b><span>' + label + '</span><small>剩余 ' + remaining + ' m</small>'
+      )
+    }
+    show(e.combo, !sim.zone && sim.combo > 0 && e.toast.hidden && !sim.rewind)
+    if (!e.combo.hidden) html(e.combo, '<b>+' + Math.ceil(sim.combo) + '</b> ' + sim.skill)
+    show(e.rewinding, sim.rewind)
+    if (sim.rewind) e.rewinding.innerHTML = icon('rewind') + ' 倒带  ' + sim.remaining.toFixed(1) + ' s'
+  }
+}

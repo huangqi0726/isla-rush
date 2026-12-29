@@ -1,0 +1,751 @@
+.altitude {
+  position: absolute;
+  left: var(--edge);
+  top: calc(var(--edge) + 6.836rem);
+  font-weight: 790;
+  font-size: 0.82rem;
+  padding: 0.275rem 0.746rem;
+  border-radius: 2rem;
+  background: var(--plate);
+  color: var(--paper);
+  white-space: pre;
+}
+@media (min-width: 941px) and (min-height: 541px) {
+  .toast,
+  .combo {
+    top: calc(var(--edge) + 9.016rem);
+    left: var(--edge);
+    translate: 0;
+    text-align: left;
+    justify-items: start;
+    background: #231d35ba;
+    font-size: 0.96rem;
+  }
+  .toast b,
+  .combo b {
+    font-size: 1.291rem;
+  }
+  .drift {
+    top: auto;
+    bottom: calc(var(--edge) + 12rem);
+    text-align: right;
+    left: auto;
+    right: var(--edge);
+    translate: 0;
+  }
+}
+@media (max-height: 495px) {
+  .altitude {
+    top: calc(var(--edge) + 5.62rem);
+  }
+}
+.forecast {
+  pointer-events: auto;
+  position: absolute;
+  left: var(--edge);
+  top: calc(var(--edge) + 4.53rem);
+  display: flex;
+  gap: 0.511rem;
+  align-items: center;
+  color: var(--paper);
+  background: #2f2039c9;
+  padding: 0.29rem 0.839rem;
+  box-shadow: 0 0.14rem #39253727;
+  border-radius: 2rem;
+  font-weight: 790;
+  font-size: 0.803rem;
+  line-height: 1.1;
+}
+.forecast span {
+  font:
+    1rem 'Barlow',
+    sans-serif;
+  letter-spacing: 0.045em;
+}
+.forecast .i {
+  color: var(--sun);
+  width: 1.038rem;
+  height: 1.038rem;
+}
+@media (max-height: 495px) {
+  .forecast {
+    top: calc(var(--edge) + 3.399rem);
+  }
+}
+.photo-tools {
+  flex-wrap: wrap;
+}
+.passport-tool,
+.journal-cta,
+.bank-now {
+  border-radius: 3rem;
+  background: #302039ea;
+  box-shadow:
+    0 0.186rem #2917355c,
+    inset 0 0.068rem #fff1cd32;
+  padding: 0.41rem 0.86rem;
+  color: var(--paper);
+  gap: 0.527rem;
+  white-space: nowrap;
+  font-weight: 850;
+}
+.passport-tool {
+  min-height: 2.72rem;
+}
+.passport-tool .i,
+.bank-now kbd {
+  color: var(--sun);
+}
+.passport-tool span {
+  color: #3d2643;
+  background: var(--sun);
+  font: 0.96rem var(--logo);
+  border-radius: 0.41rem;
+  padding: 0.12rem 0.361rem;
+}
+.inrace #drive-tools [data-act='passport'] {
+  display: none;
+}
+.passport-tool:hover {
+  background: #3c2c4b;
+}
+.journal-cta {
+  background: #ffdf97;
+  color: var(--ink);
+  padding: 0.664rem 0.75rem;
+  font-size: 0.969rem;
+  border-radius: 0.7rem;
+  line-height: 1;
+  box-shadow: none;
+}
+.journal-cta span {
+  flex: 1;
+  text-align: right;
+  font-size: 0.813rem;
+}
+.journal-cta .i {
+  width: 1.11rem;
+  height: 1.11rem;
+}
+.journal-cta:hover {
+  background: var(--sun);
+}
+#overlay .logbook {
+  position: relative;
+  display: grid;
+  grid-template-columns: 39% 61%;
+  background: var(--paper);
+  color: var(--ink);
+  width: min(67.1rem, 94vw);
+  max-height: 91dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  border-radius: 1.47rem;
+  box-shadow:
+    0 0.23rem #dbad7d,
+    0 0.515rem #704637,
+    0 1rem 4rem #27133277;
+  animation: appear 0.27s ease-out;
+  scrollbar-width: thin;
+}
+.passport-index,
+.passport-leaf {
+  padding: 1.86rem 1.9rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.passport-index {
+  background: #ffedc4;
+  box-shadow: inset -1.32rem 0 2rem -0.917rem #9757313b;
+}
+.passport-leaf {
+  padding-left: 2.35rem;
+  gap: 0.816rem;
+  border-left: 2px dashed #c790693d;
+  background-image: radial-gradient(#c1856113 0.082rem, transparent 0.093rem);
+  background-size: 1.09rem 1.09rem;
+}
+.passport-heading,
+.chapter-kicker,
+.passport-foot,
+.reward-note,
+.thresholds,
+.passport-index footer,
+.tally,
+.locker > div {
+  display: flex;
+  align-items: center;
+  gap: 0.59rem;
+}
+.passport-heading,
+.chapter-kicker,
+.passport-foot,
+.locker > div {
+  justify-content: space-between;
+}
+.passport-heading small,
+.chapter-kicker {
+  letter-spacing: 0.124em;
+  font:
+    800 0.807rem 'Barlow',
+    sans-serif;
+  color: #a6553e;
+}
+#overlay .passport-close {
+  position: absolute;
+  right: 1.097rem;
+  top: 1.047rem;
+  background: #33213ff0;
+  color: var(--paper);
+  z-index: 1;
+}
+.tally {
+  gap: 0.39rem;
+  background: #32223d;
+  color: var(--paper);
+  padding: 0.57rem 0.79rem;
+  border-radius: 0.61rem;
+  font: 1.22rem var(--logo);
+}
+.tally .i {
+  color: var(--sun);
+  width: 1.21rem;
+}
+.chapters {
+  display: grid;
+  flex: 1;
+  grid-template-rows: repeat(5, 1fr);
+  gap: 0.44rem;
+  margin: 1rem -0.27rem 1.086rem;
+}
+.chapter {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.84rem;
+  border-radius: 0.962rem;
+  text-align: left;
+  min-height: 4.65rem;
+  padding: 0.42rem 0.83rem 0.42rem 0.63rem;
+}
+.chapter:not(.chosen):hover {
+  background: #f1d7ab;
+}
+.chapter small,
+.passport-index footer small {
+  display: block;
+  font-size: 0.797rem;
+  line-height: 1.66;
+  font-weight: 740;
+  opacity: 0.78;
+}
+.chapter b {
+  font-size: 1.161rem;
+  font-weight: 1000;
+}
+.insignia {
+  height: 3.523rem;
+  width: 3.523rem;
+  flex: none;
+}
+.chapter:not(.inked):not(.chosen) .insignia {
+  filter: grayscale(0.53);
+  opacity: 0.693;
+}
+.chapter .stars {
+  margin-left: auto;
+  font-size: 0.831rem;
+}
+.chapter.chosen {
+  background: #33233f;
+  color: var(--paper);
+  box-shadow: 0 0.191rem #d39358;
+}
+.chapter.chosen small {
+  color: var(--tone);
+  opacity: 1;
+}
+.chapter.chosen .stars {
+  color: #765974;
+}
+.passport-index footer {
+  border-top: 0.122rem dashed #b87d5866;
+  padding-top: 0.973rem;
+}
+.passport-index footer b {
+  font-size: 0.892rem;
+}
+.passport-index footer .insignia {
+  height: 2.713rem;
+  width: 2.713rem;
+}
+.postcard-cover {
+  position: relative;
+  width: 100%;
+  min-height: 10.81rem;
+  aspect-ratio: 2.22;
+  background: var(--tone) var(--vista) center 50% / cover no-repeat;
+  border: 0.37rem solid #fffdfa;
+  box-shadow: 0 0.338rem 0.911rem #49363740;
+  transform: rotate(-0.86deg);
+  margin-bottom: 0.597rem;
+  isolation: isolate;
+}
+.postcard-cover > button,
+.postcard-cover img {
+  height: 100%;
+  width: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: 50% 41%;
+}
+.postcard-cover > span {
+  position: absolute;
+  left: 1.15rem;
+  bottom: 0.931rem;
+  background: #231c38df;
+  color: var(--paper);
+  font-size: 0.949rem;
+  letter-spacing: 0.026em;
+  padding: 0.397rem 0.72rem;
+  border-radius: 0.46rem;
+  pointer-events: none;
+}
+.frank {
+  position: absolute;
+  right: 1.34rem;
+  bottom: -2.11rem;
+  transform: rotate(13deg);
+  filter: drop-shadow(0.12rem 0.139rem #39274244);
+  pointer-events: none;
+}
+.frank .insignia {
+  height: 6.027rem;
+  width: 6.027rem;
+}
+.frank:not(.received) {
+  filter: grayscale(0.86);
+  opacity: 0.84;
+}
+.frank.received:before {
+  content: '已盖章';
+  position: absolute;
+  top: 56%;
+  left: 4%;
+  width: 92%;
+  text-align: center;
+  transform: rotate(-23deg);
+  font-size: 0.911rem;
+  font-weight: 950;
+  letter-spacing: 0.17em;
+  border: 0.154rem solid #d04836;
+  color: #b23335;
+  background: #fff1d9e8;
+}
+.passport-copy {
+  flex: 1;
+}
+.chapter-kicker {
+  margin-top: 0.43rem;
+}
+.chapter-kicker > span {
+  font-family: 'Noto SC', sans-serif;
+  font-size: 0.836rem;
+  letter-spacing: 0;
+}
+.passport-copy h2 {
+  margin: 0.245rem 0 0.513rem;
+}
+.passport-copy p {
+  font-size: 1.02rem;
+  line-height: 1.68;
+  font-weight: 590;
+  max-width: 34em;
+}
+.thresholds,
+.reward-note {
+  font-size: 0.935rem;
+  font-weight: 760;
+}
+.thresholds {
+  margin-top: 1rem;
+  border-top: 0.104rem dashed #ca8c6766;
+  padding: 0.853rem 0 0.436rem;
+}
+.thresholds .i,
+.reward-note .i {
+  color: #ca5825;
+  width: 1.19rem;
+  height: 1.19rem;
+}
+.thresholds .i {
+  fill: #ffd03c;
+  color: #ba6937;
+}
+.passport-foot {
+  font-size: 0.821rem;
+  color: #86534e;
+}
+.passport-foot button {
+  gap: 0.34rem;
+}
+.passport-foot .i {
+  width: 1.038rem;
+}
+.collect-stamp {
+  transform: rotate(-12deg);
+  filter: grayscale(1);
+  opacity: 0.531;
+  margin: 0.83rem 0 0.091rem;
+}
+.collect-stamp .insignia {
+  height: 7.81rem;
+  width: 7.81rem;
+}
+.collect-stamp.earned {
+  filter: drop-shadow(0.091rem 0.233rem #49293032);
+  opacity: 1;
+  animation: press-stamp 0.591s cubic-bezier(0.19, 0.77, 0.21, 1);
+}
+@keyframes press-stamp {
+  0% {
+    transform: scale(1.68) rotate(9deg);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(0.78) rotate(-19deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(-12deg);
+  }
+}
+.locker {
+  margin: 0.79rem 0 1rem 0;
+}
+.locker > div {
+  font-size: 0.858rem;
+}
+.locker span {
+  color: #915541;
+}
+.locker .rack {
+  gap: 0.35rem;
+  margin-top: 0.432rem;
+}
+.rack button {
+  flex: 1;
+  aspect-ratio: 1;
+  border-radius: 0.566rem;
+  position: relative;
+  background: #62382f0c;
+}
+.rack [aria-pressed='true'] {
+  background: #382542;
+  color: var(--paper);
+}
+.rack .insignia {
+  height: 2.19rem;
+  width: 2.19rem;
+}
+.rack button:disabled {
+  opacity: 0.466;
+  filter: grayscale(1);
+}
+.rack button:disabled .i {
+  position: absolute;
+  right: 0.02rem;
+  bottom: 0.02rem;
+  background: var(--ink);
+  color: white;
+  padding: 0.141rem;
+  border-radius: 50%;
+  height: 1.194rem;
+  width: 1.194rem;
+}
+.journey-guide,
+.bank-now {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  bottom: calc(var(--edge) + 0.58rem);
+  border-radius: 0.86rem;
+  white-space: nowrap;
+  padding: 0.667rem 1.27rem;
+  color: var(--paper);
+  background: #251a39d9;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1.128rem;
+}
+.journey-guide.success {
+  background: var(--sun);
+  color: var(--ink);
+}
+.bank-now {
+  bottom: calc(var(--edge) + 4.32rem);
+  pointer-events: auto;
+}
+#timer.urgent {
+  color: #ff9064;
+}
+.postcard-detail {
+  max-width: 94vw;
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.4rem;
+  animation: appear 0.273s ease-out;
+  color: var(--paper);
+}
+.postcard-detail img {
+  box-shadow: 0 0.611rem 2.13rem #170f3559;
+  max-height: 70dvh;
+  max-width: 92vw;
+  object-fit: contain;
+  transform: rotate(-1deg);
+}
+.postcard-detail > div {
+  display: flex;
+  gap: 1rem;
+}
+@media (max-height: 655px) and (orientation: landscape) {
+  .chapter {
+    min-height: 3.71rem;
+    padding: 0.28rem 0.59rem;
+    gap: 0.55rem;
+  }
+  .chapter .insignia,
+  .passport-index footer .insignia {
+    height: 2.83rem;
+    width: 2.83rem;
+  }
+  .chapters {
+    margin: 0.39rem -0.07rem;
+    gap: 0.233rem;
+  }
+  .passport-leaf,
+  .passport-index {
+    padding: 0.964rem 1.38rem;
+  }
+  .passport-leaf {
+    gap: 0.39rem;
+  }
+  .passport-copy p {
+    font-size: 0.92rem;
+    line-height: 1.4;
+  }
+  .postcard-cover {
+    min-height: 6.47rem;
+    aspect-ratio: auto;
+    height: 26vh;
+  }
+  .thresholds {
+    margin-top: 0.6rem;
+    padding: 0.45rem 0 0.11rem;
+  }
+  .frank .insignia {
+    width: 4.58rem;
+    height: 4.58rem;
+  }
+  .passport-index footer {
+    padding-top: 0.52rem;
+  }
+  .passport-foot {
+    font-size: 0.78rem;
+  }
+  .journal-cta {
+    padding: 0.32rem 0.67rem;
+  }
+  .collect-stamp .insignia {
+    height: 5.48rem;
+    width: 5.48rem;
+  }
+}
+@media (orientation: portrait), (max-width: 730px) and (min-height: 550px) {
+  #overlay .logbook {
+    width: min(94vw, 39.8rem);
+    display: flex;
+    flex-direction: column;
+  }
+  .passport-index,
+  .passport-leaf {
+    padding: 1.105rem;
+    gap: 0.45rem;
+  }
+  .passport-heading {
+    padding-right: 4.3rem;
+  }
+  .postcard-cover {
+    min-height: 7.38rem;
+    aspect-ratio: 2.25;
+  }
+  .passport-index {
+    padding-bottom: 0.49rem;
+  }
+  .chapters {
+    display: flex;
+    justify-content: space-between;
+    margin: 0.34rem 0;
+  }
+  .chapter {
+    padding: 0.33rem;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.153rem;
+    text-align: center;
+    min-height: 0;
+  }
+  .chapter small,
+  .chapter .stars,
+  .passport-index footer {
+    display: none;
+  }
+  .chapter b {
+    font-size: clamp(0.673rem, 2.56vw, 0.91rem);
+    white-space: nowrap;
+  }
+  .chapter .insignia {
+    width: 3.087rem;
+    height: 3.087rem;
+  }
+  .chapter-kicker {
+    margin-top: 0.83rem;
+  }
+  .frank .insignia {
+    width: 4.749rem;
+    height: 4.749rem;
+  }
+  .passport-tool {
+    font-size: 0.89rem;
+    gap: 0.312rem;
+    padding: 0.21rem 0.642rem;
+  }
+  .passport-tool span {
+    display: none;
+  }
+  .passport-copy h2 {
+    font-size: 1.729rem !important;
+  }
+  .journal-cta {
+    width: 100%;
+    margin-top: 0.63rem;
+  }
+  .photo-tools {
+    left: 0.59rem;
+    right: 0.59rem;
+    justify-content: center;
+    gap: 0.36rem;
+  }
+  .photo-tools .action {
+    font-size: 0.877rem;
+    padding: 0.36rem 0.59rem;
+    gap: 0.35rem;
+  }
+}
+@media (max-height: 515px) and (orientation: landscape) {
+  #overlay .logbook {
+    width: min(96vw, 64rem);
+    max-height: 94dvh;
+    grid-template-columns: 35% 65%;
+  }
+  .chapter .stars,
+  .chapter-kicker,
+  .passport-index footer,
+  .passport-foot {
+    display: none;
+  }
+  .passport-index,
+  .passport-leaf {
+    padding: 0.61rem 1rem;
+  }
+  .chapters {
+    gap: 0.13rem;
+  }
+  .chapter {
+    min-height: 3.15rem;
+  }
+  .chapter b {
+    font-size: 0.914rem;
+  }
+  .chapter small {
+    font-size: 0.67rem;
+  }
+  .passport-copy h2 {
+    font-size: 1.316rem !important;
+  }
+  .postcard-cover {
+    height: 27vh;
+    min-height: 0;
+    flex-shrink: 0;
+  }
+  .passport-copy p {
+    font-size: 0.832rem;
+  }
+  .thresholds,
+  .reward-note {
+    font-size: 0.83rem;
+  }
+  .passport-leaf .duo .action {
+    height: 2.91rem;
+  }
+}
+@media (max-width: 900px) {
+  .journey-guide {
+    bottom: 25%;
+    font-size: 0.898rem;
+  }
+  .bank-now {
+    bottom: 34%;
+  }
+  .touch .journey-guide {
+    bottom: 28%;
+  }
+}
+
+@media (max-width: 570px) {
+  .photo-tools {
+    display: grid;
+    grid-template-columns: 2.79rem 1fr 1fr;
+    gap: 0.58rem;
+    left: 1rem;
+    right: 1rem;
+  }
+  .photo-tools [data-act='back'] {
+    grid-row: span 2;
+    align-self: start;
+    width: 2.66rem;
+    height: 2.66rem;
+  }
+  .photo-tools .action {
+    min-width: 0;
+    min-height: 2.73rem;
+  }
+  .mode-photo .orbit-hint {
+    font-size: 0.747rem;
+    text-align: center;
+    left: var(--edge);
+  }
+  .forecast {
+    font-size: 0.75rem;
+    padding: 0.31rem 0.51rem;
+  }
+  .forecast span {
+    font-size: 0.86rem;
+  }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  #overlay .routes .tabs {
+    gap: 0.51rem;
+  }
+  .settings .setting {
+    height: 3.22rem;
+  }
+}

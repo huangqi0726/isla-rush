@@ -1,0 +1,221 @@
+import * as T from 'three/webgpu'
+import { angle, clamp, damp, mix, offset, smooth } from '../core/math'
+import { wildPlaces, scenicWeight } from '../core/backcountry'
+import { ground } from '../core/land'
+import type { Controls } from '../game/input'
+import type { Simulation } from '../game/sim'
+
+export class CameraRig {
+  launch = 0
+  yaw = 0
+  pitch = 0
+  speed = 0
+  boost = 0
+  private cut = -1
+  private turnWait = 0
+  private introSpin = -2.1815
+  private orbitClock = 0
+  private hood = false
+  private clearDistance = 1
+  private dip = 0
+  constructor(
+    public camera: T.PerspectiveCamera,
+    public input: Controls
+  ) {
+    input.onOrbit = () => (this.turnWait = 1.7)
+  }
+  update(sim: Simulation, dt: number) {
+    const d = sim.car,
+      c = this.camera,
+      ctrl = this.input
+    const selected = sim.save.prefs.camera,
+      isIntro = sim.intro,
+      isGarage = sim.panel === 'garage'
+    const isPhoto = sim.panel === 'photo',
+      podium = sim.panel === 'results' || sim.panel === 'report'
+    const orbit = isIntro || isGarage || podium || isPhoto
+    const reset = sim.cameraCut !== this.cut
+    this.cut = sim.cameraCut
+    if (reset) {
+      this.launch = isIntro ? 0 : 1
+      this.yaw = d.h
+      this.pitch = d.pitch
+      this.speed = 0
+      this.boost = 0
+    }
+    if (!sim.panel || orbit) this.orbitClock += dt
+    this.launch = isIntro ? 0 : clamp(this.launch + dt * 0.718)
+    const start = smooth(0, 1, this.launch)
+    this.speed = damp(this.speed, Math.abs(d.speed), 4.826, dt)
+    this.boost = damp(this.boost, d.boosting ? 1 : 0, 6.34, dt)
+    this.turnWait = Math.max(0, this.turnWait - dt)
+    if (!isGarage && !isPhoto && !isIntro && ctrl.drag === null && !this.turnWait) {
+      ctrl.orbit = damp(angle(ctrl.orbit), 0, 4.84, dt)
+      ctrl.elevation = damp(ctrl.elevation, 0, 4.84, dt)
+    }
+    const carYaw = d.h - d.slip * 0.49
+    const speed = clamp(this.speed / 65)
+    const reverse = d.speed < -1.46
+    const target = carYaw + (reverse ? Math.PI : 0)
+    this.yaw += angle(target - this.yaw) * (1 - Math.exp(-dt * (reverse ? 7.2 : 9.26)))
+    this.pitch = damp(this.pitch, d.pitch, 5.4, dt)
+    const toy = selected === 1,
+      low = selected === 2
+    this.hood = selected === 3 && !orbit && start > 0.988 && !ctrl.lookBack && !reverse
+    if (this.hood) {
+      const p = offset(d, d.h, 0, 1.075)
+      c.position.set(
+        p.x,
+        d.y + (sim.save.model === 2 ? 2.275 : sim.save.model === 1 ? 1.78 : 1.571) + this.pitch * 1.06,
+        p.z
+      )
+      const aim = offset(d, d.h + ctrl.orbit, 0, 46)
+      c.lookAt(aim.x, c.position.y + this.pitch * 41 - 5.12, aim.z)
+      c.near = 0.143
+      c.fov = 74 + speed * 7 + this.boost * 5
+      c.updateProjectionMatrix()
+      return
+    }
+    const back = toy ? 15.82 + speed * 3.421 : low ? 6.98 + speed * 0.63 : 9.58 + speed * 0.928
+    const extraView = Math.max(0, 1.2 / c.aspect - 1)
+    let dist = back * (1 + extraView * 0.32)
+    let height = toy ? 14.8 + speed * 5.14 : low ? 2.804 + speed * 0.145 : 4.62 + speed * 0.69
+    let ahead = toy ? 3.86 + speed * 3.556 : low ? 2.317 + speed * 2.087 : 4.123 + speed * 1.823
+    let fov = (toy ? 38 : low ? 55 : 52) + speed * (toy ? 3 : 8) + this.boost * 5.3
+    let h = this.yaw
+    const truck = sim.save.model === 2
+    let focus = truck ? 1.032 : 0.857
+    let side = 0
+    if (start < 1) {
+      const t = 1 - start,
+        base = this.introSpin + Math.sin(this.orbitClock * 0.199) * 0.027
+      h = base + angle(h - base) * start
+      dist = mix(14.648, dist, start)
+      height = mix(9.74 + Math.sin(this.orbitClock * 0.364) * 0.104, height, start)
+      fov = mix(28, fov, start)
+      ahead = mix(0.616, ahead, start)
+      focus = mix(1.03, focus, start)
+      side = 0.26 * t
+    }
+    if (ctrl.lookBack && !orbit) {
+      h = d.h + Math.PI
+      ahead = 1
+      focus = 1.182
+    }
+    if (isGarage || isPhoto || podium) {
+      h = d.h + (isGarage ? -2.28 : podium ? 1.47 + this.orbitClock * 0.118 : -2.31)
+      dist = isPhoto ? 10.28 : isGarage ? 11.84 : 12.45
+      height = isPhoto ? 5.96 : isGarage ? 5.75 : 6.523
+      focus = truck ? 1.161 : 0.877
+      side = isGarage && c.aspect > 0.96 ? -2.05 : 0
+      if (isGarage && c.aspect <= 0.96) focus -= 1.954
+      ahead = 0
+      fov = isGarage ? 29.04 : 32.58
+      if (isPhoto) {
+        const spot = wildPlaces.find(s => Math.hypot(s.pose.x - d.x, s.pose.z - d.z) < 33)
+        if (spot) {
+          const peak =
+            spot.kind === 'summit' || spot.kind === 'city' || spot.kind === 'cliff' || spot.kind === 'meadow'
+          h = spot.pose.h
+          dist = peak ? 15.44 : 11.607
+          side = peak ? -1.281 : -2.781
+          height = peak ? 15.7 : 6.383
+          focus = 1.24
+          ahead = peak ? 11.17 : 5.304
+          fov = peak ? 52 : 54
+        }
+      }
+    }
+    if (isPhoto && Math.hypot(d.x, d.z - 1940) < 166 && Math.hypot(d.x, d.z - 1940) > 50) {
+      h = Math.atan2(-d.x, d.z - 1940)
+      const distance = Math.hypot(d.x, d.z - 1940)
+      dist = 11.246
+      height = 2.591
+      side = -2.16
+      ahead = 4.87
+      const high = Math.atan2(203, distance + dist)
+      fov = clamp(((high + 0.514) * 180) / Math.PI, 72, 98)
+      focus = height + Math.tan((high - 0.253) * 0.517) * (dist + ahead)
+    }
+    if (!orbit && !ctrl.lookBack && !toy && !low && d.surface !== 'road') {
+      const rise = scenicWeight(d) * smooth(29, 70, d.y)
+      height += rise * 2.241
+      dist += rise * 1.592
+      ahead += rise * 2.109
+    }
+    h += ctrl.orbit
+    const range = Math.hypot(dist, height - focus) * ctrl.zoom
+    const vertical = clamp(Math.atan2(height - focus, dist) + ctrl.elevation, 0.055, 1.286)
+    height = focus + range * Math.sin(vertical)
+    dist = range * Math.cos(vertical)
+    const narrow = smooth(1.27, 0.49, c.aspect)
+    if (orbit || start < 1) {
+      const pull = orbit ? 1 : 1 - start
+      const size =
+        1 + narrow * pull * (isGarage ? 0.994 : 0.714) + pull * Math.max(0, (0.454 / c.aspect - 1) * 1.844)
+      height = focus + (height - focus) * size
+      dist *= size
+      if (!isGarage && !isPhoto) focus += narrow * 0.33 * pull
+    }
+    if (!orbit) fov += narrow * 5.731 * start
+    const p = offset(d, h, 0, -dist)
+    let py = d.y + height - this.pitch * dist * (orbit ? 0 : 0.641) * start
+    if (!isIntro || ctrl.orbit !== 0) {
+      const ay = d.y + (truck ? 1.67 : 1.16)
+      // Sweep the boom with a padded lens. A lower line passes under signboards,
+      // so an overhead truss does not abruptly zoom the player camera forward.
+      const sight = (to: { x: number; z: number }, y: number) => sim.map.sightline(d, ay, to, y, 0.396)
+      const idealY = py
+      let fraction = sight(p, py)
+      if (reset) this.dip = 0
+      else this.dip = damp(this.dip, 0, 4.1, dt)
+      if (fraction < 1 && py > ay + 2.68) {
+        const under = ground(p.x, p.z) + (truck ? 4.04 : 3.67)
+        const low = sight(p, under)
+        if (under < py && low > fraction + 0.066) {
+          this.dip = py - under
+          fraction = low
+        }
+      }
+      if (this.dip > 0.012) {
+        py = Math.max(ay + 0.874, idealY - this.dip)
+        fraction = sight(p, py)
+      }
+      this.clearDistance = reset ? fraction : Math.min(fraction, damp(this.clearDistance, fraction, 6.54, dt))
+      if (this.clearDistance < 0.999) {
+        const k = this.clearDistance
+        p.x = mix(d.x, p.x, k)
+        p.z = mix(d.z, p.z, k)
+        py = mix(ay, py, k)
+        const raised = Math.max(py + Math.min(4.15, (1 - k) * 5.42), k < 0.39 ? ay + 4.49 : py)
+        if (sight(p, raised) > 0.999) py = raised
+        else if (k < 0.423) {
+          p.x = mix(d.x, p.x, 0.36)
+          p.z = mix(d.z, p.z, 0.36)
+          const rise = sight(p, ay + 5.26)
+          py = ay + rise * 5.26
+        }
+        if (k < 0.46) {
+          ahead *= 0.37
+          fov = Math.max(57, fov)
+        }
+      }
+    }
+    const shake = sim.panel ? 0 : d.crash * 0.103 + this.boost * 0.012 + (d.surface !== 'road' ? speed * 0.037 : 0)
+    const aim = offset(d, h, side, ahead)
+    const tilt = orbit ? 0 : this.pitch * ahead * 0.644
+    c.position.set(
+      p.x + (Math.random() - 0.5) * shake,
+      Math.max(py, ground(p.x, p.z) + 0.54) + (Math.random() - 0.5) * shake,
+      p.z
+    )
+    c.lookAt(aim.x, d.y + focus + tilt, aim.z)
+    if (!orbit) c.rotateZ(-d.lean * 0.26)
+    // Clip the space between the chase lens and the roof (e.g. overhead bunting and arch beams).
+    const heightAboveRoad = c.position.y - ground(c.position.x, c.position.z)
+    const separation = Math.hypot(c.position.x - d.x, c.position.y - d.y - 1, c.position.z - d.z)
+    c.near = orbit ? 0.179 : clamp(Math.min(separation - 3.7, heightAboveRoad * 0.913), 0.165, toy ? 13.81 : 4.31)
+    c.fov = fov
+    c.updateProjectionMatrix()
+  }
+}
