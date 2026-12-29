@@ -57,7 +57,8 @@ export function resetPose(r: Race, run: RaceStatus) {
   const last = r.gates[run.gate - 1] ?? gridStart
   const next = r.gates[run.gate] ?? r.path.length
   const s = clamp(run.progress - 4, last, next - 24)
-  const preferred = s < 0 ? (r.solo ? 0 : 2.58) : 1.11
+  const gridLane = run.rivals.length ? 2.58 : 0
+  const preferred = s < 0 || !run.rivals.length ? gridLane : 1.11
   // Keep the run-up before the start line. Try other lanes, then move back
   // through the pack until there is space for even the longest vehicle.
   for (let back = 0; back <= 36; back += 6) {
@@ -66,7 +67,7 @@ export function resetPose(r: Race, run: RaceStatus) {
       if (run.rivals.every(a => a.finish || !carPair(p, hulls[2], a, hulls[rivalModel[a.index]]))) return p
     }
   }
-  return segmentPose(r.path, gridStart, r.solo ? 0 : 2.58)
+  return segmentPose(r.path, gridStart, gridLane)
 }
 export function nextGate(r: Race, run: RaceStatus) {
   return r.path.at(r.gates[run.gate] ?? r.path.length)

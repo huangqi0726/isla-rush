@@ -41,6 +41,18 @@ test('a crowded reset chooses a clear lane without advancing to the next gate', 
   assert.ok(r.path.closest(clear).s <= run.progress)
 })
 
+test('a personal time trial on a regular grid resets on the centre line', () => {
+  const r = event('sunset'),
+    run = createRace(r)
+  run.rivals = []
+  const start = segmentPose(r.path, run.progress, 0)
+  assert.ok(dist(resetPose(r, run), start) < 1e-6)
+  run.progress += 0.001
+  assert.ok(dist(resetPose(r, run), start) < 1e-6)
+  run.progress = 42
+  assert.ok(dist(resetPose(r, run), r.path.at(38)) < 1e-6)
+})
+
 test('early checkpoint credit never changes the live order of two close cars', () => {
   const r = event('sunset'),
     run = createRace(r)
