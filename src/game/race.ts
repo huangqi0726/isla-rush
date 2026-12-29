@@ -30,11 +30,11 @@ export type RaceStatus = {
   lastSplit: number
 }
 const gridStart = -21.49
-export function createRace(r: Race): RaceStatus {
+export function createRace(r: Race, solo = !!r.solo): RaceStatus {
   const rivals: Rival[] = []
   // Build the route while entering the event, before the first live driving tick.
-  if (!r.solo) racingLine(r.path)
-  for (let i = 0; i < (r.solo ? 0 : 5); i++) {
+  if (!solo) racingLine(r.path)
+  for (let i = 0; i < (solo ? 0 : 5); i++) {
     const lane = i % 2 === 0 ? -2.58 : 2.58,
       s = -i * 3.82 - 1.56
     rivals.push({ ...segmentPose(r.path, s, lane), index: i, s, lane, speed: 0, finish: 0, bump: 0 })
@@ -43,7 +43,7 @@ export function createRace(r: Race): RaceStatus {
     time: 0,
     count: 3.25,
     gate: 0,
-    place: r.solo ? 1 : 6,
+    place: solo ? 1 : 6,
     progress: gridStart,
     wrong: 0,
     outside: 0,

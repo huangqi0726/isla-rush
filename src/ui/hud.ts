@@ -1,3 +1,4 @@
+import { difference } from './trials'
 import { tidalBasin, tideLevel, saltFlat } from '../core/outer-islands'
 import { blockType, districts } from '../core/city'
 import { wildPlaces } from '../core/backcountry'
@@ -200,6 +201,7 @@ export class Hud {
         qty = ['邮戳', '穿旗', '金币', '充能', '萤火', '风环', '冷却'][j.id]
       html(e.placement, icon('book'))
       put(e['race-title'], a.name)
+      e['race-delta'].style.color = ''
       const left = j.id === 4 ? j.fuel : remaining(j)
       const amount =
         j.id === 4 ? '余光 ' + left.toFixed(1) + ' s' : j.id === 2 ? '自由寻宝' : km(a.path.length - j.progress)
@@ -279,14 +281,38 @@ export class Hud {
     const banner = entry && (entry.count > 0 || entry.time < 0.662)
     show(e.countdown, !!banner)
     if (run && race) {
-      const solo = !!race.solo
+      const trial = sim.trial,
+        solo = !!race.solo || !!trial
       html(e.placement, solo ? icon('clock') : '<b>' + run.place + '</b><small>/6</small>')
-      put(e['race-title'], race.name)
+      put(e['race-title'], trial ? (trial.assisted ? '练习' : '计时') + ' · ' + race.name : race.name)
       const lap = race.laps > 1 ? '第 ' + raceLap(race, run.progress) + ' / ' + race.laps + ' 圈   ' : ''
       put(
         e['race-delta'],
         lap + (solo ? '目标 ' + race.solo + ' 秒  ·  ' : '') + '检查点 ' + run.gate + ' / ' + race.gates.length
       )
+      if (trial) {
+        const section =
+          Math.max(
+            0,
+            trial.gates.findIndex(g => g >= run.gate)
+          ) + 1
+        const split = trial.previous?.splits[run.gate - 1]
+        const tag = trial.assisted
+          ? '辅助 · 不存纪录'
+          : split !== undefined
+            ? difference(run.lastSplit - split) + ' s'
+            : trial.previous
+              ? '影子 ' + timeText(trial.previous.time)
+              : '首跑'
+        put(e['race-delta'], '第 ' + section + ' 段 / 3　' + tag)
+        e['race-delta'].style.color = trial.assisted
+          ? '#ffda91'
+          : split !== undefined
+            ? run.lastSplit <= split
+              ? '#81f4cc'
+              : '#ffb28a'
+            : '#a3f5fc'
+      } else e['race-delta'].style.color = ''
       e.progress.style.transform = 'scaleX(' + clamp(run.progress / race.path.length) + ')'
       put(e.timer, timeText(run.time))
     }

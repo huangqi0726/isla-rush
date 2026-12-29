@@ -1,3 +1,4 @@
+import { explore } from './discovery'
 import { tideHere } from '../core/outer-islands'
 import { Climate } from './climate'
 import { dist, bearing, angle, km, type Point, gridKey } from '../core/math'
@@ -18,7 +19,8 @@ import {
 } from './journeys'
 import { traffic, clearTraffic, liveTraffic, tours, tourInput, type Tour } from './explore'
 import { enterDrift, slideScore, zones, stunts, rating, type DriftRun } from './stunts'
-import { recordGhost, type Ghost } from './ghost'
+import { recordGhost, GHOST_LIMIT, type Ghost } from './ghost'
+import { PersonalBests, sectorGates, type PersonalRecord } from './personal'
 import { ObjectMap } from '../core/objects'
 import { boards, carSpecs, eventRating, races, ramps, gateways, segmentPose, traps, type Race } from './data'
 import { driver, drive, resolveObstacles, toLocal, type Driver, type Input } from './drive'
@@ -57,7 +59,31 @@ interface Snapshot {
   run: RaceStatus | null
   locals?: Float32Array
 }
+type Trial = {
+  previous: PersonalRecord | null
+  climate: Climate
+  assisted: boolean
+  gates: [number, number, number]
+}
+const clearDay = { flow: 0, light: 1, weather: 1 }
 export class Simulation {
+  personal = new PersonalBests()
+  trial: Trial | null = null
+  get referenceGhost() {
+    return this.trial ? (this.trial.previous?.ghost ?? null) : this.race?.solo ? this.save.ghost : null
+  }
+  get sectorTimes() {
+    if (!this.trial || !this.recording) return []
+    const splits = this.recording.splits,
+      gates = this.trial.gates
+    return gates.map((index, i) =>
+      index < (this.run?.gate ?? 0) && index < splits.length ? splits[index] - (i ? splits[gates[i - 1]] : 0) : 0
+    )
+  }
+  private exitTrial() {
+    if (this.trial) Object.assign(this.climate, this.trial.climate)
+    this.trial = null
+  }
   map: ObjectMap
   car: Driver
   locals = traffic()
@@ -100,9 +126,9 @@ export class Simulation {
   refreshClimate(dt = 0) {
     this.climate.sync(
       this.car,
-      this.save.prefs,
+      this.trial ? clearDay : this.save.prefs,
       dt,
-      this.journey?.light,
+      this.trial ? 1 : this.journey?.light,
       this.climateCut !== this.cameraCut,
       this.intro
     )
@@ -125,7 +151,7 @@ export class Simulation {
     return !!(this.journey || this.race)
   }
   get daylight() {
-    return this.journey?.light ?? this.save.prefs.light
+    return this.trial ? 1 : (this.journey?.light ?? this.save.prefs.light)
   }
   get nearPost() {
     if (this.inEvent || this.intro || this.tour) return -1
@@ -216,6 +242,7 @@ export class Simulation {
   startJourney(id: number) {
     const spec = adventures[id]
     if (!spec) return
+    this.exitTrial()
     this.clearMoment()
     this.journey = beginJourney(id)
     this.tour = this.race = this.run = this.recording = this.report = this.results = this.nav = null
@@ -238,23 +265,34 @@ export class Simulation {
     this.history.length = 0
     this.open('report')
   }
-  startRace(i: number) {
+  startRace(i: number, timeTrial = false) {
     if (!races[i]) return
+    this.exitTrial()
     this.clearMoment()
     this.tour = null
     this.journey = this.report = null
     this.race = races[i]
-    this.run = createRace(this.race)
+    if (timeTrial)
+      this.trial = {
+        previous: this.personal.get(this.race, this.save.model),
+        climate: this.climate.snapshot(),
+        assisted: false,
+        gates: sectorGates(this.race),
+      }
+    const solo = timeTrial || !!this.race.solo
+    this.run = createRace(this.race, solo)
     this.results = null
     this.nav = null
-    this.car = driver(segmentPose(this.race.path, this.run.progress, this.race.solo ? 0 : 2.58))
-    this.recording = this.race.solo ? { model: this.save.model, points: [], splits: [] } : null
+    this.car = driver(segmentPose(this.race.path, this.run.progress, solo ? 0 : 2.58))
+    this.recording = solo ? { model: this.save.model, points: [], splits: [] } : null
     if (this.recording) recordGhost(this.recording, this.car, 0)
     this.intro = false
     this.open(null)
     this.fx('tick')
   }
   finishFree() {
+    const resumeWeather = this.trial?.climate.region === regionAt(this.car.x, this.car.z)
+    this.exitTrial()
     this.journey = this.report = null
     this.race = null
     this.run = null
@@ -266,6 +304,7 @@ export class Simulation {
     this.car = driver(this.car)
     resolveObstacles(this.car, this.map, this.save.model)
     clearTraffic(this.locals, this.car)
+    if (resumeWeather) this.climateCut = this.cameraCut
     this.open(null)
   }
   home() {
@@ -279,7 +318,7 @@ export class Simulation {
   }
   retry() {
     if (this.journey) this.startJourney(this.journey.id)
-    else if (this.race) this.startRace(races.indexOf(this.race))
+    else if (this.race) this.startRace(races.indexOf(this.race), !!this.trial)
   }
   teleport(p: Pose, home = false) {
     this.finishFree()
@@ -316,6 +355,7 @@ export class Simulation {
       p = journeyReset(this.journey)
     } else if (this.race && this.run) {
       if (this.run.count > 0) return
+      if (this.trial) this.trial.assisted = true
       p = resetPose(this.race, this.run)
       this.run.outside = 0
       this.run.wrong = 0
@@ -365,6 +405,22 @@ export class Simulation {
     const r = this.race!,
       run = this.run!,
       i = races.indexOf(r)
+    if (this.trial && this.recording) {
+      const clean = !this.trial.assisted && run.time <= GHOST_LIMIT
+      const best = clean && run.time < (this.trial.previous?.time ?? Infinity)
+      if (best)
+        void this.personal.save(r, this.save.model, run.time, this.recording).then(changed => {
+          if (this.results && this.run === run && (!changed || this.personal.memoryOnly)) {
+            this.results.best = changed
+            this.onChange()
+          }
+        })
+      this.results = { time: run.time, best, stars: 0, place: 1, xp: 0, unlocked: false }
+      this.history.length = 0
+      this.open('results')
+      this.fx(best ? 'win' : 'pass')
+      return
+    }
     const stars = eventRating(r, run.place, run.time)
     const best = this.save.times[i] === 0 || this.save.times[i] > run.time
     if (best) {
@@ -535,6 +591,7 @@ export class Simulation {
   }
   private restoreMoment(dt: number) {
     if (!this.rewind) {
+      if (this.trial) this.trial.assisted = true
       this.rewind = true
       this.fx('rewind')
       this.rewindClock = 0.05
@@ -550,6 +607,13 @@ export class Simulation {
       Object.assign(this.climate, last.climate)
       this.car = last.car
       this.run = last.run
+      if (this.run && this.recording) {
+        this.recording.splits.length = Math.min(this.recording.splits.length, this.run.gate)
+        this.recording.points.length = Math.min(
+          this.recording.points.length,
+          (1 + Math.floor(this.run.time * 10 + 0.000001)) * 6
+        )
+      }
       this.journey = last.journey
       if (last.locals)
         for (const a of this.locals) {
@@ -651,8 +715,11 @@ export class Simulation {
     if (dist(d, prev) > 0.001) resolveObstacles(d, this.map, this.save.model)
     if (!boost && d.boosting) this.fx('boost')
     if (d.impact > 2.46) this.fx('crash', d, d.impact)
-    this.save.metres += dist(d, prev)
-    this.save.speed = Math.max(this.speed, this.save.speed)
+    if (!this.trial) {
+      if (!this.tour && !d.flight && dist(d, prev) > 0.009) explore(this.save.explored, d)
+      this.save.metres += dist(d, prev)
+      this.save.speed = Math.max(this.speed, this.save.speed)
+    }
     if (this.arrived && dist(this.arrived, d) > 72) this.arrived = null
     if (
       !this.inEvent &&
@@ -692,14 +759,14 @@ export class Simulation {
       else if (status === 'reset') this.reset()
       return
     }
-    if (!this.tour) this.checkDiscoveries(prev, dt)
+    if (!this.tour && !this.trial) this.checkDiscoveries(prev, dt)
     if (run && race) {
       if (this.recording) {
         recordGhost(this.recording, d, run.time, run.gate === race.gates.length)
         if (run.gate > lastGate) {
           this.recording.splits[lastGate] = Number(run.time.toFixed(2))
-          const pb = this.save.ghost?.splits[lastGate]
-          if (pb) {
+          const pb = this.referenceGhost?.splits[lastGate]
+          if (pb && !this.trial) {
             const delta = run.time - pb
             this.notify(
               (delta > 0 ? '落后 ' : '领先 ') + Math.abs(delta).toFixed(2) + ' 秒',

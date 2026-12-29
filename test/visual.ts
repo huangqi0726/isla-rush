@@ -119,7 +119,7 @@ function locationChanged() {
     sim.startJourney(s)
     if (search.has('auto')) auto = true
     else if (search.has('end')) tryAdventure(sim, s, sim.save.model)
-  } else if (road === 'race') sim.startRace(s)
+  } else if (road === 'race') sim.startRace(s, search.has('trial'))
   else if (road === 'home') sim.home()
   else {
     const pose = roadById[road].at(s + Number(search.get('ahead') ?? 0), Number(search.get('lane') ?? 1.5))
@@ -135,7 +135,7 @@ get('t').onclick = () => {
 get('ride').onclick = () => {
   const [, road, s] = options[site.selectedIndex]
   if (road === 'challenge') sim.startJourney(s)
-  else sim.startRace(road === 'race' ? s : 0)
+  else sim.startRace(road === 'race' ? s : 0, search.has('trial'))
   auto = true
 }
 get('off').onclick = () => {
@@ -160,6 +160,7 @@ sim.save.prefs.flow = Number(search.get('flow') ?? 0)
 sim.refreshClimate()
 sim.climate.sync(sim.car, sim.save.prefs, Number(search.get('elapsed') ?? 0), undefined, true, false)
 get('ui').hidden = search.has('clean')
+if (search.has('trial')) await sim.personal.load()
 if (search.has('ghost')) lap(sim, 3, 0)
 if (search.has('touch')) document.body.classList.add('touch')
 locationChanged()

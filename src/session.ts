@@ -36,6 +36,7 @@ export class Session {
   private lastRefresh = 0
   constructor(public view: View) {
     const sim = (this.sim = new Simulation(getSave(), view.scenery.map))
+    void sim.personal.load()
     const prefs = sim.save.prefs
     this.actors = new Actors(view.scene, sim, view.scenery, view.camera)
     this.camera = new CameraRig(view.camera, (this.controls = new Controls(view.canvas)))
@@ -58,7 +59,10 @@ export class Session {
       c.resetOrbit()
       this.lastPaint = 0
       if (sim.panel) c.clear()
-      if (sim.panel === 'results' || (sim.panel === 'report' && sim.report?.won))
+      if (
+        (sim.panel === 'results' && (!sim.trial || sim.results?.best)) ||
+        (sim.panel === 'report' && sim.report?.won)
+      )
         this.actors.fx.fragment(sim.car, 'win')
       if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur()
     }
@@ -285,6 +289,9 @@ export class Session {
       case 'world':
         pan.world()
         break
+      case 'discover':
+        pan.newRoad(n)
+        break
       case 'area':
         pan.area(n)
         break
@@ -350,6 +357,9 @@ export class Session {
           pan.chapter = sim.nearPost
           sim.open('passport')
         } else if (sim.near >= 0) sim.startRace(sim.near)
+        break
+      case 'trial':
+        sim.startRace(this.hud.atlas.selection, true)
         break
       case 'start':
         sim.startRace(this.hud.atlas.selection)

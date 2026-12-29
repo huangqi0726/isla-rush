@@ -284,9 +284,9 @@ export class Actors {
   }
   private updateBest(sim: Simulation) {
     if (this.ghost) this.ghost.root.visible = false
-    const record = sim.save.ghost,
+    const record = sim.referenceGhost,
       clock = sim.run?.time ?? 0
-    if (!sim.race?.solo || !record || sim.results || clock <= 0) return
+    if (!record || sim.results || clock <= 0) return
     const p = ghostAt(record, clock)
     if (!p) return
     const delta = dist(p, sim.car)

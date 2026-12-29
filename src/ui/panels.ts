@@ -1,3 +1,5 @@
+import { timingCard } from './trials'
+import { surveyed, discoverNext } from '../game/discovery'
 import { approach, stunts, rating, totalStuntStars } from '../game/stunts'
 import { wildAt } from '../core/backcountry'
 import { terrainY } from '../core/land'
@@ -122,6 +124,7 @@ export class Panels {
       sim = this.sim
     a.overview = true
     const current = regionAt(sim.car.x, sim.car.z)
+    const coverage = surveyed(sim.save.explored)
     const list = REGIONS.map(
       (r, i) => `<div class="place${i === a.region ? ' chosen' : ''}" style="${cover(i)}">
       <button data-act="area-${i}" class="place-name"><b>${r.name}${current === i ? icon('pin') : ''}</b><small>${r.subtitle}</small></button>
@@ -130,7 +133,7 @@ export class Panels {
     this.el.innerHTML = `<section class="book world">
       <div class="chart"><canvas id="chart" width="1600" height="1600" aria-label="群岛全图，选择地区查看详细地图"></canvas>
       <div class="chart-name"><b>ISLA</b> 群岛</div><span class="compass">N</span>
-      <div class="legend"><span>道路 ${km(network)}</span><span>${races.length} 场赛事</span><span>${stunts.length} 项特技</span></div></div>
+      <div class="legend"><span>道路 ${km(network)} · 已探索 ${coverage.percent}%</span><span>${races.length} 场赛事</span><span>${stunts.length} 项特技</span></div></div>
       <div class="routes">${title('世界地图', 'ISLA  /  TRAVEL GUIDE')}
         <div class="destinations">${list}</div>
         <div class="map-help"><button data-act="passport">${icon('book')} 公路护照 ${sim.save.stamps.filter(Boolean).length}/${REGIONS.length}</button><button data-act="area-${current}">${icon('pin')} 当前位置</button></div>
@@ -143,6 +146,14 @@ export class Panels {
       if (dist(p, REGIONS[id]) < REGIONS[id].span * 0.52) this.area(id)
     }
     a.paint(sim, canvas)
+  }
+  newRoad(region: number) {
+    const { sim } = this
+    const next = discoverNext(sim.save.explored, sim.car, region)
+    if (!next) return
+    const hint = next.road.bridge ? '桥梁' : next.road.dirt ? '越野路' : '公路'
+    sim.setWaypoint(next.point, '未探索' + hint)
+    sim.notify('发现新路线', REGIONS[region].name + ' · ' + km(next.length) + ' 未探索' + hint)
   }
   area(id: number) {
     const a = this.hud.atlas
@@ -177,6 +188,7 @@ export class Panels {
     }
     const a = this.hud.atlas,
       s = this.sim.save
+    const coverage = surveyed(s.explored, a.region)
     const locations = a.challenges ? stunts : landmarks,
       region = REGIONS[a.region]
     const items =
@@ -203,6 +215,7 @@ export class Panels {
     this.el.innerHTML = `<section class="book">
     <div class="chart"><canvas id="chart" width="1450" height="1450" aria-label="风屿全图，可点击道路放置导航点"></canvas>
       <button class="to-world" data-act="world">${icon('left')} 世界地图</button><span class="compass">N</span>
+      <button class="find-road" data-act="discover-${a.region}" title="绿色为已经开过的路 · ${km(coverage.driven)} / ${km(coverage.total)}" ${coverage.percent === 100 ? 'disabled' : ''}><i></i>已探索 ${coverage.percent}% ${coverage.percent < 100 ? '<strong>找条新路 ↗</strong>' : '· 全路网'} </button>
       <div class="legend"><span><b></b>奖励牌 ${s.boards.filter(Boolean).length}/${boards.length}</span><span><b></b>赛事 ${starCount(s.medals)}/${races.length * 3} ★</span><span><b></b>特技 ${totalStuntStars(s)}/${stunts.length * 3} ★</span></div>
     </div>
     <div class="routes ${a.exhibit ? 'tour-list' : ''}"><div class="place region-cover" style="${cover(a.region)}"><button class="place-name" data-act="world"><b>${region.name}</b><small>${region.subtitle}</small></button><button class="jump" data-act="jump-${a.region}">进入地区 ${icon('right')}</button></div>
@@ -324,8 +337,16 @@ export class Panels {
         : a.exhibit
           ? '打卡 ' + s.visited.filter(Boolean).length + ' / ' + landmarks.length
           : ''
+    const record = r ? sim.personal.get(r, s.model) : null
+    const trialButton = r
+      ? '<button type="button" class="action quiet go-trial" title="晴天单车 · 与同车型最佳影子竞速" data-act="trial">' +
+        icon('clock') +
+        '<span>个人计时' +
+        (record ? '<small>' + timeText(record.time) + '</small>' : '') +
+        '</span></button>'
+      : ''
     selected.innerHTML = `<div class="info"><div><b>${r?.name ?? text}</b><small>${pb}</small></div><p>${r?.solo && s.ghost ? '青色影子会重现你的最快一趟，过检查点可见时间差。' : (r?.description ?? label)}</p></div>
-    <div class="duo">${btn('nav', 'route', '导航', 'action quiet')}${r ? btn('start', 'flag', '开始比赛', 'action primary') : btn('travel', 'boost', wild ? '从入口出发' : '快速前往', 'action primary')}</div>`
+    <div class="duo map-actions">${btn('nav', 'route', '导航', 'action quiet')}${trialButton}${r ? btn('start', 'flag', '开始比赛', 'action primary') : btn('travel', 'boost', wild ? '从入口出发' : '快速前往', 'action primary')}</div>`
   }
   travel(nav: boolean) {
     const a = this.hud.atlas,
@@ -401,7 +422,7 @@ export class Panels {
       label +
       '</span><i class="switch"></i></button>'
     this.el.innerHTML = `<div class="card settings">${title('游戏设置', 'OPTIONS')}
-      ${cycle('quality', '画面质量', qualities)}${cycle('light', '时段', timeNames)}${cycle('flow', '时间流速', paceNames)}${cycle('weather', '天气', weatherNames)}${cycle('camera', '驾驶视角', cameraNames)}
+      ${cycle('quality', '画面质量', qualities)}${this.sim.trial ? '<small class="backend">个人计时期间固定白昼、晴天</small>' : cycle('light', '时段', timeNames) + cycle('flow', '时间流速', paceNames) + cycle('weather', '天气', weatherNames)}${cycle('camera', '驾驶视角', cameraNames)}
       ${cycle('difficulty', '对手难度', difficulty)}${toggle('guide', '地面引导线')}${toggle('sound', '游戏声音')}${toggle('music', '电台 · Tangerine FM')}
       <div class="duo">${btn('help', 'keys', '驾驶指南', 'action quiet')}${btn('full', 'full', '切换全屏', 'action quiet')}</div>
       <small class="backend">Three.js  ·  ${this.view.backend}</small></div>`
@@ -411,12 +432,17 @@ export class Panels {
     <div class="manual-keys">${hints.map(([key, label]) => '<div><kbd>' + key + '</kbd><span>' + label + '</span></div>').join('')}</div>
     <div class="instructions">
     <p>按 B 翻开公路护照。完成七座岛的挑战，收集车顶纪念品。集齐最初五岛的印章可获得金冠。按 F 可以拍一张明信片，放进对应地区的相册。</p>
-    <p>按 M 打开地图，选择“越野”可从入口出发并自由登顶。林中可开到镜湖岸边，靠近观景点按 F 拍照。选择地区可在地图底部开启跨岛导航。选一场比赛，或开到彩旗拱门附近按 E。依次穿过亮色检查旗，错过时按 R 返回赛道。</p>
+    <p>地图上的绿色线条标出开过的路，点“找条新路”可导航到未探索的地方。按 M 打开地图，选择“越野”可从入口出发并自由登顶。林中可开到镜湖岸边，靠近观景点按 F 拍照。选择地区可在地图底部开启跨岛导航。选一场比赛，或开到彩旗拱门附近按 E。依次穿过亮色检查旗，错过时按 R 返回赛道。</p>
+    <p>选择“个人计时”可在固定白昼晴天单车练习。每辆车分别保存影子和三个分段。使用倒带或复位后仍可完赛，本次成绩不计入纪录。</p>
     <p>转弯时短按空格让车尾滑出，回正后加速出弯。漂移更快补充氮气，松开 Shift 后也会缓慢恢复。</p>
     <p>自由驾驶时可撞碎奖励牌、挑战测速和跳台。紫色路段为漂移区，滑行时按前进距离和侧滑角度计分。集齐 6 颗赛事星或 8,000 XP 解锁凌光 X。</p>
     <p>手柄 RT 加速、LT 制动、左摇杆转向、A 氮气、B 漂移、X 复位、Y 视角、LB 倒带、Start 暂停。菜单内用方向键选择，A 确定，B 返回。</p></div></div>`
   }
   results() {
+    if (this.sim.trial) {
+      this.el.innerHTML = timingCard(this.sim)
+      return
+    }
     const sim = this.sim,
       x = sim.results!,
       r = sim.race!,
@@ -437,6 +463,6 @@ export class Panels {
       ${btn('nextRace', 'flag', '下一场比赛', 'action quiet wide')}</section>`
   }
   photo() {
-    this.el.innerHTML = `<div class="photo-tools">${ctl('back', 'close', '退出拍照模式')}${btn('time', 'clock', this.sim.climate.clock, 'action night')}${btn('weather', 'cloud', weatherNames[this.sim.save.prefs.weather], 'action night')}${btn('postcard', 'book', getCard(regionAt(this.sim.car.x, this.sim.car.z)) ? '更新明信片' : '存入护照', 'action night')}${btn('save-photo', 'save', '保存照片', 'action primary')}</div><div class="orbit-hint">拖动环视 · 滚轮缩放 · 护照每岛保留一张明信片</div>`
+    this.el.innerHTML = `<div class="photo-tools">${ctl('back', 'close', '退出拍照模式')}${this.sim.trial ? '' : btn('time', 'clock', this.sim.climate.clock, 'action night') + btn('weather', 'cloud', weatherNames[this.sim.save.prefs.weather], 'action night')}${btn('postcard', 'book', getCard(regionAt(this.sim.car.x, this.sim.car.z)) ? '更新明信片' : '存入护照', 'action night')}${btn('save-photo', 'save', '保存照片', 'action primary')}</div><div class="orbit-hint">拖动环视 · 滚轮缩放 · 护照每岛保留一张明信片</div>`
   }
 }

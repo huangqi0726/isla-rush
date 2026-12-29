@@ -1,3 +1,4 @@
+import { parseExplored, type Explored } from './discovery'
 import { REGIONS } from '../core/world'
 import { carSpecs, paints, races, traps, boards, ramps } from './data'
 import { parseGhost, type Ghost } from './ghost'
@@ -34,6 +35,7 @@ export type SaveData = {
   ghost: Ghost | null
   drifts: number[]
   visited: boolean[]
+  explored: Explored
   prefs: Preferences
 }
 export const SAVE_KEY = 'isla.rush.v1'
@@ -56,6 +58,7 @@ export function defaultSave(): SaveData {
     drifts: zones.map(() => 0),
     boards: boards.map(() => false),
     visited: landmarks.map(() => false),
+    explored: {},
     prefs: {
       sound: true,
       music: true,
@@ -88,6 +91,7 @@ export function parseSave(json: string | null): SaveData {
     data.medals = data.medals.map((_, i) => index(val.medals?.[i], 0, 3))
     data.boards = data.boards.map((_, i) => val.boards?.[i] === true)
     data.ghost = parseGhost(val.ghost)
+    data.explored = parseExplored(val.explored)
     data.visited = data.visited.map((_, i) => val.visited?.[i] === true)
     data.paints = data.paints.map((x, i) => index(val.paints?.[i], x, paints.length - 1))
     for (const k of ['sound', 'music', 'guide'] as const) data.prefs[k] = val.prefs?.[k] !== false
