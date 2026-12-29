@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Vector3 } from 'three/webgpu'
 import { angle } from '../src/core/math'
+import { ground } from '../src/core/land'
 import { roadById } from '../src/core/roads'
 import { neutral } from '../src/game/drive'
 import type { Controls } from '../src/game/input'
@@ -80,6 +81,23 @@ test('releasing a manual rear view on a steep climb restores the forward boom im
       assert.ok(lens.quaternion.angleTo(original) < 0.028, 'view jumped after Q in ' + modes[mode])
     }
   }
+})
+
+test('the hood camera stays clear of terrain when reversing down the tidal escarpment', () => {
+  sim.save.prefs.weather = 1
+  for (let model = 0; model < 4; model++) {
+    sim.save.model = model
+    const { lens, measure } = view(3)
+    sim.teleport({ x: 3080, z: 3375, h: 0 })
+    for (let i = 0; i < 150; i++) {
+      sim.tick({ ...neutral(), brake: i >= 30 ? 1 : 0 })
+      const now = measure()
+      const p = lens.position
+      assert.ok(p.y - ground(p.x, p.z) > 0.39)
+      assert.ok(now.along > 0.95 && Math.abs(now.offset) < 0.025)
+    }
+  }
+  sim.save.model = 2
 })
 
 test('reverse steering follows body yaw across the angle boundary and preserves deliberate orbit input', () => {

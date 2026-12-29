@@ -80,11 +80,10 @@ export class CameraRig {
     this.hood = selected === 3 && !orbit && start > 0.988 && !ctrl.lookBack
     if (this.hood) {
       const p = offset(d, d.h, 0, 1.075)
-      c.position.set(
-        p.x,
-        d.y + (sim.save.model === 2 ? 2.275 : sim.save.model === 1 ? 1.78 : 1.571) + this.pitch * 1.06,
-        p.z
-      )
+      const bonnetY = d.y + (sim.save.model === 2 ? 2.275 : sim.save.model === 1 ? 1.78 : 1.571) + this.pitch * 1.06
+      // The nose can overlap the next terrain triangle on a cliff. Preserve
+      // the mount and heading, raising the lens only when the ground requires it.
+      c.position.set(p.x, Math.max(bonnetY, ground(p.x, p.z) + 0.42), p.z)
       const aim = offset(d, d.h + ctrl.orbit, 0, 46)
       c.lookAt(aim.x, c.position.y + this.pitch * 41 - 5.12, aim.z)
       c.near = 0.143
