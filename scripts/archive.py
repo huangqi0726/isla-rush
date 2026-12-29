@@ -10,7 +10,7 @@ release = root / "release"
 release.mkdir(exist_ok=True)
 play = ["启动游戏.cmd", "开始游玩.txt", "scripts/play.mjs", "portable/ISLA-RUSH.html"]
 extra = ["README.md", "index.html", "package.json", "package-lock.json",
-         "vite.config.ts", "tsconfig.json", ".prettierrc.json", ".gitignore"]
+         "vite.config.ts", "tsconfig.json", ".prettierrc.json", ".gitignore", ".gitattributes"]
 for folder in ["src", "public", "test", "docs", "scripts"]:
     for p in (root / folder).rglob("*"):
         if p.is_file() and not p.is_symlink() and "__pycache__" not in p.parts:

@@ -16,7 +16,9 @@ for (const asset of ['sunset.png', 'daylight.png', 'audio/tangerine.mp3', 'isla.
   assert.deepEqual(actual, copy)
   assert.ok(html.includes(actual.toString('base64')), asset + ' was not inlined')
 }
-for (let i = 0; i < 5; i++) {
+const cards = await readdir('src/art/cards')
+assert.equal(cards.filter(name => /^\d+\.webp$/.test(name)).length, 7)
+for (let i = 0; i < 7; i++) {
   const img = await readFile(resolve('src/art/cards', i + '.webp'))
   assert.ok(html.includes(img.toString('base64')), 'Missing island photograph ' + i)
 }

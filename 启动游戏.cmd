@@ -28,7 +28,14 @@ popd
 exit /b 0
 
 :incomplete
-echo 找不到游戏文件。请先完整解压 ISLA-RUSH.zip，再从解压后的目录启动。
+echo 当前文件夹没有预编译的游戏。GitHub 的源码包需要先构建。
+echo 请从下面的 Releases 页面下载 ISLA-RUSH-Play.zip，完整解压后再双击启动游戏。
+echo https://github.com/huangqi0726/isla-rush/releases/latest
+echo 如果只想下载一个文件，请选择 ISLA-RUSH.html，下载后双击打开。
+echo 开发者可在项目根目录运行 npm ci 和 npm run portable 生成游戏。
+popd
+pause
+exit /b 1
 :manual
 echo 如需手动打开，请使用浏览器打开以下文件
 echo "%game%"
