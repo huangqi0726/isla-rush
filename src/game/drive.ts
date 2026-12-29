@@ -1,3 +1,5 @@
+import { contactStep, hit } from './contact-response'
+export { carContact, hit } from './contact-response'
 import { clamp, damp, angle, mix, smooth, offset, type Point } from '../core/math'
 import { boxAt, hulls, contact, type CollisionWorld } from '../core/collision'
 import { regionAt } from '../core/world'
@@ -50,6 +52,19 @@ export interface Driver extends Pose {
   gear: number
   surface: ReturnType<typeof surface>
   impact: number
+  hitEnd: number
+  hitSide: number
+  hitKind: string
+  scrape: number
+  bouncePitch: number
+  bounceRoll: number
+  springPitch: number
+  springRoll: number
+  impactLock: number
+  lastImpact: number
+  normalX: number
+  normalZ: number
+  collisionTurn: number
   cargo: number
   lastRamp: number
   rampClock: number
@@ -107,6 +122,19 @@ export function driver(p: Pose): Driver {
     gear: 0,
     surface: surface(r, p.x, p.z),
     impact: 0,
+    hitEnd: 0,
+    hitSide: 0,
+    hitKind: '',
+    scrape: 0,
+    bouncePitch: 0,
+    bounceRoll: 0,
+    springPitch: 0,
+    springRoll: 0,
+    impactLock: 0,
+    lastImpact: 0,
+    normalX: 0,
+    normalZ: 0,
+    collisionTurn: 0,
     cargo: 0,
     lastRamp: -1,
     rampClock: 0,
@@ -118,58 +146,6 @@ export function driver(p: Pose): Driver {
     shallow: false,
   }
 }
-export function hit(d: Driver, nx: number, nz: number, penetration: number, elastic = 0.18) {
-  d.x += nx * penetration
-  d.z += nz * penetration
-  const vx = Math.sin(d.vel) * d.speed,
-    vz = -Math.cos(d.vel) * d.speed
-  const closing = -nx * vx - nz * vz
-  if (closing <= 0) return
-  const reflectedX = vx + (1 + elastic) * nx * closing,
-    reflectedZ = vz + (1 + elastic) * nz * closing
-  const fwd = reflectedX * Math.sin(d.h) - reflectedZ * Math.cos(d.h)
-  const theta = Math.atan2(reflectedX, -reflectedZ) + (fwd < 0 ? Math.PI : 0)
-  const deflect = angle(theta - d.h)
-  if (closing > 1.2) {
-    d.h += clamp(deflect * 0.32, -0.327, 0.327)
-    d.vel = d.h + clamp(deflect * 0.617, -0.871, 0.871)
-  }
-  const energy = 1 - 0.103 * clamp(closing / 18)
-  d.speed = Math.sign(fwd) * Math.hypot(reflectedX, reflectedZ) * energy
-  if (d.crash < 0.14) d.impact = Math.max(d.impact, closing)
-  d.crash = clamp(closing / 30, 0.073, 1)
-  d.slide = 0
-}
-/** Apply a contact impulse in the other car's moving frame. Returning the impulse
- * lets the AI keep its lane follower and still react to a hit from behind. */
-export function carContact(
-  d: Driver,
-  otherHeading: number,
-  otherSpeed: number,
-  nx: number,
-  nz: number,
-  depth: number
-) {
-  d.x += nx * depth
-  d.z += nz * depth
-  const vx = Math.sin(d.vel) * d.speed,
-    vz = -Math.cos(d.vel) * d.speed
-  const along = Math.sin(otherHeading) * nx - Math.cos(otherHeading) * nz
-  const closing = otherSpeed * along - vx * nx - vz * nz
-  if (closing <= 0) return 0
-  const impulse = closing * 0.552
-  const outX = vx + nx * impulse,
-    outZ = vz + nz * impulse
-  const fwd = outX * Math.sin(d.h) - outZ * Math.cos(d.h)
-  const yaw = Math.atan2(outX, -outZ) + (fwd < 0 ? Math.PI : 0)
-  d.vel = d.h + clamp(angle(yaw - d.h), -0.814, 0.814)
-  d.speed = clamp(Math.sign(fwd) * Math.hypot(outX, outZ), -16, 90)
-  if (closing > 3.5) {
-    if (d.crash < 0.14) d.impact = Math.max(d.impact, closing * 0.63)
-    d.crash = Math.max(d.crash, clamp(closing / 53))
-  }
-  return -impulse * along
-}
 export function resolveObstacles(d: Driver, map: CollisionWorld, model = 2) {
   const shape = hulls[model]
   for (let pass = 0; pass < 5; pass++) {
@@ -179,7 +155,7 @@ export function resolveObstacles(d: Driver, map: CollisionWorld, model = 2) {
       const push = contact(d, shape, o)
       if (!push) return
       overlaps++
-      hit(d, push.nx, push.nz, push.depth + 0.002, o.kind.includes('rail') ? 0.041 : 0.168)
+      hit(d, push.nx, push.nz, push.depth + 0.002, o.kind.includes('rail') ? 0.041 : 0.168, o.kind)
     })
     if (!overlaps) break
   }
@@ -208,7 +184,7 @@ function rampContact(d: Driver, model: number) {
     const q = toLocal(p, d)
     if (q.along < -0.42 && Math.abs(q.side) < RAMP.halfWidth + 0.123) continue
     const push = contact(d, hulls[model], faces[i])
-    if (push) hit(d, push.nx, push.nz, push.depth + 0.002, 0.061)
+    if (push) hit(d, push.nx, push.nz, push.depth + 0.002, 0.061, 'ramp')
   }
 }
 // On cliff faces the contact plane under the centre can be metres below a
@@ -412,8 +388,7 @@ export function drive(
   const brake = (input.brake > 0 && d.speed > 0) || (input.throttle > 0 && d.speed < 0)
   d.braking = brake || input.handbrake
   d.boosting = input.boost && input.throttle > 0.1 && d.speed >= 0 && d.nitro > 0.003 && !input.handbrake
-  d.impact = 0
-  d.crash = damp(d.crash, 0, 4, dt)
+  contactStep(d, dt)
   d.steer = damp(d.steer, input.steer, input.steer === 0 ? 13 : 8.8, dt)
   d.slide = damp(d.slide, input.handbrake && a > 7 ? 1 : 0, input.handbrake ? 7.5 : 3.68, dt)
   const speedFactor = smooth(0, 8, a)

@@ -85,7 +85,8 @@ export class CameraRig {
       // the mount and heading, raising the lens only when the ground requires it.
       c.position.set(p.x, Math.max(bonnetY, ground(p.x, p.z) + 0.42), p.z)
       const aim = offset(d, d.h + ctrl.orbit, 0, 46)
-      c.lookAt(aim.x, c.position.y + this.pitch * 41 - 5.12, aim.z)
+      c.lookAt(aim.x, c.position.y + this.pitch * 41 - 5.12 + d.bouncePitch * 0.66, aim.z)
+      c.rotateZ(d.bounceRoll * 0.092)
       c.near = 0.143
       c.fov = 74 + speed * 7 + this.boost * 5
       c.updateProjectionMatrix()
@@ -221,16 +222,22 @@ export class CameraRig {
         }
       }
     }
-    const shake = sim.panel ? 0 : d.crash * 0.103 + this.boost * 0.012 + (d.surface !== 'road' ? speed * 0.037 : 0)
+    // A short, damped displacement follows the side of the impact. No random
+    // shake on persistent contacts, and no pan or roll on a rear-view toggle.
+    const impulse = orbit ? 0 : rear ? -0.72 : 1
+    const ripple = sim.panel ? 0 : this.boost * 0.006 + (d.surface !== 'road' && !d.flight ? speed * 0.012 : 0)
+    const oscillation = Math.sin(this.orbitClock * 42) * ripple
+    const swing = d.bounceRoll * impulse * 1.32
+    const shove = -d.bouncePitch * impulse * 2.13
     const aim = offset(d, h, side, ahead)
     const tilt = orbit ? 0 : followPitch * ahead * 0.644
     c.position.set(
-      p.x + (Math.random() - 0.5) * shake,
-      Math.max(py, ground(p.x, p.z) + 0.54) + (Math.random() - 0.5) * shake,
-      p.z
+      p.x + Math.sin(h) * shove - Math.cos(h) * swing,
+      Math.max(py + oscillation + shove * 0.27, ground(p.x, p.z) + 0.54),
+      p.z - Math.cos(h) * shove - Math.sin(h) * swing
     )
     c.lookAt(aim.x, d.y + focus + tilt, aim.z)
-    if (!orbit) c.rotateZ(-d.lean * 0.26)
+    if (!orbit) c.rotateZ(-d.lean * 0.26 + d.bounceRoll * impulse * 0.152)
     // Clip the space between the chase lens and the roof (e.g. overhead bunting and arch beams).
     const heightAboveRoad = c.position.y - ground(c.position.x, c.position.z)
     const separation = Math.hypot(c.position.x - d.x, c.position.y - d.y - 1, c.position.z - d.z)
