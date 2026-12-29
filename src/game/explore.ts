@@ -109,7 +109,8 @@ function retreat(a: LocalCar, distance: number) {
   a.z = q.z
   a.h = q.h + (a.direction < 0 ? Math.PI : 0)
 }
-export function clearTraffic(pool: LocalCar[], point: Pose) {
+export function clearTraffic(pool: LocalCar[], point: Pose, corridor?: Path) {
+  const blocked = (car: LocalCar) => dist(point, car) < 13 || (!!corridor && corridor.closest(car).error < 8.9)
   // Teleports can change the visible island in one frame. Synchronise delayed
   // poses before checking footprint clearance and avoid reusing stale positions.
   for (const car of pool) {
@@ -118,8 +119,8 @@ export function clearTraffic(pool: LocalCar[], point: Pose) {
     retreat(car, 0)
   }
   for (const car of pool) {
-    if (dist(point, car) > 352) continue
-    if (dist(point, car) > 13 && !pool.some(b => crowding(car, b))) continue
+    if (dist(point, car) > (corridor?.length ?? 0) + 352) continue
+    if (!blocked(car) && !pool.some(b => crowding(car, b))) continue
     // Relocate traffic only when the scene is cut, never while the car is visible.
     for (let i = 0; i < 12; i++) {
       car.s = mod(car.s + 91 * car.direction, car.path.length)
@@ -127,7 +128,7 @@ export function clearTraffic(pool: LocalCar[], point: Pose) {
       car.x = q.x
       car.z = q.z
       car.h = q.h + (car.direction < 0 ? Math.PI : 0)
-      if (!pool.some(b => b !== car && dist(car, b) < 12)) break
+      if (!blocked(car) && !pool.some(b => b !== car && dist(car, b) < 12)) break
     }
   }
 }

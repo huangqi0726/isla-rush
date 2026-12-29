@@ -46,6 +46,22 @@ test('Stunt plans connect the spawn, entry and finish without changing the sourc
   }
 })
 
+test('a driver reaching the staging point backwards is prompted to turn around before the run-up', () => {
+  const stunt = stunts.find(s => s.name === '中央大道')!
+  const sim = new Simulation(undefined, map)
+  sim.locals = []
+  const p = planStunt(stunt)
+  sim.teleport({ ...p.spawn, h: p.spawn.h + Math.PI })
+  sim.stuntRoute(stunt)
+  sim.tick(neutral())
+  assert.ok(sim.nav?.plan && sim.nav.route !== sim.nav.plan.approachPath)
+  assert.match(sim.nav.label, /掉头/)
+  sim.car.h = sim.car.vel = p.spawn.h
+  for (let n = 0; n < 31; n++) sim.tick(neutral())
+  assert.equal(sim.nav.route, sim.nav.plan.approachPath)
+  assert.equal(sim.nav.label, stunt.name)
+})
+
 // Use the same physics, static obstacles and scoring as free driving. Moving traffic
 // is omitted so an unrelated car cannot change the result of a run-up test.
 function attempt(plan: StuntPlan, model: number) {
@@ -53,7 +69,9 @@ function attempt(plan: StuntPlan, model: number) {
   const s = new Simulation(undefined, map)
   s.locals = []
   s.save.model = model
-  s.teleport(spawn)
+  s.stuntRoute(stunt, direction, true)
+  assert.ok(dist(s.car, spawn) < 0.01 && s.nav?.plan?.direction === direction)
+  assert.ok(Math.abs(s.nav.distance - path.length) < 0.01)
   const label = [stunt.name, direction, carSpecs[model].name].join(' / ')
   let hits = 0
   s.fx = cue => {
@@ -88,8 +106,14 @@ function attempt(plan: StuntPlan, model: number) {
     if (trap) assert.equal(s.car.ramp, -1, label)
   }
   assert.equal(hits, 0, label)
+  assert.equal(s.nav, null, label)
+  assert.ok(s.attempt?.stunt === stunt && s.attempt.direction === direction && !s.attempt.interrupted, label)
   const score = s.save[stunt.group][stunt.i]
   assert.ok(score >= stunt.targets[avenue ? 2 : trap ? 1 : 0], label + ' scored ' + score)
+  assert.equal(s.attempt.value, score)
+  s.retryStunt()
+  assert.ok(dist(s.car, spawn) < 0.01 && !s.attempt, label)
+  assert.equal(s.save[stunt.group][stunt.i], score)
 }
 
 for (const group of ['ramps', 'traps', 'drifts'] as const) {

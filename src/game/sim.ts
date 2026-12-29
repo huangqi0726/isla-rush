@@ -1,9 +1,10 @@
 import { explore } from './discovery'
-import { tideHere } from '../core/outer-islands'
+import { tideHere, crater, tidalBasin } from '../core/outer-islands'
 import { Climate } from './climate'
-import { dist, bearing, angle, km, type Point, gridKey } from '../core/math'
-import { routeAcrossTerrain, wildAt, wildPlaces } from '../core/backcountry'
-import { nearestRoad, spawn, Path, type Pose } from '../core/roads'
+import { dist, bearing, km, type Point, gridKey } from '../core/math'
+import { wildPlaces, nearVista } from '../core/backcountry'
+import { routeToPoint } from '../core/approaches'
+import { nearestRoad, spawn, type Pose } from '../core/roads'
 import { EDGE, regionAt, REGIONS } from '../core/world'
 import { buildLand, ground } from '../core/land'
 import { landmarks } from '../core/places'
@@ -18,11 +19,12 @@ import {
   type Report,
 } from './journeys'
 import { traffic, clearTraffic, liveTraffic, tours, tourInput, type Tour } from './explore'
-import { enterDrift, slideScore, zones, stunts, rating, type DriftRun } from './stunts'
+import { enterDrift, slideScore, stunts, planStunt, type Stunt, type StuntPlan, type DriftRun } from './stunts'
+import { facingStart, guideStep, runUp, type Guidance, type Attempt, type SectionGoal } from './guidance'
 import { recordGhost, GHOST_LIMIT, type Ghost } from './ghost'
 import { PersonalBests, sectorGates, type PersonalRecord } from './personal'
 import { ObjectMap } from '../core/objects'
-import { boards, carSpecs, eventRating, races, ramps, gateways, segmentPose, traps, type Race } from './data'
+import { boards, carSpecs, eventRating, races, gateways, segmentPose, traps, type Race } from './data'
 import { driver, drive, resolveObstacles, toLocal, type Driver, type Input } from './drive'
 import { createRace, raceStep, resetPose, type RaceStatus } from './race'
 import { defaultSave, unlocked, type SaveData } from './save'
@@ -53,6 +55,7 @@ interface Snapshot {
   metres: number
   safer: Pose | null
   airToken: number
+  stuntNav?: Guidance
   journey: Journey | null
   zone: DriftRun | null
   car: Driver
@@ -99,7 +102,18 @@ export class Simulation {
   panel: Panel | null = null
   prevPanel: Panel | null = null
   elapsed = 0
-  nav: { point: Point; label: string; route: Path; distance: number } | null = null
+  private guidance: Guidance | null = null
+  private rewindPlan?: StuntPlan
+  get nav() {
+    return this.guidance
+  }
+  set nav(goal: Guidance | null) {
+    // A manual pin, a cancelled route or a new attempt replaces the previous
+    // plan permanently, even if the player rewinds past that decision.
+    this.guidance = goal
+    this.rewindPlan = goal?.plan
+  }
+  attempt: Attempt | null = null
   navCooldown = 0
   toast = { title: '', detail: '', time: 0 }
   combo = 0
@@ -121,6 +135,8 @@ export class Simulation {
   private airToken = 0
   private serial = 0
   private credited = 0
+  private pendingAir = 0
+  private replayLaunch?: { ramp: number; token: number; metres: number }
   climate = new Climate()
   private climateCut = -1
   refreshClimate(dt = 0) {
@@ -166,6 +182,11 @@ export class Simulation {
   }
   get near() {
     if (this.inEvent || this.intro || this.tour) return -1
+    const preferred = this.nav?.point ?? this.arrived
+    if (preferred) {
+      const goal = races.findIndex(r => r.spawn === preferred)
+      if (goal >= 0 && dist(preferred, this.car) < 54) return goal
+    }
     let index = -1,
       best = 54
     races.forEach((r, i) => {
@@ -206,9 +227,13 @@ export class Simulation {
     else this.open('settings')
   }
   private clearMoment() {
+    this.attempt = null
     this.arrived = null
     this.safer = null
     this.airToken = 0
+    this.pendingAir = 0
+    this.replayLaunch = undefined
+    this.rewindPlan = this.nav?.plan
     this.zone = null
     this.rewind = false
     this.recordStep = 0
@@ -331,25 +356,73 @@ export class Simulation {
     this.open(null)
   }
   private routeTo(point: Point) {
-    return routeAcrossTerrain(this.car, point)
+    return routeToPoint(this.car, point, this.map)
   }
-  setWaypoint(point: Point, label: string) {
+  setWaypoint(point: Point, label: string, section?: SectionGoal) {
+    const stunt = stunts.find(t => t.pose === point)
+    if (stunt) {
+      this.stuntRoute(stunt)
+      return
+    }
     this.arrived = null
+    this.attempt = null
     this.tour = null
-    let route = this.routeTo(point)
-    const launch = ramps.find(([p]) => p === point)
-    if (launch && dist(this.car, point) < 62) route = new Path([this.car, point])
-    this.nav = { point, label, route, distance: route.length }
+    const route = this.routeTo(point)
+    const end = route.points.at(-1)!
+    this.nav = { point: dist(end, point) > 3.5 ? end : point, label, route, distance: route.length, section }
     this.navCooldown = 0
     if (this.intro) this.leaveCamp()
     this.open(null)
-    this.notify('已规划路线', label + ' · ' + km(route.length))
+    this.notify(dist(end, point) > 3.5 ? '已选附近可达位置' : '已规划路线', label + ' · ' + km(route.length))
+  }
+  stuntRoute(stunt: Stunt, direction: 1 | -1 = 1, quick = false) {
+    const plan = planStunt(stunt, direction)
+    this.arrived = null
+    this.attempt = null
+    this.tour = null
+    if (quick) {
+      this.teleport(plan.spawn)
+      clearTraffic(this.locals, plan.spawn, plan.approachPath)
+      if (stunt.group === 'traps') this.traps[stunt.i] = 0
+    }
+    if (quick || (dist(this.car, plan.spawn) < 13 && facingStart(this.car, plan))) {
+      this.nav = runUp(plan)
+      this.notify(stunt.name + ' · ' + stunt.kind, stunt.targets.join(' / ') + ' ' + stunt.unit, 1.76)
+    } else {
+      const route = this.routeTo(plan.spawn)
+      this.nav = { point: plan.spawn, label: '助跑起点', route, distance: route.length, plan }
+      this.notify('导航至助跑起点', stunt.name + ' · ' + km(route.length))
+    }
+    this.navCooldown = 0
+    if (this.intro) this.leaveCamp()
+    this.open(null)
+  }
+  retryStunt() {
+    if (this.inEvent || this.tour || this.panel || this.rewind) return
+    const goal = this.attempt ?? this.nav?.plan
+    if (goal) this.stuntRoute(goal.stunt, goal.direction, true)
+  }
+  private finishStunt(stunt: Stunt, direction: 1 | -1, value: number, interrupted = false) {
+    const old = this.save[stunt.group][stunt.i]
+    const stars = stunt.targets.filter(target => value >= target).length
+    const best = !interrupted && value > old
+    if (best) this.save[stunt.group][stunt.i] = value
+    const plan = this.nav?.plan
+    const active = plan?.stunt === stunt && this.nav?.route === plan.approachPath
+    // Automatic completion hides the line, but the same plan can still be
+    // restored if the driver rewinds to its approach.
+    if (active) this.guidance = null
+    if (active || (!plan && !interrupted && value > 0)) {
+      this.attempt = { stunt, direction, previous: old, value, stars, until: this.elapsed + 7.5, interrupted }
+    }
+    return { best, stars }
   }
   reset(flood = false) {
     this.tour = null
     const d = this.car
     let p: Pose,
-      offroad = false
+      offroad = false,
+      sandbar = false
     if (this.journey) {
       if (this.journey.count > 0) return
       p = journeyReset(this.journey)
@@ -363,9 +436,23 @@ export class Simulation {
     } else {
       const q = nearestRoad(d)
       const field = wildPlaces.find(f => dist(f.pose, d) < 46)
-      const anchor = this.safer && dist(this.safer, d) < 58 ? this.safer : field?.pose
+      let anchor = this.safer && dist(this.safer, d) < 58 ? this.safer : field?.pose
+      if (tidalBasin(d.x, d.z) > 0.04 && d.y < 0.83) {
+        const site = wildPlaces.find(f => f.kind === 'tide')!
+        const strip = site.paths.map(path => path.closest(d)).sort((a, b) => a.error - b.error)[0]
+        const y = ground(strip.x, strip.z)
+        if (strip.error < 49 && y > 0.16 && y < 1.65) {
+          const turn = Math.cos(d.h - strip.h) < 0 ? Math.PI : 0
+          anchor = { x: strip.x, z: strip.z, h: strip.h + turn }
+          sandbar = true
+        }
+      }
       if (anchor && (flood || this.elapsed - this.recovered > 3.4) && q.error > q.road.width * 0.5 + 3.71) {
-        p = { x: anchor.x, z: anchor.z, h: flood && dist(anchor, d) > 0.58 ? bearing(d, anchor) : anchor.h }
+        p = {
+          x: anchor.x,
+          z: anchor.z,
+          h: !sandbar && flood && dist(anchor, d) > 0.58 ? bearing(d, anchor) : anchor.h,
+        }
         offroad = true
         this.recovered = this.elapsed
       } else {
@@ -381,7 +468,7 @@ export class Simulation {
     this.fx('reset')
     if (offroad) {
       this.safer = p
-      this.notify(flood ? '已回到岸边' : '已回到安全位置', '再按 R 返回公路', 2.361)
+      this.notify(sandbar ? '已回到潮道' : flood ? '已回到岸边' : '已回到安全位置', '再按 R 返回公路', 2.361)
     } else this.notify('已回到赛道', '', 1.1)
   }
   swapCar(model: number) {
@@ -450,29 +537,25 @@ export class Simulation {
     if (d.landing > 3 && d.lastRamp >= 0 && !this.race) {
       const i = d.lastRamp,
         n = Math.round(d.landing)
-      const best = this.save.ramps[i] < n
-      this.save.ramps[i] = Math.max(this.save.ramps[i], n)
       const result = stunts.find(s => s.group === 'ramps' && s.i === i)!
-      const level = result.targets.filter(t => n >= t).length
-      this.notify(
-        ramps[i][1] + ' · ' + n + ' m',
-        '★'.repeat(level) +
-          '☆'.repeat(3 - level) +
-          (best ? '   飞跃新纪录' : '   最佳 ' + this.save.ramps[i] + ' m')
-      )
-      if (best && !this.race) this.addXP(85 + level * 85)
+      const { best, stars } = this.finishStunt(result, 1, n)
+      if (best) this.addXP(85 + stars * 85)
       if (this.airToken > this.credited) {
-        this.credited = this.airToken
+        this.pendingAir = this.airToken
         this.skillPoints(n * 3, '腾空')
       }
       this.fx('land', d)
     }
     if (d.impact > 10) {
+      this.pendingAir = 0
       this.combo = 0
       this.comboTime = 0
     }
     if (this.combo > 0 && (this.comboTime -= dt) <= 0) {
       const score = Math.max(1, Math.round(this.combo))
+      // The combo can be cancelled or rewound before it actually pays out.
+      this.credited = Math.max(this.credited, this.pendingAir)
+      this.pendingAir = 0
       this.combo = 0
       this.notify('技巧得分  +' + score + ' XP', this.skill, 1.819)
       this.addXP(score)
@@ -485,32 +568,20 @@ export class Simulation {
     }
     if (this.zone) {
       const result = slideScore(this.zone, d, dt)
-      const i = this.zone.zone,
-        z = zones[i],
-        n = Math.round(this.zone.points)
-      if (result === 'done') {
-        const best = this.save.drifts[i] < n
-        this.save.drifts[i] = Math.max(this.save.drifts[i], n)
-        const count = rating(
-          stunts.find(t => t.group === 'drifts' && t.i === i)!,
-          this.save
-        )
-        if (n > 0) {
-          this.notify(
-            z.name + ' · ' + n + ' 分',
-            '★'.repeat(count) +
-              '☆'.repeat(3 - count) +
-              (best ? '   漂移新纪录' : '   个人最佳 ' + this.save.drifts[i])
-          )
-          if (best) this.addXP(100 + count * 110)
-          this.fx('pass')
-        }
+      if (result !== 'active') {
+        const z = this.zone
+        const stunt = stunts.find(s => s.group === 'drifts' && s.i === z.zone)!
+        const n = Math.round(z.points)
+        const { best, stars } = this.finishStunt(stunt, z.direction, n, result === 'abort')
+        if (best) this.addXP(100 + stars * 110)
+        if (n > 0 && result === 'done') this.fx('pass')
+        this.zone = null
       }
-      if (result !== 'active') this.zone = null
     }
+    const vista = nearVista(d, 13.3)
     for (let i = 0; i < landmarks.length; i++) {
       const a = landmarks[i]
-      if (!this.save.visited[i] && dist(d, a.pose) < (a.icon === 'offroad' ? 13.3 : 27)) {
+      if (!this.save.visited[i] && (a.icon === 'offroad' ? a.pose === vista?.pose : dist(d, a.pose) < 27)) {
         this.save.visited[i] = true
         const count = this.save.visited.filter(Boolean).length
         const bonus = count === landmarks.length ? 1000 : 250
@@ -532,36 +603,31 @@ export class Simulation {
     }
     for (let i = 0; i < traps.length; i++) {
       const t = traps[i]
-      if (this.elapsed < this.traps[i] || dist(d, t.pose) > 13) continue
+      const distance = dist(d, t.pose)
+      if (distance > 30) this.traps[i] = 0
+      if (this.elapsed < this.traps[i] || distance > 13) continue
       const before = toLocal(t.pose, prev),
         q = toLocal(t.pose, d)
       if (before.along * q.along > 0 || Math.abs(q.side) > 9.79 || this.speed < 10) continue
-      const best = this.speed > this.save.traps[i]
-      const stars = t.targets.filter(n => this.speed >= n).length
-      this.save.traps[i] = Math.max(this.speed, this.save.traps[i])
-      this.notify(
-        t.name + '  ' + this.speed + ' km/h',
-        '★'.repeat(stars) +
-          '☆'.repeat(3 - stars) +
-          (best ? '   个人新纪录' : '   最佳 ' + this.save.traps[i] + ' km/h')
-      )
+      const stunt = stunts.find(s => s.group === 'traps' && s.i === i)!
+      const { best, stars } = this.finishStunt(stunt, q.along >= before.along ? 1 : -1, this.speed)
       this.traps[i] = this.elapsed + 4
       if (best) this.addXP(80 + stars * 100)
       this.fx('trap', t.pose)
     }
     if (this.nav && (this.navCooldown -= dt) < 0) {
-      if (dist(d, this.nav.point) < (wildAt(this.nav.point) ? 11 : 17)) {
-        this.arrived = this.nav.point
-        if (!this.zone && this.toast.time < 0.216) this.notify('已抵达', this.nav.label, 1.16)
+      const nav = this.nav
+      const state = guideStep(nav, d, this.save.explored, p => this.routeTo(p))
+      if (state === 'arrived' || state === 'discovered') {
+        this.arrived = nav.point
+        if (!this.zone && this.toast.time < 0.216)
+          this.notify(state === 'discovered' ? '已探索新路段' : '已抵达', nav.label, 1.16)
         this.fx('pass')
         this.nav = null
-      } else {
-        const path = this.nav.route,
-          q = path.closest(d)
-        if (q.error > 15 || Math.abs(angle(d.h - q.h)) > 2.4) this.nav.route = this.routeTo(this.nav.point)
-        this.nav.distance = this.nav.route === path ? path.length - q.s : this.nav.route.length
-        this.navCooldown = 0.39
-      }
+      } else if (state === 'missed' && nav.plan) {
+        this.finishStunt(nav.plan.stunt, nav.plan.direction, 0, true)
+      } else if (state === 'lined-up') this.fx('pass')
+      this.navCooldown = nav.plan?.approachPath === nav.route ? 0.09 : 0.26
     }
   }
   private saveSnapshot() {
@@ -581,6 +647,7 @@ export class Simulation {
       metres: this.save.metres,
       safer: this.safer,
       airToken: this.airToken,
+      stuntNav: this.nav?.plan ? { ...this.nav } : undefined,
       zone: this.zone ? { ...this.zone } : null,
       car: { ...this.car },
       journey: this.journey ? { ...this.journey } : null,
@@ -593,6 +660,7 @@ export class Simulation {
     if (!this.rewind) {
       if (this.trial) this.trial.assisted = true
       this.rewind = true
+      this.attempt = null
       this.fx('rewind')
       this.rewindClock = 0.05
       this.toast.time = 0
@@ -602,7 +670,17 @@ export class Simulation {
       const last = this.history.pop()!
       this.zone = last.zone
       this.safer = last.safer
+      if (this.airToken !== last.airToken && this.airToken <= this.credited && this.car.lastRamp >= 0) {
+        // Crossing back over takeoff also rewinds the launch token. Keep the
+        // paid token for this pass, without blocking a fresh lap or X retry.
+        this.replayLaunch = { ramp: this.car.lastRamp, token: this.airToken, metres: this.save.metres }
+      }
       this.airToken = last.airToken
+      if (this.rewindPlan && last.stuntNav?.plan === this.rewindPlan) {
+        this.guidance = last.stuntNav
+        const { stunt, approachPath } = this.rewindPlan
+        if (stunt.group === 'traps' && last.stuntNav.route === approachPath) this.traps[stunt.i] = 0
+      }
       this.save.metres = last.metres
       Object.assign(this.climate, last.climate)
       this.car = last.car
@@ -628,6 +706,7 @@ export class Simulation {
         }
       this.rewindClock -= 0.05
     }
+    this.pendingAir = 0
     this.combo = 0
     this.comboTime = 0
     this.navCooldown = 0
@@ -639,6 +718,7 @@ export class Simulation {
       else return
     }
     this.elapsed += dt
+    if (this.attempt && this.elapsed > this.attempt.until) this.attempt = null
     this.toast.time = Math.max(0, this.toast.time - dt)
     const race = this.race,
       run = this.run
@@ -706,7 +786,21 @@ export class Simulation {
       this.climate.wet,
       tideHere(d, this.climate.hour)
     )
-    if (!wasFlying && d.flight && d.lastRamp >= 0) this.airToken = ++this.serial
+    if ((d.x - crater.x) ** 2 + (d.z - crater.z) ** 2 < 185 ** 2) {
+      if (this.inEvent) this.reset()
+      else {
+        const rim = wildPlaces.find(f => f.kind === 'crater')!
+        this.teleport({ ...rim.pose, h: rim.pose.h + Math.PI })
+        this.notify('已返回火山口观景台', '热区禁止通行 · 沿两侧石标可回到环道')
+      }
+      return
+    }
+    if (!wasFlying && d.flight && d.lastRamp >= 0) {
+      const prior = this.replayLaunch
+      this.airToken =
+        prior?.ramp === d.lastRamp && this.save.metres <= prior.metres + 35 ? prior.token : ++this.serial
+      this.replayLaunch = undefined
+    }
     if (!this.inEvent && !this.tour) {
       const near = liveTraffic(this.locals, d, this.elapsed, dt, this.save.model)
       if (near) this.skillPoints(near * 110, '贴身超车')

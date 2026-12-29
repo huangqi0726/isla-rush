@@ -37,7 +37,7 @@ export function explore(explored: Explored, d: Driver) {
     index = Math.min(last, Math.floor(s / cell))
   if (!bucket.includes(index)) bucket.push(index)
   // Short remainders at junctions would otherwise be hard to register when turning.
-  if (index === last - 1 && road.length - s < 9 && road.length - last * cell < 7 && !bucket.includes(last))
+  if (index === last - 1 && last * cell - s < 9 && road.length - last * cell < 16 && !bucket.includes(last))
     bucket.push(last)
 }
 export function surveyed(explored: Explored, area?: number) {
@@ -55,7 +55,7 @@ export function surveyed(explored: Explored, area?: number) {
 // Aim well into a continuous unvisited stretch. Shortlist by distance, then
 // check the actual network so a nearby road across a ravine isn't preferred.
 export function discoverNext(explored: Explored, from: Point, region: number) {
-  const candidates: { point: Point; length: number; cost: number; road: Road }[] = []
+  const candidates: { point: Point; length: number; cost: number; road: Road; index: number }[] = []
   for (const sections of network) {
     const road = sections[0].road
     const seen = explored[road.id]
@@ -68,6 +68,7 @@ export function discoverNext(explored: Explored, from: Point, region: number) {
         mid = road.at(start * cell + len * 0.5)
       candidates.push({
         point: mid,
+        index: Math.min(i, Math.floor(mid.s / cell)),
         length: len,
         cost: Math.max(100, dist(from, mid)) - Math.min(len, 475) * 0.46,
         road,
