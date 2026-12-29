@@ -10,9 +10,10 @@ const licenses = [
   '@fontsource/barlow',
   '@fontsource/barlow-condensed',
 ]
-const credits = licenses
-  .map(name => '\n' + name + '\n' + readFileSync('node_modules/' + name + '/LICENSE', 'utf8'))
-  .join('\n')
+const credits =
+  readFileSync('LICENSE', 'utf8') +
+  '\n' +
+  licenses.map(name => '\n' + name + '\n' + readFileSync('node_modules/' + name + '/LICENSE', 'utf8')).join('\n')
 const inline = (path: string, mime: string) =>
   'data:' + mime + ';base64,' + readFileSync('public/' + path).toString('base64')
 export default defineConfig(({ mode, command }) => {
@@ -20,6 +21,7 @@ export default defineConfig(({ mode, command }) => {
   const path = command === 'serve' ? '/' : './'
   return {
     base: path,
+    server: { watch: { ignored: ['**/.work/**', '**/release/**', '**/portable/**', '**/dist/**'] } },
     publicDir: standalone ? false : 'public',
     define: {
       __ISLA_SKY__: JSON.stringify(standalone ? inline('sunset.png', 'image/png') : path + 'sunset.png'),

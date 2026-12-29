@@ -5,7 +5,12 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const html = await readFile(new URL('../portable/ISLA-RUSH.html', import.meta.url))
+const html = await readFile(new URL('../portable/ISLA-RUSH.html', import.meta.url)).catch(error => {
+  if (error.code !== 'ENOENT') throw error
+  console.error('当前目录只有源码。请先运行 npm ci 和 npm run portable，或下载已构建的游玩包。')
+  console.error('https://github.com/huangqi0726/isla-rush/releases/latest')
+  process.exit(1)
+})
 const host = '127.0.0.1'
 const check = process.argv.includes('--check')
 const server = createServer((req, res) => {
@@ -43,8 +48,18 @@ async function listen() {
         })
         const type = response.headers.get('content-type') || ''
         if (response.headers.get('x-isla-rush') === '1') {
-          await response.body?.cancel()
-          return url
+          // Reuse the same bundle only. An older launch may still be in memory
+          // after the user has installed a new build in another folder.
+          if (
+            Number(response.headers.get('content-length')) === html.length &&
+            Buffer.from(await response.arrayBuffer()).equals(html)
+          )
+            return url
+          await response.body?.cancel().catch(() => {})
+          console.warn(
+            '已有其他版本占用 ' + url + '，将尝试下一个本机端口。要沿用同一存档，请关闭旧版服务后重新启动。'
+          )
+          continue
         }
         const size = Number(response.headers.get('content-length'))
         if (response.ok && type.startsWith('text/html') && size > 0 && size < 200000) {

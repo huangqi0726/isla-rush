@@ -7,3 +7,7 @@
 *.mp3 binary
 *.woff2 binary
 *.mp4 binary
+docs/assets/** linguist-generated=true
+docs/index.html linguist-generated=true
+docs/assets/*.js -text -diff
+docs/assets/*.css -text -diff
