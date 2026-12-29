@@ -36,6 +36,7 @@ export type SaveData = {
   drifts: number[]
   visited: boolean[]
   explored: Explored
+  trip: string | null
   prefs: Preferences
 }
 export const SAVE_KEY = 'isla.rush.v1'
@@ -59,6 +60,7 @@ export function defaultSave(): SaveData {
     boards: boards.map(() => false),
     visited: landmarks.map(() => false),
     explored: {},
+    trip: null,
     prefs: {
       sound: true,
       music: true,
@@ -72,12 +74,41 @@ export function defaultSave(): SaveData {
     },
   }
 }
-export function parseSave(json: string | null): SaveData {
+// Migration can add defaults, but a field that had to be discarded or
+// repaired must not be written back over the only copy of the original.
+function intact(raw: Record<string, unknown>, data: SaveData) {
+  let recognized = false
+  for (const [key, value] of Object.entries(data)) {
+    if (key === 'version' || !Object.hasOwn(raw, key)) continue
+    recognized = true
+    // Resuming a waypoint is optional. A bad hint cannot lock progression.
+    if (key === 'trip') continue
+    const old = raw[key]
+    if (key === 'ghost') {
+      if (old !== null && !data.ghost) return false
+    } else if (key === 'prefs' || key === 'explored') {
+      if (!old || typeof old !== 'object' || Array.isArray(old)) return false
+      for (const [id, item] of Object.entries(old)) {
+        if (key === 'prefs') {
+          if (Object.hasOwn(data.prefs, id) && data.prefs[id as keyof Preferences] !== item) return false
+        } else {
+          const sections = data.explored[id]
+          if (!Array.isArray(item) || item.some(i => !Array.isArray(sections) || !sections.includes(i)))
+            return false
+        }
+      }
+    } else if (Array.isArray(value)) {
+      if (!Array.isArray(old) || old.some((entry, i) => entry !== value[i])) return false
+    } else if (old !== value) return false
+  }
+  return recognized
+}
+function decodeSave(json: string | null) {
   const data = defaultSave()
-  if (!json) return data
+  if (json === null) return { data, readable: true }
   try {
     const val = JSON.parse(json)
-    if (val?.version !== 1) return data
+    if (val?.version !== 1) return { data, readable: false }
     const safe = (x: unknown, def: number, max = 1e9) =>
       typeof x === 'number' && Number.isFinite(x) ? clamp(x, 0, max) : def
     const index = (x: unknown, def: number, max: number) => Math.floor(safe(x, def, max))
@@ -92,6 +123,7 @@ export function parseSave(json: string | null): SaveData {
     data.boards = data.boards.map((_, i) => val.boards?.[i] === true)
     data.ghost = parseGhost(val.ghost)
     data.explored = parseExplored(val.explored)
+    data.trip = typeof val.trip === 'string' && val.trip.length <= 1024 ? val.trip : null
     data.visited = data.visited.map((_, i) => val.visited?.[i] === true)
     data.paints = data.paints.map((x, i) => index(val.paints?.[i], x, paints.length - 1))
     for (const k of ['sound', 'music', 'guide'] as const) data.prefs[k] = val.prefs?.[k] !== false
@@ -102,10 +134,13 @@ export function parseSave(json: string | null): SaveData {
         k === 'weather' ? 7 : k === 'light' ? 4 : k === 'camera' ? 3 : 2
       )
     if (!unlocked(data, data.model)) data.model = 2
-    return data
+    return { data, readable: intact(val, data) }
   } catch {
-    return data
+    return { data, readable: false }
   }
+}
+export function parseSave(json: string | null): SaveData {
+  return decodeSave(json).data
 }
 export function canEquip(save: SaveData, item: number) {
   if (item === 0) return true
@@ -116,18 +151,67 @@ export function canEquip(save: SaveData, item: number) {
 export function unlocked(save: SaveData, i: number) {
   return i !== 3 || save.medals.reduce((a, b) => a + b, 0) >= 6 || save.xp >= 8000
 }
-export const getSave = () => {
+export type SaveStatus = 'ok' | 'unreadable' | 'unsaved'
+export type SaveSession = {
+  data: SaveData
+  readonly status: SaveStatus
+  persist(data: SaveData): boolean
+}
+// Keep the original getSave()/writeSave(data) calls protected as well, without
+// adding session state to the serialized v1 data.
+const sessions = new WeakMap<SaveData, SaveSession>()
+export function openSave(): SaveSession {
+  let data: SaveData
+  let status: SaveStatus = 'ok'
+  let verifyEmpty = false
   try {
-    return parseSave(localStorage.getItem(SAVE_KEY))
+    const slot = decodeSave(localStorage.getItem(SAVE_KEY))
+    data = slot.data
+    if (!slot.readable) status = 'unreadable'
   } catch {
-    return defaultSave()
+    data = defaultSave()
+    status = 'unreadable'
+    verifyEmpty = true
   }
+  const session: SaveSession = {
+    data,
+    get status() {
+      return status
+    },
+    persist(progress) {
+      if (verifyEmpty) {
+        // A transient read failure is recoverable only for a genuinely new slot.
+        // Keep checking until the first successful write, including quota retries.
+        try {
+          if (localStorage.getItem(SAVE_KEY) !== null) {
+            status = 'unreadable'
+            verifyEmpty = false
+            return false
+          }
+        } catch {
+          status = 'unreadable'
+          return false
+        }
+      } else if (status === 'unreadable') return false
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(progress))
+        status = 'ok'
+        verifyEmpty = false
+        return true
+      } catch {
+        status = 'unsaved'
+        return false
+      }
+    },
+  }
+  sessions.set(data, session)
+  return session
+}
+export const getSave = () => {
+  return openSave().data
 }
 export function writeSave(data: SaveData) {
-  try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(data))
-    return true
-  } catch {
-    return false
-  }
+  const session = sessions.get(data) ?? openSave()
+  sessions.set(data, session)
+  return session.persist(data)
 }
