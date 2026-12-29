@@ -514,6 +514,10 @@ export class Atlas {
     return { x: x + (u - 0.5) * span, z: z + (v - 0.5) * span }
   }
   // Use the same map-space positions for mouse, touch and the painted symbols.
+  private entrances: Disc[] = []
+  entranceAt(p: Point) {
+    return this.entrances.findIndex(q => dist(q, p) < q.radius)
+  }
   pick(p: Point): AtlasHit | undefined {
     let hit: Marker | undefined,
       score = Infinity
@@ -556,6 +560,7 @@ export class Atlas {
   }
   paint(sim: Simulation, canvas: HTMLCanvasElement) {
     this.markers.length = 0
+    this.entrances.length = 0
     const index = this.selection
     const race = this.exhibit || this.challenges || this.overview ? undefined : races[index]
     this.displayAll = !!race && race.path.points.some(p => !this.contains(p))
@@ -652,10 +657,11 @@ export class Atlas {
         const site = wildAt(a.pose)
         if (!!site !== this.wild || !this.contains(a.pose)) return
         if (site) {
-          for (const path of site.paths) {
-            stroke(c, path, '#544138bc', unit * 0.441)
-            c.setLineDash([unit * 0.35, unit * 0.37])
-            stroke(c, path, '#fff4a6', unit * 0.214)
+          for (const [idx, path] of site.paths.entries()) {
+            const selected = this.pin === a.pose
+            stroke(c, path, '#544138da', unit * (selected ? 0.574 : 0.441))
+            if (!selected) c.setLineDash([unit * 0.35, unit * 0.37])
+            stroke(c, path, selected ? (idx ? '#6df7db' : '#ffce44') : '#fff4a6', unit * (selected ? 0.29 : 0.214))
             c.setLineDash([])
           }
         }
@@ -669,6 +675,26 @@ export class Atlas {
     boards.forEach((a, i) => {
       if (!sim.save.boards[i]) add('board', a, i, 0.329)
     })
+    const chosen = this.pin && wildAt(this.pin)
+    if (chosen && this.wild) {
+      for (const [idx, path] of chosen.paths.entries()) {
+        const source = path.at(0)
+        const radius = Math.max(unit * 0.742, mpp * 9.71)
+        const p = markerPosition(source, radius, frame, unit, reserved, controls)
+        reserved.push({ ...p, radius })
+        c.beginPath()
+        c.moveTo(source.x, source.z)
+        c.lineTo(p.x, p.z)
+        c.strokeStyle = ink
+        c.lineWidth = 0.096 * unit
+        c.stroke()
+        dot(c, p.x, p.z, radius, idx ? '#6df7db' : '#ffce44', ink, unit * 0.113)
+        c.fillStyle = ink
+        c.font = '900 ' + radius * 1.134 + 'px Arial,sans-serif'
+        c.fillText(idx ? 'B' : 'A', p.x, p.z + unit * 0.04)
+        this.entrances.push({ ...p, radius: radius * 1.24 })
+      }
+    }
     const pinned = this.pin && !this.markers.some(m => m.kind === 'place' && m.point === this.pin)
     if (this.pin && pinned) reserved.push({ ...this.pin, radius: unit })
     localNames(c, frame, this.region, unit, reserved, controls, sim.climate.hour, race?.path ?? sim.nav?.route)

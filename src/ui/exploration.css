@@ -1,3 +1,44 @@
+.map-actions .go-trial.primary {
+  background: var(--sun);
+  color: var(--ink);
+  box-shadow: 0 0.197rem #db963d;
+}
+.stunt-retry.event {
+  padding: 0.744rem 1.05rem;
+  gap: 0.72rem;
+  border-left: 0.29rem solid var(--accent);
+}
+.stunt-retry.event > span:first-child {
+  margin-right: 0.29rem;
+}
+.stunt-retry.event > span.stars {
+  display: flex;
+  gap: 0.14rem;
+  margin: 0 0.38rem;
+  color: #fff2cb44;
+  font-size: 1.36rem;
+}
+.stunt-retry .stars .on {
+  color: var(--sun);
+}
+.stunt-retry.event b {
+  font-size: 1.074rem;
+}
+.stunt-retry.event small {
+  font-size: 0.804rem;
+  color: #fff0da;
+}
+@media (max-width: 860px), (max-height: 490px) {
+  .stunt-retry.event > span.stars {
+    display: none;
+  }
+  .stunt-retry.event b {
+    font-size: 0.988rem;
+  }
+  .stunt-retry.event small {
+    font-size: 0.74rem;
+  }
+}
 .map-actions.duo {
   gap: 0.45rem;
 }

@@ -1,7 +1,8 @@
 import { timingCard } from './trials'
 import { surveyed, discoverNext } from '../game/discovery'
-import { approach, stunts, rating, totalStuntStars } from '../game/stunts'
+import { planStunt, stunts, rating, totalStuntStars } from '../game/stunts'
 import { wildAt } from '../core/backcountry'
+import { snapField } from '../core/approaches'
 import { terrainY } from '../core/land'
 import { landmarks } from '../core/places'
 import { passport, journeyReport, keepsakes, showCard, getCard } from './journal'
@@ -32,6 +33,7 @@ const hints = [
   ['Shift', '氮气加速'],
   ['Z', '按住倒带'],
   ['R', '复位'],
+  ['X', '重试刚才的特技'],
   ['Q', '向后看'],
   ['C', '切换视角'],
   ['鼠标拖动', '环视'],
@@ -152,7 +154,7 @@ export class Panels {
     const next = discoverNext(sim.save.explored, sim.car, region)
     if (!next) return
     const hint = next.road.bridge ? '桥梁' : next.road.dirt ? '越野路' : '公路'
-    sim.setWaypoint(next.point, '未探索' + hint)
+    sim.setWaypoint(next.point, '未探索' + hint, { id: next.road.id, index: next.index })
     sim.notify('发现新路线', REGIONS[region].name + ' · ' + km(next.length) + ' 未探索' + hint)
   }
   area(id: number) {
@@ -234,6 +236,11 @@ export class Panels {
         if (dist(p, REGIONS[id]) < REGIONS[id].span * 0.52) this.area(id)
         return
       }
+      const entrance = a.entranceAt(p)
+      if (entrance !== -1) {
+        this.travel(false, entrance === 1)
+        return
+      }
       const hit = a.pick(p)
       if (hit?.kind === 'event') {
         this.select(hit.index)
@@ -244,7 +251,8 @@ export class Panels {
         return
       }
       const road = nearestRoad(p)
-      a.pin = hit?.point ?? (road.error > 18 && terrainY(p.x, p.z) > 0.6 ? p : road)
+      const feature = snapField(p)
+      a.pin = hit?.point ?? feature?.pose ?? (road.error > 18 && terrainY(p.x, p.z) > 0.12 ? p : road)
       this.select(-1)
     }
     this.select(a.selection)
@@ -322,6 +330,7 @@ export class Panels {
         label = '撞碎奖励牌可获得 500 XP。'
       }
     }
+    const stunt = stunts.find(t => t.pose === a.pin)
     const wild = a.pin && wildAt(a.pin)
     if (wild) label = wild.description
     else if (a.pin && !landmarks.some(t => t.pose === a.pin) && nearestRoad(a.pin).error > 18)
@@ -345,13 +354,46 @@ export class Panels {
         (record ? '<small>' + timeText(record.time) + '</small>' : '') +
         '</span></button>'
       : ''
+    const navButton = btn('nav', 'route', '导航', 'action quiet')
+    const shortcut = (act: string, caption: string, detail: string, primary = false) =>
+      '<button type="button" data-act="' +
+      act +
+      '" class="action go-trial ' +
+      (primary ? 'primary' : 'quiet') +
+      '"><span>' +
+      caption +
+      '<small>' +
+      detail +
+      '</small></span></button>'
+    const actions = r
+      ? trialButton + btn('start', 'flag', '开始比赛', 'action primary')
+      : wild
+        ? wild.paths
+            .map((path, i) => shortcut('trail-' + i, '入口 ' + (i ? 'B' : 'A'), km(path.length), i === 0))
+            .join('')
+        : stunt
+          ? stunt.group === 'ramps'
+            ? btn('travel', 'boost', '跳台助跑', 'action primary')
+            : shortcut('travel', '正向助跑', km(planStunt(stunt).approachPath.length), true) +
+              shortcut('reverse', '反向助跑', km(planStunt(stunt, -1).approachPath.length))
+          : btn('travel', 'boost', '快速前往', 'action primary')
     selected.innerHTML = `<div class="info"><div><b>${r?.name ?? text}</b><small>${pb}</small></div><p>${r?.solo && s.ghost ? '青色影子会重现你的最快一趟，过检查点可见时间差。' : (r?.description ?? label)}</p></div>
-    <div class="duo map-actions">${btn('nav', 'route', '导航', 'action quiet')}${trialButton}${r ? btn('start', 'flag', '开始比赛', 'action primary') : btn('travel', 'boost', wild ? '从入口出发' : '快速前往', 'action primary')}</div>`
+    <div class="duo map-actions">${navButton}${actions}</div>`
   }
-  travel(nav: boolean) {
+  travel(nav: boolean, alternative = false) {
     const a = this.hud.atlas,
       r = races[a.selection],
       sim = this.sim
+    const goal = stunts.find(t => t.pose === a.pin)
+    if (!r && goal) {
+      const reverse =
+        alternative ||
+        (nav &&
+          goal.group !== 'ramps' &&
+          dist(sim.car, planStunt(goal, -1).spawn) < dist(sim.car, planStunt(goal).spawn))
+      sim.stuntRoute(goal, reverse ? -1 : 1, !nav)
+      return
+    }
     if (nav) {
       if (r) sim.setWaypoint(r.spawn, r.name)
       else if (a.pin)
@@ -362,16 +404,16 @@ export class Panels {
     } else if (a.pin) {
       const wild = wildAt(a.pin)
       if (wild) {
-        sim.teleport(wild.paths[0].at(0))
-        sim.setWaypoint(wild.pose, wild.name)
-        sim.notify(wild.name, '自由越野 · 跟随路标，或自己找路线')
+        const path = wild.paths[alternative ? 1 : 0]
+        sim.teleport(path.at(0))
+        sim.nav = { point: wild.pose, label: wild.name, route: path, distance: path.length }
+        sim.navCooldown = 0
+        sim.notify(wild.name, '入口 ' + (alternative ? 'B' : 'A') + ' · ' + km(path.length) + ' 自由越野')
         return
       }
       const p = nearestRoad(a.pin)
-      const stunt = stunts.find(t => t.pose === a.pin)
-      sim.teleport(stunt ? approach(stunt) : p.road.at(Math.max(0, p.s - 13), 1.394))
-      if (stunt) sim.setWaypoint(a.pin, stunt.name)
-      else if (p.error > 18) sim.setWaypoint(a.pin, '越野路标')
+      sim.teleport(p.road.at(Math.max(0, p.s - 13), 1.394))
+      if (p.error > 18) sim.setWaypoint(a.pin, '越野路标')
     }
   }
   garage() {
@@ -432,11 +474,11 @@ export class Panels {
     <div class="manual-keys">${hints.map(([key, label]) => '<div><kbd>' + key + '</kbd><span>' + label + '</span></div>').join('')}</div>
     <div class="instructions">
     <p>按 B 翻开公路护照。完成七座岛的挑战，收集车顶纪念品。集齐最初五岛的印章可获得金冠。按 F 可以拍一张明信片，放进对应地区的相册。</p>
-    <p>地图上的绿色线条标出开过的路，点“找条新路”可导航到未探索的地方。按 M 打开地图，选择“越野”可从入口出发并自由登顶。林中可开到镜湖岸边，靠近观景点按 F 拍照。选择地区可在地图底部开启跨岛导航。选一场比赛，或开到彩旗拱门附近按 E。依次穿过亮色检查旗，错过时按 R 返回赛道。</p>
+    <p>地图上的绿色线条标出开过的路，点“找条新路”可导航到未探索的地方。按 M 打开地图，选择“越野”可选入口 A 或 B 自由登顶。林中可开到镜湖岸边，靠近观景点按 F 拍照。选择地区可在地图底部开启跨岛导航。选一场比赛，或开到彩旗拱门附近按 E。依次穿过亮色检查旗，错过时按 R 返回赛道。</p>
     <p>选择“个人计时”可在固定白昼晴天单车练习。每辆车分别保存影子和三个分段。使用倒带或复位后仍可完赛，本次成绩不计入纪录。</p>
     <p>转弯时短按空格让车尾滑出，回正后加速出弯。漂移更快补充氮气，松开 Shift 后也会缓慢恢复。</p>
-    <p>自由驾驶时可撞碎奖励牌、挑战测速和跳台。紫色路段为漂移区，滑行时按前进距离和侧滑角度计分。集齐 6 颗赛事星或 8,000 XP 解锁凌光 X。</p>
-    <p>手柄 RT 加速、LT 制动、左摇杆转向、A 氮气、B 漂移、X 复位、Y 视角、LB 倒带、Start 暂停。菜单内用方向键选择，A 确定，B 返回。</p></div></div>`
+    <p>自由驾驶时可撞碎奖励牌、挑战测速和跳台。特技成绩出现时按 X 或点成绩条可直接重试。紫色路段为漂移区，滑行时按前进距离和侧滑角度计分。集齐 6 颗赛事星或 8,000 XP 解锁凌光 X。</p>
+    <p>倒车保持当前镜头，按住 Q 回看。手柄 RT 加速、LT 制动或倒车、左摇杆转向、A 氮气、B 漂移、X 复位或重试特技、Y 视角、LB 倒带、RB 按提示交互或回看、Start 暂停。菜单内用方向键选择，A 确定，B 返回。</p></div></div>`
   }
   results() {
     if (this.sim.trial) {
