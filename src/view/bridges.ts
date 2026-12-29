@@ -1,10 +1,11 @@
 import * as T from 'three/webgpu'
+import { attribute, instanceColor, vec3 } from 'three/tsl'
 import { bridges, type Road } from '../core/roads'
 import { riverBridges } from '../core/outer-islands'
 import { REGIONS, regionAt } from '../core/world'
 import { pavementY, terrainY } from '../core/land'
-import { type V3, mix } from '../core/math'
-import { Kit, canvasMap, sign, unlit, shade } from './kit'
+import { type Point, type V3, mix } from '../core/math'
+import { Kit, canvasMap, color, sign, solids, unlit, shade, type Paint } from './kit'
 
 const ivory = '#f8ebcf',
   ink = '#35324b',
@@ -33,6 +34,103 @@ const crossingsOfDale = [
   { name: '岚川南桥', iron: '#d5892f', trim: '#634756', stone: '#936450', rise: 14.8 },
 ]
 type Position = (d: number, side: number, height: number) => V3
+
+// All straight beams, reflectors, posts and handrails are transformed unit
+// boxes. Share their indexed faces across the islands. Keep the original two
+// draws per section, one for boxes and one for the remaining custom surfaces.
+const boxGeometry = new T.BoxGeometry()
+const layouts = new Map<string, T.BufferGeometry>()
+function lampLayout(regular: number, total: number) {
+  if (regular === total) return boxGeometry
+  const key = regular + '/' + total
+  let g = layouts.get(key)
+  if (!g) {
+    g = new T.BufferGeometry()
+    g.setIndex(boxGeometry.index)
+    g.setAttribute('position', boxGeometry.attributes.position)
+    g.setAttribute('normal', boxGeometry.attributes.normal)
+    g.setAttribute('lamp', new T.InstancedBufferAttribute(new Float32Array(total).fill(1, regular), 1))
+    layouts.set(key, g)
+  }
+  return g
+}
+
+// Lamps keep their unlit colour in the emissive channel, bypass reflected
+// light and never cast a shadow. Steel receives and casts shadows normally.
+function steelAndLamps(instanced: boolean) {
+  const material = new T.MeshLambertNodeMaterial({ side: T.DoubleSide })
+  const lamp = attribute('lamp', 'float')
+  const tint = instanced ? instanceColor : attribute('color', 'vec3')
+  // Three multiplies the diffuse colour by instanceColor automatically.
+  material.colorNode = (instanced ? vec3(1) : tint).mul(lamp.oneMinus())
+  material.emissiveNode = tint.mul(lamp)
+  material.maskShadowNode = lamp.lessThan(0.5)
+  return material
+}
+const steel = steelAndLamps(true)
+const masonry = steelAndLamps(false)
+const transform = new T.Object3D()
+class Section extends Kit {
+  private transforms: number[] = []
+  private colours: number[] = []
+  constructor(private origin: Point) {
+    super()
+  }
+  override geom(
+    geometry: T.BufferGeometry,
+    paint: Paint | undefined,
+    pos: V3 = [0, 0, 0],
+    size: V3 = [1, 1, 1],
+    rotation: V3 | T.Quaternion = [0, 0, 0],
+    fade = 0
+  ) {
+    // Curved shapes and the weathered towers still need their vertex colours.
+    if (geometry.type !== 'BoxGeometry' || fade || paint === undefined)
+      return super.geom(geometry, paint, pos, size, rotation, fade)
+    transform.position.set(pos[0] - this.origin.x, pos[1], pos[2] - this.origin.z)
+    transform.scale.set(...size)
+    if (Array.isArray(rotation)) transform.rotation.set(...rotation, 'YXZ')
+    else transform.quaternion.copy(rotation)
+    transform.updateMatrix()
+    transform.matrix.toArray(this.transforms, this.transforms.length)
+    color(paint).toArray(this.colours, this.colours.length)
+    return this
+  }
+  group(lights: Section) {
+    const group = new T.Group()
+    group.position.set(this.origin.x, 0, this.origin.z)
+    if (this.p.length || lights.p.length) {
+      const start = this.p.length / 3
+      this.p.push(...lights.p)
+      this.n.push(...lights.n)
+      this.c.push(...lights.c)
+      const mixed = start > 0 && lights.p.length > 0
+      const fixed = this.mesh(mixed ? masonry : start ? solids : unlit, start > 0)
+      if (mixed) {
+        const flags = new Float32Array(this.p.length / 3).fill(1, start)
+        fixed.geometry.setAttribute('lamp', new T.BufferAttribute(flags, 1))
+      }
+      fixed.geometry.translate(-this.origin.x, 0, -this.origin.z)
+      group.add(fixed)
+    }
+    if (this.transforms.length) {
+      const start = this.transforms.length / 16
+      const count = start + lights.transforms.length / 16
+      const mesh = new T.InstancedMesh(lampLayout(start, count), count === start ? solids : steel, count)
+      mesh.instanceMatrix.array.set(this.transforms)
+      mesh.instanceMatrix.array.set(lights.transforms, start * 16)
+      const colours = new Float32Array(count * 3)
+      colours.set(this.colours)
+      colours.set(lights.colours, start * 3)
+      mesh.instanceColor = new T.InstancedBufferAttribute(colours, 3)
+      mesh.castShadow = mesh.receiveShadow = true
+      mesh.computeBoundingSphere()
+      group.add(mesh)
+    }
+    return group
+  }
+}
+
 const banners = new Map<string, T.CanvasTexture>()
 function destination(road: Road, forward: boolean) {
   const target = road.at(forward ? road.length : 0)
@@ -259,8 +357,8 @@ export function crossings() {
     for (let j = 0; j < spans; j++) {
       const from = 32 + j * length
       const base = road.at(from + length / 2)
-      const k = new Kit(),
-        lit = new Kit()
+      const k = new Section(base),
+        lit = new Section(base)
       const total = 30
       if (valley) {
         valleySpan(k, lit, pos, from, length, w, style)
@@ -312,21 +410,15 @@ export function crossings() {
               k.beam(shade(c, 0.72), pos(s, x, -2), pos(t, x, -5), 0.389)
             }
         }
-      const group = new T.Group()
-      for (const m of [k.mesh(), lit.mesh(unlit, false)]) {
-        m.geometry.translate(-base.x, 0, -base.z)
-        group.add(m)
-      }
-      group.position.set(base.x, 0, base.z)
-      objects.push(group)
+      objects.push(k.group(lit))
     }
     const parts = Math.ceil((len - 32) / 96)
     for (let j = 0; j < parts; j++) {
-      const k = new Kit(),
-        lit = new Kit()
       const a = mix(16, len - 16, j / parts),
         b = mix(16, len - 16, (j + 1) / parts)
       const p = road.at((a + b) / 2)
+      const k = new Section(p),
+        lit = new Section(p)
       for (let i = 0; i < 24; i++) {
         const s = mix(a, b, i / 24),
           t = mix(a, b, (i + 1) / 24)
@@ -366,13 +458,7 @@ export function crossings() {
           }
         }
       }
-      const g = new T.Group()
-      for (const m of [k.mesh(), lit.mesh(unlit, false)]) {
-        m.geometry.translate(-p.x, 0, -p.z)
-        g.add(m)
-      }
-      g.position.set(p.x, 0, p.z)
-      objects.push(g)
+      objects.push(k.group(lit))
     }
     for (const dir of [-1, 1]) {
       const s = dir > 0 ? 42 : len - 42
