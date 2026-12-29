@@ -15,6 +15,8 @@ const palette = [
   ['#d97736', '#ffbf60'],
   ['#417966', '#898392'],
   ['#387454', '#8bbb47'],
+  ['#779849','#cfd974'],
+  ['#583f55','#b36152'],
 ]
 const fogStart = uniform(412)
 function material(mid = false) {
@@ -39,7 +41,7 @@ function overview(region: number, map: ObjectMap) {
     land = new Kit(),
     trees = new Kit(),
     rng = randomSeed(7051 + region)
-  const extent = region ? 1216 : 800,
+  const extent = region >= 5 ? 1792 : region ? 1216 : 800,
     step = 16
   const pt = (x: number, z: number): V3 => [x, terrainY(x, z) - 2.18, z]
   for (let z = origin.z - extent; z < origin.z + extent; z += step)
@@ -64,7 +66,7 @@ function overview(region: number, map: ObjectMap) {
       land.quad(v(s, -1), v(s, 1), v(t, 1), v(t, -1), road.dirt ? '#ba895a' : '#535165')
     }
   }
-  const types = /^(redwood|cedar|fir|frostPine|frostFir|birch|aspen|oak|jacaranda|limeTree|pine)$/
+  const types = /^(redwood|cedar|fir|frostPine|frostFir|birch|aspen|oak|jacaranda|limeTree|pine|daleBeech|daleCypress|emberPalm)$/
   for (const p of map.props) {
     if (!types.test(p.kind) || regionAt(p.x, p.z) !== region || rng() > 0.651) continue
     const h = p.s * (p.kind === 'redwood' ? 18 : region === 1 ? 11 : 9),
@@ -88,7 +90,7 @@ export class DistantLand {
   ) {}
   update(p: Point, factor: number) {
     const id = regionAt(p.x, p.z)
-    const f = scenicWeight(p)
+    const f = id >= 5 ? Math.max(0.61,scenicWeight(p)) : scenicWeight(p)
     vistaDistance.value = f
     fogStart.value = 427 * factor
     if (f > 0.015 && !this.layers.has(id)) {

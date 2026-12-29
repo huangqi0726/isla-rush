@@ -1,3 +1,4 @@
+import { outerCoast, outerElevation, outerRoughness, shapeForeshore, saltRadius } from './outer-islands'
 import { sidewalkWidth, alley } from './city'
 import { uplift, blueIce, softenSlopes } from './backcountry'
 import { clamp, mix, mod, smooth, TAU, type Point } from './math'
@@ -15,6 +16,8 @@ export const REGION = [
   '赤金沙漠',
   '霓湾市',
   '杉海森林',
+  '岚川高原',
+  '烬潮火山',
 ] as const
 export function district(x: number, z: number) {
   const region = regionAt(x, z)
@@ -62,6 +65,7 @@ export function coastDistance(x: number, z: number) {
     const c = REGIONS[region],
       u = x - c.x,
       v = z - c.z
+    if (region >= 5) return outerCoast(region, u, v)
     const r = Math.hypot(u, v)
     if (r > 1445) return 1030 - r
     const a = Math.atan2(v, u)
@@ -105,6 +109,7 @@ function nativeHeight(x: number, z: number) {
   const r = regionAt(x, z),
     u = x - REGIONS[r].x,
     v = z - REGIONS[r].z
+  if (r >= 5) return outerElevation(r, u, v)
   if (r === 1)
     return (
       20 +
@@ -149,16 +154,17 @@ function nativeHeight(x: number, z: number) {
 const bridgeSpans = bridges.map(road => {
   const from = road.points[0],
     to = road.points.at(-1)!
+  const margin = regionAt(to.x,to.z) >= 5 ? 60 : 18
   return {
     from,
     to,
-    road,
+    road, margin,
     h0: nativeHeight(from.x, from.z),
     h1: nativeHeight(to.x, to.z),
-    lowX: Math.min(from.x, to.x) - 18,
-    highX: Math.max(from.x, to.x) + 18,
-    lowZ: Math.min(from.z, to.z) - 18,
-    highZ: Math.max(from.z, to.z) + 18,
+    lowX: Math.min(from.x, to.x) - margin,
+    highX: Math.max(from.x, to.x) + margin,
+    lowZ: Math.min(from.z, to.z) - margin,
+    highZ: Math.max(from.z, to.z) + margin,
     sn: Math.sin(from.h),
     cs: Math.cos(from.h),
   }
@@ -170,11 +176,14 @@ export function pavementY(x: number, z: number) {
       dz = z - b.from.z,
       s = dx * b.sn - dz * b.cs,
       len = b.road.length
-    if (s < 13 || len - s < 13 || Math.abs(dx * b.cs + dz * b.sn) > 17) continue
+    const lateral = Math.abs(dx * b.cs + dz * b.sn)
+    if (s < 13 || len - s < 13 || lateral >= b.margin - 1) continue
     const t = s / len
     const deck = mix(b.h0, b.h1, t) + Math.sin(t * Math.PI) * (len > 900 ? 26 : 12)
     const end = Math.min(s, len - s)
-    return end > 93 ? deck : mix(nativeHeight(x, z), deck, smooth(13, 93, end))
+    if (b.margin === 18) return end > 93 ? deck : mix(nativeHeight(x, z), deck, smooth(13, 93, end))
+    if (lateral < 10 && end > 93) return deck
+    return mix(nativeHeight(x,z),deck,smooth(13,93,end)*smooth(b.margin-1,10,lateral))
   }
   return nativeHeight(x, z)
 }
@@ -182,6 +191,7 @@ function outerRelief(region: number, x: number, z: number) {
   const q = REGIONS[region],
     u = x - q.x,
     v = z - q.z
+  if (region >= 5) return outerRoughness(region, u, v)
   if (region === 1)
     return (
       4.2 * Math.sin(u * 0.035) +
@@ -236,8 +246,8 @@ export function buildLand() {
       const road = roadNear(x, z)
       const verge = road ? road.error - road.road.width / 2 : 32
       grid.verge[k] = verge
-      const rough = smooth(1, 24, verge)
       const area = regionAt(x, z)
+      const rough = smooth(area >= 5 ? 3.7 : 1, 24, verge)
       const relief = area
         ? outerRelief(area, x, z)
         : 2.1 * Math.sin(0.045 * x + 0.028 * z) +
@@ -251,7 +261,7 @@ export function buildLand() {
       const nearWater = 1 - smooth(24, 114, waterfront(area, x, z))
       const shoreSlope = smooth(-3, 52, d)
       const rawHeight =
-        (base - (area ? 0.159 : 0.107) + rough * (relief + (area === 3 ? 0 : 1.1))) *
+        (base - (area >= 5 ? .236 : area ? 0.159 : 0.107) + rough * (relief + (area === 3 ? 0 : 1.1))) *
         (1 - nearWater * (1 - shoreSlope) * smooth(3, 16, verge) * 0.883)
       const y =
         area === 2
@@ -269,7 +279,7 @@ export function buildLand() {
         d
       )
       const original = mix(mix(-3, y, coast), mix(-2, 4.197, smooth(-534, -531, x)), campWeight(x, z))
-      grid.heights[k] = uplift(area, x, z, verge, base, original, d)
+      grid.heights[k] = area >= 5 ? shapeForeshore(area, x, z, original, verge, d) : uplift(area, x, z, verge, base, original, d)
     }
   softenSlopes(grid)
   ready = true
@@ -313,5 +323,6 @@ export function surface(r: Hit | null, x = r?.x ?? 0, z = r?.z ?? 0) {
   if (id === 1) return blueIce(x, z) < 64 ? 'ice' : 'snow'
   if (id === 2) return 'sand'
   if (id === 4) return 'loam'
+  if (id === 6) return saltRadius(x - REGIONS[6].x, z - REGIONS[6].z) < 265 ? 'dirt' : 'sand'
   return off ? 'grass' : 'dirt'
 }

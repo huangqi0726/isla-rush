@@ -25,17 +25,18 @@ export function rider(sim: Simulation) {
       : path.at(s + horizon)
     const turn = angle(bearing(d, target) - d.h)
     steer = turn - 0.58 * d.slip - 0.068 * d.yaw
-    desired = j.id === 3 ? 73 : j.id === 1 ? 31 : 53
+    desired = j.id === 3 ? 73 : j.id === 1 ? 31 : j.id === 5 ? 36 : 53
     for (let ds = 0; ds < 92; ds += 6) {
       const diff = angle(path.at(s + ds - 11).h - path.at(s + ds + 11).h)
       desired = Math.min(desired, Math.sqrt(328 / Math.max(0.001, Math.abs(diff)) + 22 * Math.max(0, ds - 9)))
     }
     if (Math.abs(turn) > 0.59) desired = Math.min(desired, 16)
+    if (j.id === 6 && j.heat > 77) desired = Math.min(desired, 15)
   }
   q.steer = clamp(steer * 2.79, -1, 1)
   q.throttle = clamp((desired - d.speed + 0.476) * 0.57)
   q.brake = clamp((d.speed - desired - 0.59) / 5)
-  q.boost = j.id === 3 && Math.abs(steer) < 0.548 && desired > 44
+  q.boost = (j.id === 3 || (j.id === 6 && j.heat < 55 && d.speed > 12)) && Math.abs(steer) < 0.548 && desired > 44
   return q
 }
 export function tryAdventure(sim: Simulation, id: number, car: number) {
@@ -58,6 +59,8 @@ export function tryAdventure(sim: Simulation, id: number, car: number) {
     found: j.found,
     time: +j.time.toFixed(2),
     fuel: +j.fuel.toFixed(2),
+    bestStreak: j.bestStreak,
+    heat: +j.heat.toFixed(2),
     s: Math.round(j.progress),
   }
 }

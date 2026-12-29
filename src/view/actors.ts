@@ -323,7 +323,7 @@ export class Actors {
     }
     const car = this.player
     this.pose += dt
-    this.keepsakes.equip(car, sim.journey?.id === 0 && !sim.report ? 7 : s.charm, this.pose)
+    this.keepsakes.equip(car, sim.journey?.id === 0 && !sim.report ? 9 : s.charm, this.pose)
     const idle = Math.sin(this.pose * 2.74) * 0.005 * (sim.intro ? 1 : 0)
     car.root.position.set(d.x, d.y + (sim.intro ? 0.019 : 0.05), d.z)
     car.root.rotation.set(d.pitch, -d.h, d.roll, 'YXZ')

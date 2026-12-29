@@ -25,6 +25,8 @@ const forecast = [
   [1, 6, 6, 2, 1, 1, 6, 1],
   [3, 2, 1, 2, 7, 3, 1, 2],
   [5, 1, 2, 3, 5, 1, 2, 3],
+  [1, 2, 5, 1, 3, 1, 2, 5],
+  [1, 6, 2, 1, 3, 1, 7, 1],
 ]
 const climates = [
   [0, 0, 0, 0, 0, 0],
@@ -114,7 +116,12 @@ export class Climate {
     this.hour = point === -1 ? this.anchor : hours[point]
     this.preset = point === -1 ? prefs.light : point
     this.region = regionAt(p.x, p.z)
-    this.weight = this.region ? smooth(1120, 802, dist(p, REGIONS[this.region])) : 0
+    this.weight =
+      this.region >= 5
+        ? smooth(1780, 1189, dist(p, REGIONS[this.region]))
+        : this.region
+          ? smooth(1120, 802, dist(p, REGIONS[this.region]))
+          : 0
     const slot = this.elapsed / 76
     const i = Math.floor(slot) % 8,
       blend = smooth(0.616, 1, slot % 1)

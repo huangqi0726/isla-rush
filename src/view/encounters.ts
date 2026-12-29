@@ -3,7 +3,7 @@ import { TAU, dist, clamp, type V3 } from '../core/math'
 import { elevation } from '../core/land'
 import { REGIONS, goldBasin } from '../core/world'
 import { type Pose, roadNear } from '../core/roads'
-import { adventures, outposts, foundMark, leadTrain } from '../game/journeys'
+import { adventures, outposts, foundMark, leadTrain, windRadius, coolantRadius } from '../game/journeys'
 import { grade } from '../game/drive'
 import type { Simulation } from '../game/sim'
 import { Kit, glow, canvasMap, unlit } from './kit'
@@ -174,6 +174,114 @@ function boostPads(side: number) {
   g.add(k.mesh(), lit.mesh(unlit, false))
   return g
 }
+
+function windHoop() {
+  const g = new T.Group(),
+    rim = new Kit(),
+    guide = new Kit()
+  const p = (angle: number, r: number, z: number): V3 => [Math.cos(angle) * r, Math.sin(angle) * r, z]
+  const r = windRadius
+  // The inner rim follows the scoring radius. Four swept petals rotate
+  // around a clear centre so the driver can still see the next turn.
+  for (let i = 0; i < 40; i++) {
+    const a = (TAU * i) / 40,
+      b = (TAU * (i + 1)) / 40
+    const fill = i % 10 < 2 ? gold : i % 10 === 2 ? cream : '#4cf3cb'
+    rim.quad(p(a, r, 0.116), p(b, r, 0.116), p(b, r + 0.249, 0.116), p(a, r + 0.249, 0.116), fill)
+    rim.quad(p(a, r, -0.074), p(b, r, -0.074), p(b, r, 0.116), p(a, r, 0.116), '#1a886b')
+    rim.quad(
+      p(a, r + 0.249, -0.074),
+      p(b, r + 0.249, -0.074),
+      p(b, r + 0.249, 0.116),
+      p(a, r + 0.249, 0.116),
+      '#186679'
+    )
+    if (i % 10 === 0) {
+      rim.tri(
+        p(a, r + 0.205, 0.06),
+        p(a + 0.259, r + 0.185, 0.06),
+        p(a + 0.087, r + 0.934, 0.124),
+        '#ff837e',
+        cream,
+        '#ff4e78'
+      )
+      rim.tri(
+        p(a + 0.087, r + 0.934, 0.124),
+        p(a + 0.259, r + 0.185, 0.06),
+        p(a + 0.387, r + 0.438, -0.077),
+        '#ffce72'
+      )
+    }
+  }
+  for (const f of [-1, 1]) {
+    guide.box('#289779', [f * r, 0.127, 0.02], [0.131, 0.07, 3.412])
+    for (let i = 0; i < 3; i++) {
+      const x = f * (r + 0.718 + i * 0.237),
+        y = 2.317 + i * 0.278
+      guide.beam(cream, [x, y, 0.326], [f * (r + 0.133), y + 0.124, -0.268], 0.062)
+    }
+  }
+  const wheel = rim.mesh(unlit, false)
+  wheel.position.y = 2.41
+  g.add(wheel, guide.mesh(unlit, false))
+  return g
+}
+
+function coolingStation() {
+  const g = new T.Group(),
+    metal = new Kit(),
+    light = new Kit(),
+    mist = new Kit()
+  const r = coolantRadius,
+    ice = '#a9f4ff',
+    blue = '#237ff2'
+  metal.box('#1b3e60', [0, 0.074, 0], [r * 2, 0.05, 4.472])
+  for (const f of [-1, 1]) {
+    const x = (r + 0.171) * f
+    metal.box(dark, [x, 1.423, 0], [0.512, 3.212, 0.573])
+    metal.box('#536da1', [x, 3.096, 0], [0.637, 0.846, 0.739])
+    light.box(cyan, [x, 1.696, 0.302], [0.173, 2.198, 0.083])
+    light.box(ice, [x, 3.264, 0.402], [0.681, 0.183, 0.114])
+    light.box('#19c4ff', [f * (r - 0.082), 0.117, 0], [0.159, 0.045, 4.592])
+    metal.beam(dark, [x, 3.023, 0], [f * (r - 0.802), 4.687, 0], 0.348)
+    light.beam(blue, [x, 3.201, 0.219], [f * (r - 0.809), 4.734, 0.219], 0.144)
+    for (let i = 0; i < 3; i++) {
+      const z = i * 1.325 - 1.38
+      light.quad(
+        [0, 0.141, z - 0.615],
+        [f * (r - 0.401), 0.141, z + 0.126],
+        [f * (r - 0.401), 0.141, z + 0.524],
+        [0, 0.141, z - 0.22],
+        i === 1 ? ice : blue
+      )
+    }
+    for (let i = 0; i < 9; i++) {
+      const a = i * 0.762
+      mist.ball(
+        i % 2 ? cyan : ice,
+        [f * (r - 0.34 - 0.43 * Math.sin(a) ** 2), 0.559 + 0.247 * i, 0.26 * Math.cos(a)],
+        [0.063, 0.136, 0.065],
+        [0, 0, -0.232 * f]
+      )
+    }
+  }
+  metal.box('#22416a', [0, 4.64, 0], [r * 2 - 1.34, 0.341, 0.457])
+  light.box('#40afff', [0, 4.661, 0.253], [r * 2 - 1.375, 0.108, 0.061])
+  metal.tube(dark, [0, 4.827, 0.072], 0.999, 0.999, 0.529, 12, axis)
+  light.tube(blue, [0, 4.827, 0.381], 0.872, 0.88, 0.099, 12, axis)
+  light.tube(ice, [0, 4.635, 0.455], 0.413, 0.416, 0.049, 14, axis)
+  light.tri([-0.391, 4.781, 0.487], [0.391, 4.781, 0.487], [0, 5.472, 0.487], ice)
+  g.add(mist.mesh(unlit, false), metal.mesh(), light.mesh(unlit, false))
+  return g
+}
+
+function trialTarget(id: number) {
+  if (id === 1) return flagGate()
+  if (id === 3) return boostPads(1)
+  if (id === 5) return windHoop()
+  if (id === 6) return coolingStation()
+  return token(id)
+}
 function token(id: number) {
   const g = new T.Group()
   const col = id === 0 ? '#ffb739' : id === 2 ? gold : '#ffe84d'
@@ -227,14 +335,14 @@ export class Encounters {
     for (const a of adventures) {
       const group = new T.Group(),
         id = a.id
-      const regular = id === 1 ? flagGate() : id === 3 ? boostPads(1) : token(id),
+      const regular = trialTarget(id),
         alt = id === 3 ? boostPads(-1) : regular
       for (const m of a.marks) {
         const root = (id === 3 && m.lane < 0 ? alt : regular).clone()
         const pos = id === 3 ? a.path.at(m.s) : m
         at(root, pos)
         const slope = grade(pos)
-        if (id === 1 || id === 3) root.rotation.set(slope.pitch, -pos.h, slope.roll, 'YXZ')
+        if (id === 1 || id === 3 || id === 5 || id === 6) root.rotation.set(slope.pitch, -pos.h, slope.roll, 'YXZ')
         else root.children[1].rotation.set(slope.pitch, 0, slope.roll, 'YXZ')
         group.add(root)
       }
@@ -294,6 +402,14 @@ export class Encounters {
       marker.visible = !foundMark(j, i) && (j.id === 2 || j.next <= i) && dist(p, d) < (j.id === 2 ? 337 : 227)
       if (!marker.visible || j.id === 1 || j.id === 3) return
       const active = marker.children[0]
+      if (j.id === 5) {
+        active.rotation.z = i * 0.74 - t * 0.658
+        return
+      }
+      if (j.id === 6) {
+        active.position.y = 0.221 * Math.sin(6.92 * t + i)
+        return
+      }
       active.position.y = (j.id === 4 ? 2.03 : 2.58) + Math.sin(t * 2.134 + i) * 0.276
       active.rotation.y = j.id === 2 ? t * 2.17 + i * 0.469 : 0.291 * Math.sin(t * 2.831 + i)
     })

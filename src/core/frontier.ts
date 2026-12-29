@@ -1,3 +1,4 @@
+import { furnishOuter } from './outer-props'
 import { preserve } from './backcountry'
 import { roadside } from './roadside'
 import { registerFeatures } from './features'
@@ -486,7 +487,7 @@ export function furnish(map: ObjectMap) {
       )
   }
   for (const r of roads) {
-    if (!r.region) continue
+    if (!r.region || r.region > 4) continue
     const w = r.width / 2
     for (const side of [-1, 1]) {
       if (r.region !== 3) {
@@ -557,4 +558,5 @@ export function furnish(map: ObjectMap) {
       }
     }
   }
+  furnishOuter(map,reserved,vacant)
 }

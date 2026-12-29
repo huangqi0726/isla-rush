@@ -10,6 +10,8 @@ import {
   targetLabel,
   rankString,
   charms,
+  crownCharm,
+  stampCharm,
   challengeGoals,
 } from '../game/journeys'
 import { canEquip } from '../game/save'
@@ -23,9 +25,15 @@ const drawings = [
   '<rect x="24" y="19" width="52" height="52" rx="12" fill="#ffefd7"/><path d="M31 30h38v19H31z" fill="#76e6eb"/><path d="M50 31v17M35 72l-5 7m35-7 5 7M43 58h14"/><circle cx="33" cy="59" r="3"/><circle cx="67" cy="59" r="3"/>',
   '<path d="M46 47v30m-10 0h34M20 58l15-23h-8l13-17 14 17h-7l15 23z" fill="#257659"/><path d="M58 75V59h-9l13-19h-6l10-13 9 13h-5l11 19H69v16z" fill="#fff5d5"/><path d="M15 74h64"/>',
   '<path d="M22 69l-5-36 20 15 13-26 13 26 20-15-5 36z" fill="#ffb835"/><path d="M27 76h46M39 59h22"/>',
+  '<path d="M37 76l6-34h14l6 34z" fill="#fff3cf"/><path d="M45 76V65h10v11M24 77h53"/><path d="M50 43L29 30l8-10 13 23 14-21 9 9-23 12 21 12-8 9-13-21-14 21-9-9z" fill="#ff8256"/><circle cx="50" cy="43" r="6" fill="#ffdf79"/>',
+  '<path d="M15 70l18-18 9-16h17l9 16 17 18z" fill="#615074"/><path d="M32 53l10-17h17l11 19-13-6-4 8-7-10-3 7z" fill="#ffb528"/><path d="M50 29l-4-8m11 7 6-8M39 32l-7-5M22 76h55"/>',
 ]
+function charmBadge(item: number) {
+  const area = REGIONS.find((_, id) => stampCharm(id) === item)
+  return `<svg viewBox="0 0 100 100" class="insignia" aria-hidden="true" fill="none" stroke="#392642" stroke-width="3.55" stroke-linecap="round" stroke-linejoin="round"><circle cx="50" cy="50" r="47" fill="#fff5dd"/><circle cx="50" cy="50" r="40" fill="${area?.color ?? '#ffe386'}" stroke-width="2.2"/>${drawings[item - 1]}</svg>`
+}
 export function insignia(id: number) {
-  return `<svg viewBox="0 0 100 100" class="insignia" aria-hidden="true" fill="none" stroke="#392642" stroke-width="3.55" stroke-linecap="round" stroke-linejoin="round"><circle cx="50" cy="50" r="47" fill="#fff5dd"/><circle cx="50" cy="50" r="40" fill="${REGIONS[id]?.color ?? '#ffe386'}" stroke-width="2.2"/>${drawings[id]}</svg>`
+  return charmBadge(stampCharm(id))
 }
 const storageKey = (id: number) => 'isla.postcard.' + id
 const recent: string[] = []
@@ -95,21 +103,23 @@ export function passport(sim: Simulation, id: number, cover: (id: number) => str
     area = REGIONS[id],
     count = save.stamps.filter(Boolean).length
   const progress = save.stamps.reduce((sum, v) => sum + v, 0)
+  const total = REGIONS.length
+  const crown = canEquip(save, crownCharm)
   const row = REGIONS.map(
     (
       r,
       i
-    ) => `<button class="chapter ${id === i ? 'chosen' : ''} ${save.stamps[i] ? 'inked' : ''}" style="--tone:${r.color}" data-act="chapter-${i}" aria-pressed="${i === id}">
+    ) => `<button class="chapter ${id === i ? 'chosen' : ''} ${save.stamps[i] ? 'inked' : ''}" style="--tone:${r.color}" data-act="chapter-${i}" aria-label="${r.name}，${journeyNames[i]}，${save.stamps[i] ? save.stamps[i] + ' 星' : '未盖章'}" aria-pressed="${i === id}">
     ${insignia(i)}<span><small>0${i + 1}　${r.name}</small><b>${journeyNames[i]}</b></span>${stars(save.stamps[i])}</button>`
   ).join('')
   const photo = getCard(id)
   const status = save.stamps[id] ? '个人最佳 · ' + rankString(id, save.journeyBest[id]) : '完成挑战，领取邮戳'
-  const text = save.stamps[id] ? '已获得 · ' + charms[id] : '纪念品 · ' + charms[id]
+  const text = (save.stamps[id] ? '已获得 · ' : '纪念品 · ') + charms[stampCharm(id) - 1]
   return `<section class="logbook" style="${cover(id)}">
     <div class="passport-index">
-      <div class="passport-heading"><div><small>ISLA　/　DRIVE CLUB</small><h2>公路护照</h2></div><div class="tally">${icon('book')} ${count} / 5</div></div>
+      <div class="passport-heading"><div><small>ISLA　/　DRIVE CLUB</small><h2>公路护照</h2></div><div class="tally">${icon('book')} ${count} / ${total}</div></div>
       <div class="chapters">${row}</div>
-      <footer>${insignia(5)}<div><b>${count === 5 ? '已获群岛金冠' : '集齐 5 枚邮戳，获得群岛金冠'}</b><small>挑战星级　${progress} / 15</small></div></footer>
+      <footer>${charmBadge(crownCharm)}<div><b>${crown ? '已获群岛金冠' : '集齐前 5 章邮戳，获得群岛金冠'}</b><small>挑战星级　${progress} / ${total * 3}</small></div></footer>
     </div>
     <div class="passport-leaf">
       <div class="postcard-cover">${photo ? '<button data-act="showcard-' + id + '" aria-label="查看我的明信片"><img src="' + photo + '" alt=""></button>' : ''}
@@ -124,7 +134,7 @@ export function passport(sim: Simulation, id: number, cover: (id: number) => str
         <div class="reward-note">${icon('charm')}${text}</div>
       </div>
       <div class="duo">${btn('postroute-' + id, 'route', '导航', 'action quiet')}${btn('journey-' + id, 'play', save.stamps[id] ? '再次挑战' : '开始挑战', 'action primary')}</div>
-      <div class="passport-foot">${photo ? '<button data-act="showcard-' + id + '">' + icon('camera') + ' 我的明信片</button>' : '<span>按 F 拍照，制作这座岛的明信片</span>'}<span>${REGIONS.filter((_, k) => getCard(k)).length} / 5</span></div>
+      <div class="passport-foot">${photo ? '<button data-act="showcard-' + id + '">' + icon('camera') + ' 我的明信片</button>' : '<span>按 F 拍照，制作这座岛的明信片</span>'}<span>${REGIONS.filter((_, k) => getCard(k)).length} / ${total}</span></div>
     </div>${ctl('back', 'close', '返回 Esc', 'dot close passport-close')}</section>`
 }
 export function keepsakes(sim: Simulation) {
@@ -133,7 +143,7 @@ export function keepsakes(sim: Simulation) {
   <div class="rack">${['无装饰', ...charms]
     .map((name, i) => {
       const has = canEquip(save, i)
-      return `<button data-act="charm-${i}" title="${name}" aria-label="${name}" aria-pressed="${i === save.charm}" ${has ? '' : 'disabled'}>${i ? insignia(i - 1) : icon('close')}${has ? '' : icon('lock')}</button>`
+      return `<button data-act="charm-${i}" title="${name}" aria-label="${name}" aria-pressed="${i === save.charm}" ${has ? '' : 'disabled'}>${i ? charmBadge(i) : icon('close')}${has ? '' : icon('lock')}</button>`
     })
     .join('')}</div></div>`
 }
@@ -142,23 +152,20 @@ export function journeyReport(sim: Simulation) {
     id = result.id,
     r = REGIONS[id]
   const next = sim.save.stamps.findIndex((s, i) => !s && i !== id)
-  const outcome = result.crown
-    ? '集齐五岛邮戳！'
-    : result.first
-      ? '邮戳到手！'
-      : result.won
-        ? '挑战完成'
-        : id === 4 && sim.journey?.fuel === 0
-          ? '萤火熄灭了'
-          : id === 3
-            ? '轻轨先到了'
-            : id === 1 && result.found < 8
-              ? '还差 ' + (8 - result.found) + ' 道旗门'
-              : '时间到'
+  let outcome = '时间到'
+  if (result.first && next < 0) outcome = '集齐七岛邮戳！'
+  else if (result.crown) outcome = '获得群岛金冠！'
+  else if (result.first) outcome = '邮戳到手！'
+  else if (result.won) outcome = '挑战完成'
+  else if (id === 6 && sim.journey?.heat === 100) outcome = '过热熄火了'
+  else if (id === 5 && result.value < 4) outcome = '未能连续穿过 4 环'
+  else if (id === 4 && sim.journey?.fuel === 0) outcome = '萤火熄灭了'
+  else if (id === 3) outcome = '轻轨先到了'
+  else if (id === 1 && result.found < 8) outcome = '还差 ' + (8 - result.found) + ' 道旗门'
   const record = result.best ? '个人新纪录' : result.won ? '已盖章' : '再试一次'
   const tip = result.won
     ? result.first
-      ? '已装上' + (result.crown ? '群岛金冠' : charms[id]) + '，可在车库更换。'
+      ? '已装上' + charms[(result.crown ? crownCharm : stampCharm(id)) - 1] + '，可在车库更换。'
       : '已获得 ' + r.name + ' 邮戳。'
     : missionText[id]
   return `<section class="card results adventure-results" style="--tone:${r.color}">
@@ -169,6 +176,6 @@ export function journeyReport(sim: Simulation) {
     <div class="record">${challengeGoals[id]}　${rankString(id, result.value)}　${result.won ? record + '　+' + result.xp + ' XP' : ''}</div>
     <p>${tip}${result.unlocked ? ' 已解锁凌光 X。' : ''}</p>
     <div class="duo">${btn('retry', 'reset', '再来一次', 'action quiet')}${btn('retire', 'play', '继续探索', 'action primary')}</div>
-    ${btn('bookafter-' + (next < 0 ? (id + 1) % 5 : next), 'book', '打开公路护照', 'action quiet wide')}
+    ${btn('bookafter-' + (next < 0 ? (id + 1) % REGIONS.length : next), 'book', '打开公路护照', 'action quiet wide')}
     </section>`
 }

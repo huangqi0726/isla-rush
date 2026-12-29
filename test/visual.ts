@@ -79,7 +79,25 @@ options.push(
   ['银座街', '夏秋', 132],
   ['樱坂', '春坂', 41],
   ['乱穿', '丙秋', 257],
-  ['公园入口', '柏枫', 138]
+  ['公园入口', '柏枫', 138],
+  ['迎风磨坊', '麦风', 182],
+  ['花谷晨光', '麦风', 87],
+  ['牧场山路', '风丘', 574],
+  ['风车坡', '麦风', 335],
+  ['高原农舍', '桥岚', 209],
+  ['苍穹铁桥', '林桥', 208],
+  ['青溪长桥', '井涧', 173],
+  ['谷底驿道', '井坪', 514],
+  ['炽弧入口', '炽弧', 151],
+  ['玄武岩林', '炽弧', 473],
+  ['熔岩环道', '瞭熔', 98],
+  ['黑沙海角', '炭滩', 347],
+  ['火山山道', '泷烬', 431],
+  ['白盐海岸', '盐屿', 437],
+  ['风车村口', '丘牧', 272],
+  ['沙洲西岸', '烬珠', 685],
+  ['花海村', '涧虹', 124],
+  ['山巅远眺', '渣焰', 177]
 )
 options.forEach(([name], i) => site.add(new Option(name, String(i))))
 let auto = false
@@ -103,7 +121,10 @@ function locationChanged() {
     else if (search.has('end')) tryAdventure(sim, s, sim.save.model)
   } else if (road === 'race') sim.startRace(s)
   else if (road === 'home') sim.home()
-  else sim.teleport(roadById[road].at(s, 1.5))
+  else {
+    const pose = roadById[road].at(s + Number(search.get('ahead') ?? 0), Number(search.get('lane') ?? 1.5))
+    sim.teleport({ ...pose, h: pose.h + Number(search.get('turn') ?? 0) })
+  }
 }
 site.onchange = locationChanged
 get('v').onclick = () => app.act('camera')
@@ -121,7 +142,10 @@ get('off').onclick = () => {
   get('ui').hidden = !get('ui').hidden
 }
 const search = new URLSearchParams(location.search)
-site.selectedIndex = Number(search.get('site')) || 0
+site.selectedIndex = Math.max(
+  0,
+  search.has('place') ? options.findIndex(o => o[0] === search.get('place')) : Number(search.get('site')) || 0
+)
 sim.save.prefs.quality = Number(search.get('quality') ?? 1)
 view.configure(sim.save.prefs.quality)
 if (search.has('locker')) {

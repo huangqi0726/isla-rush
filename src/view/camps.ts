@@ -272,12 +272,34 @@ function plateau(place: (typeof wildPlaces)[number], map: ObjectMap) {
     p = place.pose
   const ice = place.kind === 'ice',
     snow = place.region === 1,
-    desert = place.region === 2,
-    lake = place.kind === 'lake' || place.kind === 'oasis'
-  const color = snow ? '#becfe7' : desert ? '#c66437' : place.region === 0 ? '#ac6342' : '#6d7557'
-  const pile = snow ? '#f1fbff' : desert ? '#e68951' : '#7da341'
+    desert = place.region === 2 || place.region === 6,
+    lake = place.kind === 'lake' || place.kind === 'oasis' || place.kind === 'tide'
+  const color =
+    place.kind === 'salt'
+      ? '#bed5df'
+      : place.kind === 'crater'
+        ? '#52394a'
+        : place.kind === 'tide'
+          ? '#d3a96a'
+          : snow
+            ? '#becfe7'
+            : desert
+              ? '#c66437'
+              : place.region === 0
+                ? '#ac6342'
+                : '#6d7557'
+  const pile =
+    place.kind === 'salt'
+      ? '#f8faf9'
+      : place.kind === 'crater'
+        ? '#965256'
+        : snow
+          ? '#f1fbff'
+          : desert
+            ? '#e68951'
+            : '#7da341'
   const step = (x: number, z: number, y: number): V3 => [x, ground(x, z) + y, z]
-  const many = ice ? 69 : lake ? 97 : 159
+  const many = place.kind === 'spring' ? 0 : place.kind === 'salt' ? 13 : ice ? 69 : lake ? 97 : 159
   for (let i = 0; i < many; i++) {
     const theta = i * 2.398 + r() * 0.28,
       d = ice ? 59 + r() * 21 : 4.9 + Math.sqrt(r()) * 36
@@ -302,7 +324,7 @@ function plateau(place: (typeof wildPlaces)[number], map: ObjectMap) {
       if (snow || (!desert && i % 2 === 0))
         k.ball(pile, [u, b + w * 0.371, v], [w * 1.29, w * 0.636, w * 1.011], [0.097, r() * 4, 0.113], 0, 0.264)
     }
-    if (!snow && i % 2 === 0) {
+    if (!snow && place.kind !== 'salt' && place.kind !== 'crater' && i % 2 === 0) {
       for (let j = 0; j < 13; j++) {
         const t = j * 2.4,
           dx = x + s * Math.cos(t),
@@ -346,7 +368,18 @@ function plateau(place: (typeof wildPlaces)[number], map: ObjectMap) {
             const q = path.at(v, 1.07 * f + 0.243 * Math.sin(0.052 * v) + t)
             return step(q.x, q.z, 0.038)
           }
-          const col = snow ? '#b9cce2' : desert ? '#d08b45' : place.region === 0 ? '#b77941' : '#a59848'
+          const col =
+            place.kind === 'salt'
+              ? '#abbcc1'
+              : place.kind === 'crater'
+                ? '#e68b62'
+                : snow
+                  ? '#b9cce2'
+                  : desert
+                    ? '#d08b45'
+                    : place.region === 0
+                      ? '#b77941'
+                      : '#a59848'
           k.quad(e(s, -0.145), e(s, 0.145), e(s + 1.266, 0.145), e(s + 1.266, -0.145), col)
         }
       }
@@ -356,7 +389,20 @@ function plateau(place: (typeof wildPlaces)[number], map: ObjectMap) {
       y = terrainY(q.x, q.z)
     if (y < 0.091) continue
     const s = 0.042 + r() * 0.121
-    const c = ice ? '#b6ebff' : snow ? (i % 3 ? '#cbdcf3' : '#eefbff') : i % 2 ? '#895d43' : '#ffd883'
+    const c =
+      place.kind === 'salt'
+        ? '#eefbfd'
+        : place.kind === 'crater'
+          ? '#633a56'
+          : ice
+            ? '#b6ebff'
+            : snow
+              ? i % 3
+                ? '#cbdcf3'
+                : '#eefbff'
+              : i % 2
+                ? '#895d43'
+                : '#ffd883'
     k.ball(c, [q.x, y + 0.016, q.z], [s * 1.763, s * 0.311, s * 0.94], [0, r() * 6, 0])
   }
   if (lake) {
@@ -411,7 +457,7 @@ export function camps(map: ObjectMap) {
       for (let s = 23; s < path.length - 12; s += 29.18) {
         const p = path.at(s, 5.364 * (s % 4 > 2 ? 1 : -1)),
           y = ground(p.x, p.z)
-        const tone = site.region === 1 ? '#508dbc' : '#88543e'
+        const tone = site.region === 1 ? '#508dbc' : site.region === 6 ? '#6a4660' : '#88543e'
         k.ball(tone, [p.x, y + 0.04, p.z], [0.428, 0.312, 0.417], [0.18, p.h, 0.09])
         k.ball(gold, [p.x, y + 0.292, p.z], [0.25, 0.18, 0.247])
         k.ball(red, [p.x, y + 0.438, p.z], [0.188, 0.139, 0.187])

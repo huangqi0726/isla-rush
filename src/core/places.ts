@@ -80,6 +80,14 @@ export const landmarks = [
   { name: '镜湖水岸', pose: roadById.κμ.pose(0.52), icon: 'wave' },
   ...localStops.map(p => ({ name: p.name, pose: roadById[p.id].at(p.s), icon: 'house' })),
   ...wildPlaces.map(f => ({ name: f.name, pose: f.pose, icon: 'offroad' })),
+  { name: '迎风磨坊', pose: roadById.麦风.at(258), icon: 'house' },
+  { name: '苍穹铁桥', pose: roadById.林桥.pose(0.343), icon: 'wave' },
+  { name: '白墙小径', pose: roadById.桥岚.pose(0.55), icon: 'house' },
+  { name: '霞岭灯台', pose: roadById.坊霞.pose(0.46), icon: 'peak' },
+  { name: '黑潮海角', pose: roadById.炭滩.pose(0.57), icon: 'wave' },
+  { name: '火山观测站', pose: roadById.瞭熔.pose(0.26), icon: 'house' },
+  { name: '玄武岩林', pose: roadById.炽弧.pose(0.58), icon: 'peak' },
+  { name: '涌泉驿站', pose: roadById.泷洞.pose(0.26), icon: 'house' },
 ]
 export function buildingPlan() {
   const sites: Site[] = [],

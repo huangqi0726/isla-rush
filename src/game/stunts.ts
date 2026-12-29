@@ -12,6 +12,8 @@ export const zones = [
   { name: '金沙滑道', id: 'rs', from: 92, to: 427, targets: [230, 710, 1540] },
   { name: '外滩甩尾', id: '港西', from: 140, to: 424, targets: [220, 600, 1090] },
   { name: '红杉回头弯', id: 'εμ', from: 52, to: 368, targets: [200, 656, 1510] },
+  { name: '雾谷蛇行', id: '林井', from: 153, to: 523, targets: [245, 745, 1630] },
+  { name: '火山回廊', id: '烬渣', from: 112, to: 515, targets: [244, 756, 1690] },
 ].map(z => ({ ...z, path: subpath(roadById[z.id], z.from, z.to) }))
 export const stunts = [
   ...traps.map((t, i) => ({ ...t, kind: '测速', group: 'traps' as const, i, unit: 'km/h', color: '#74d6ff' })),
@@ -75,7 +77,15 @@ export function planStunt(stunt: Stunt, direction: 1 | -1 = 1): StuntPlan {
   const lead = Math.min(zone ? 35 : avenue ? 125 : 121, reverse ? route.length - gate : gate)
   const start = gate - direction * lead
   // Leave room beside the launch decks on Central Avenue and the reverse Desert Straight.
-  const side = avenue ? (reverse ? -6.4 : -1.1) : road.id === 'wx' && reverse ? 0 : road.region === 3 ? -1.394 : 1.394
+  const side = avenue
+    ? reverse
+      ? -6.4
+      : -1.1
+    : road.id === 'wx' && reverse
+      ? 0
+      : road.region === 3
+        ? -1.394
+        : 1.394
   const lane = direction * side
   const oriented = (p: Pose) => (reverse ? { ...p, h: p.h + Math.PI } : p)
   const spawn = oriented(route.at(start, lane))

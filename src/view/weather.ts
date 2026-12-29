@@ -13,6 +13,8 @@ const fogs = [
   ['#ffb275', '#ffddad', '#cc8c8e', '#68427b'],
   ['#efabb2', '#b7d7ef', '#8e78bd', '#433880'],
   ['#ffd9a3', '#c0dfcd', '#ad8494', '#454578'],
+  ['#ffd2ad', '#bfe2f2', '#bc96bc', '#51487c'],
+  ['#ffa074', '#f2c4b5', '#c16f87', '#714576'],
 ]
 const biomes = [
   ['#ffffff', '#ffffff', '#ffffff', '#ffffff'],
@@ -20,6 +22,8 @@ const biomes = [
   ['#ffdec5', '#ffe2bd', '#ffe1be', '#ffd4d4'],
   ['#ffcdeb', '#e9efff', '#cce2ff', '#bfb0ff'],
   ['#fff4ca', '#eeffd8', '#fdf2bf', '#b8f2f4'],
+  ['#ffedc5', '#fff4cb', '#ffd5e4', '#ccefff'],
+  ['#ffa688', '#ffd1ab', '#ff969a', '#ffadbc'],
 ]
 // Sharp lit ridges and powdery north faces. Each layer has its own horizon profile.
 function alpineSky() {
@@ -133,12 +137,12 @@ export class Weather {
     this.peaks.mat.opacity = w * (1 - climate.mist * 0.748 - climate.rain * 0.351)
     this.peaks.mat.color.copy(tint(['#ffbbb4', '#ecfaff', '#af86bd', '#5e5f95']))
     this.shower.update(p, t, climate)
-    const vista = scenicWeight(p)
+    const vista = id >= 5 ? Math.max(0.58, scenicWeight(p)) : scenicWeight(p)
     mist.density =
       this.baseFog *
       (1 - vista * (id === 1 ? 0.696 : 0.604)) *
       (1 +
-        f * [0, -0.099, -0.07, -0.085, 0.052][id] +
+        f * [0, -0.099, -0.07, -0.085, 0.052, -0.137, -0.192][id] +
         climate.mist * (id === 4 ? 0.498 : 1.183) +
         climate.rain * 0.347 +
         climate.dust * 0.742)
@@ -153,19 +157,31 @@ export class Weather {
       city = id === 3,
       s = this.tiny,
       batch = this.points
-    const fireflies = id === 4 && climate.night > 0.093 && !snow
+    const fireflies = (id === 4 || id === 5) && climate.night > 0.093 && !snow
     if (id === 1 && !snow && !desert) {
       this.points.visible = false
       return
     }
     batch.material.color.set(
-      snow ? '#fafdff' : desert ? '#ffdfa6' : city ? '#ffd2d7' : fireflies ? '#fff592' : '#ffe887'
+      snow
+        ? '#fafdff'
+        : desert
+          ? '#ffdfa6'
+          : city
+            ? '#ffd2d7'
+            : fireflies
+              ? '#fff592'
+              : id === 6
+                ? '#ffbb90'
+                : id === 5
+                  ? '#fff5d1'
+                  : '#ffe887'
     )
     batch.material.opacity = snow
       ? Math.min(1, climate.snow * 1.12)
       : desert
         ? 0.36 * Math.max(f, climate.dust)
-        : (0.721 - 0.372 * climate.rain) * f
+        : (0.721 - 0.372 * climate.rain) * f * (id === 6 ? 0.32 : 0.83)
     if (fireflies) batch.material.color.multiplyScalar(3.16)
     const sx = snow ? 48 : 62,
       sz = sx,

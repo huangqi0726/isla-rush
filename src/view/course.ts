@@ -1,3 +1,4 @@
+import { tideHere } from '../core/outer-islands'
 import * as T from 'three/webgpu'
 import { type Pose, roadNear, type Path } from '../core/roads'
 import { dist, angle } from '../core/math'
@@ -207,11 +208,16 @@ export class Course {
       const turn = Math.abs(angle(path.at(i + 13).h - path.at(i - 13).h))
       const max = Math.sqrt((21 * 26) / Math.max(0.08, turn))
       const color = v > max * 1.21 ? '#ff5f48' : v > max * 0.969 ? '#ffd949' : '#67ffe2'
-      if ((r && r.error < r.road.width * 0.5 + 0.15) || (!sim.inEvent && sim.nav && elevation(p) > 0.4)) {
+      if ((r && r.error < r.road.width * 0.5 + 0.15) || (!sim.inEvent && sim.nav && elevation(p) > 0.12)) {
         this.line.setMatrixAt(
           n,
           matrix(
-            [p.x, elevation(p) + (!r || r.error > r.road.width / 2 ? 0.281 : 0.104), p.z],
+            [
+              p.x,
+              Math.max(elevation(p), tideHere(p, sim.climate.hour)) +
+                (!r || r.error > r.road.width / 2 ? 0.281 : 0.104),
+              p.z,
+            ],
             -p.h,
             1,
             s.pitch,

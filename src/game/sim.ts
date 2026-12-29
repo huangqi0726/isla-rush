@@ -1,3 +1,4 @@
+import { tideHere } from '../core/outer-islands'
 import { Climate } from './climate'
 import { dist, bearing, angle, km, type Point, gridKey } from '../core/math'
 import { routeAcrossTerrain, wildAt, wildPlaces } from '../core/backcountry'
@@ -629,8 +630,18 @@ export class Simulation {
       boost = d.boosting,
       wasFlying = d.flight,
       lastGate = run?.gate ?? 0
-    d.cargo = journey?.id === 0 ? 0.841 : [0, 0.431, 1.13, 1.09, 0.581, 0.858, 0.967][this.save.charm] || 0
-    drive(d, input, this.spec, this.map, dt, !this.inEvent && !this.tour, this.climate.wet)
+    d.cargo =
+      journey?.id === 0 ? 0.841 : [0, 0.431, 1.13, 1.09, 0.581, 0.858, 0.967, 1.2, 1.04][this.save.charm] || 0
+    drive(
+      d,
+      input,
+      this.spec,
+      this.map,
+      dt,
+      !this.inEvent && !this.tour,
+      this.climate.wet,
+      tideHere(d, this.climate.hour)
+    )
     if (!wasFlying && d.flight && d.lastRamp >= 0) this.airToken = ++this.serial
     if (!this.inEvent && !this.tour) {
       const near = liveTraffic(this.locals, d, this.elapsed, dt, this.save.model)
@@ -684,7 +695,7 @@ export class Simulation {
     if (!this.tour) this.checkDiscoveries(prev, dt)
     if (run && race) {
       if (this.recording) {
-        recordGhost(this.recording, d, run.time)
+        recordGhost(this.recording, d, run.time, run.gate === race.gates.length)
         if (run.gate > lastGate) {
           this.recording.splits[lastGate] = Number(run.time.toFixed(2))
           const pb = this.save.ghost?.splits[lastGate]

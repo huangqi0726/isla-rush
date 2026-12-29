@@ -1,7 +1,9 @@
 import { type Pair } from './math'
 
-// All distances are metres. The four large islands share one continuous coordinate system.
-export const EDGE = 3200
+import { highland, volcano, connectRegions, seaSpans, riverBridges } from './outer-islands'
+
+// All islands share one continuous coordinate system in metres.
+export const EDGE = 4608
 export const goldBasin = { x: 1796, z: -183 }
 export const basinRadius = (x: number, z: number) => Math.hypot(x - goldBasin.x, z - goldBasin.z)
 export const settlements: [string, number, number, number][] = [
@@ -87,6 +89,8 @@ export const REGIONS = [
     s: 156,
     color: '#69e8ac',
   },
+  highland,
+  volcano,
 ] as const
 export function waterfront(id: number, x: number, z: number) {
   return id === 2
@@ -96,6 +100,8 @@ export function waterfront(id: number, x: number, z: number) {
       : 1e4
 }
 export function regionAt(x: number, z: number) {
+  if (x < -1100 && z < -1100) return 5
+  if (x > 1100 && z > 1100) return 6
   const ax = Math.abs(x),
     az = Math.abs(z)
   if (Math.max(ax, az) < 846) return 0
@@ -994,7 +1000,9 @@ wood(
   true
 )
 
-export const straits = ['Da', 'En', 'G北', 'Bα', 'ho', 'u樱', '岸β', 'θb']
+connectRegions(region)
+export const straits = ['Da', 'En', 'G北', 'Bα', 'ho', 'u樱', '岸β', 'θb', ...seaSpans]
 for (const id of straits) links.push([id, 16, [], false, 0, true])
+for (const id of riverBridges) links.push([id, 15, [], false, 5, true])
 export const urbanGrid = (id: string) =>
   blocks.some(row => row.includes(id[0])) && blocks.some(row => row.includes(id[1]))

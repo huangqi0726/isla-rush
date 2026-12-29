@@ -8,7 +8,7 @@ import { driver, neutral, resolveObstacles, toLocal } from '../src/game/drive'
 import { roads, roadById, bridges, nearestRoad } from '../src/core/roads'
 import { CollisionWorld, contact, hulls, carPair } from '../src/core/collision'
 import { wildPlaces, wildRoutes, routeAcrossTerrain } from '../src/core/backcountry'
-import { REGIONS } from '../src/core/world'
+import { REGIONS, straits } from '../src/core/world'
 import { dist, offset, bearing } from '../src/core/math'
 import { ground, terrainY, pavementY } from '../src/core/land'
 import { gateways, races, ramps } from '../src/game/data'
@@ -23,9 +23,10 @@ const step = (s: Simulation, n: number, input = {}) => {
   for (let i = 0; i < n; i++) s.tick(q)
 }
 
-test('The pickup clears seven parallel lines on every road including eight bridge decks', () => {
-  assert.equal(bridges.length, 8)
-  assert.ok(roads.reduce((sum, r) => sum + r.length, 0) > 84000)
+test('The pickup clears seven parallel lines on every road including 16 sea crossings and three river bridges', () => {
+  assert.equal(bridges.length, 19)
+  assert.equal(straits.length, 16)
+  assert.ok(roads.reduce((sum, r) => sum + r.length, 0) > 160000)
   for (const road of roads)
     for (const side of [-1, -0.72, -0.43, 0, 0.43, 0.72, 1]) {
       for (let s = 0; s < road.length; s += 1.68) {
@@ -170,7 +171,7 @@ test('Clock and rainfall change continuously, pause correctly and rewind even at
   q.sync(gateways[1], { light: 1, flow: 0, weather: 0 }, 800)
   assert.equal(q.clock, '12:21')
 })
-test('All 16 off-road approaches work in both directions with every car, dry and wet', () => {
+test('All 32 off-road approaches work in both directions with every car, dry and wet', () => {
   const s = sim()
   s.locals = []
   for (const weather of [1, 7])
@@ -240,7 +241,12 @@ test('Four vehicles can earn every passport stamp and unlock persistent keepsake
         assert.ok(r.stars > 0 && r.resets === 0, JSON.stringify(r))
       }
   assert.ok(s.save.stamps.every(Boolean) && canEquip(s.save, 6))
-  assert.equal(parseSave(JSON.stringify(s.save)).charm, 6)
+  assert.equal(parseSave(JSON.stringify(s.save)).charm, 8)
+  const crown = parseSave(JSON.stringify({ version: 1, charm: 6, stamps: [3, 2, 2, 1, 3] }))
+  assert.equal(crown.charm, 6)
+  assert.deepEqual(crown.stamps, [3, 2, 2, 1, 3, 0, 0])
+  assert.equal(canEquip(crown, 7), false)
+  assert.equal(canEquip(crown, 8), false)
   const v1 = parseSave(
     JSON.stringify({ version: 1, xp: 173, medals: [2, 1], times: [68.42], visited: [true], charm: 6 })
   )
@@ -254,7 +260,7 @@ test('Automated tours pass each regional loop without rewards, impacts or resets
     s.startTour(i)
     let n = 0,
       hits = 0
-    while (s.tour && n++ < 32000) {
+    while (s.tour && n++ < Math.ceil(s.tour.path.length / 0.145)) {
       s.tick(neutral())
       if (s.car.impact > 2) hits++
     }

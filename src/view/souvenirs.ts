@@ -100,6 +100,63 @@ function trinket(id: number) {
       k.ball('#fff1a0', [Math.sin(t) * 0.56, 0.969, Math.cos(t) * 0.56], [0.097, 0.1, 0.096], [0, 0, 0], 1)
       lit.ball(j % 2 ? pink : sky, [Math.sin(t) * 0.43, 0.384, Math.cos(t) * 0.43], [0.076, 0.099, 0.091])
     }
+  } else if (id === 7) {
+    // A folded paper pinwheel with a brass centre, facing the chase camera.
+    k.tube('#418878', [0, 0.354, 0], 0.123, 0.326, 0.47, 8)
+    k.tube(cream, [0, 0.284, 0], 0.292, 0.327, 0.075, 8)
+    k.tube(ink, [0, 0.573, 0], 0.048, 0.061, 0.364, 8)
+    k.tube(gold, [0, 0.712, 0.075], 0.064, 0.064, 0.249, 8, axis)
+    const folded = new Kit()
+    for (let i = 0; i < 4; i++) {
+      const a = (i * TAU) / 4 + Math.PI * 0.25
+      const p = (u: number, v: number, z: number): [number, number, number] => [
+        u * Math.cos(a) - v * Math.sin(a),
+        u * Math.sin(a) + v * Math.cos(a),
+        z,
+      ]
+      const tint = [pink, sky, gold, '#88dd82'][i]
+      folded.tri(p(0, 0, 0), p(-0.242, 0.443, -0.044), p(0.176, 0.346, 0.021), tint, tint, cream)
+      folded.tri(p(0, 0, 0.061), p(0.176, 0.346, 0.021), p(0.215, 0.174, 0.103), tint, cream, tint)
+      folded.tri(p(0, 0, 0.061), p(0.215, 0.174, 0.103), p(0.116, 0.023, 0.094), cream, cream, tint)
+    }
+    folded.tube(ink, [0, 0, 0.081], 0.102, 0.098, 0.101, 10, axis)
+    folded.ball(gold, [0, 0, 0.131], [0.078, 0.078, 0.063], [0, 0, 0], 1)
+    const rotor = folded.mesh()
+    rotor.name = 'pinwheel'
+    rotor.position.set(0, 0.712, 0.181)
+    root.add(rotor)
+  } else if (id === 8) {
+    // Two ridges with emissive lava running down the taller crater.
+    k.tube('#39344c', [0, 0.234, 0], 0.491, 0.536, 0.208, 10)
+    k.tube('#604655', [0, 0.464, 0], 0.245, 0.467, 0.398, 10)
+    k.tube('#473945', [0, 0.687, 0], 0.238, 0.291, 0.173, 10)
+    lit.tube('#ff7228', [0, 0.782, 0], 0.221, 0.237, 0.056, 10)
+    lit.tube('#ffdf56', [0, 0.815, 0], 0.139, 0.148, 0.032, 10)
+    for (let j = 0; j < 5; j++) {
+      const a = 0.219 + (j * TAU) / 5
+      const p = (angle: number, r: number, y: number): [number, number, number] => [
+        r * Math.sin(angle),
+        y,
+        r * Math.cos(angle),
+      ]
+      const bend = p(a + 0.203, 0.306, 0.585)
+      lit.beam('#ffbc31', p(a, 0.217, 0.799), bend, 0.058)
+      lit.beam('#fd5430', bend, p(a - 0.184, 0.441, 0.329), 0.049)
+    }
+    k.tube('#554456', [-0.347, 0.308, -0.123], 0.128, 0.238, 0.361, 7)
+    lit.tube('#ff7b36', [-0.347, 0.49, -0.123], 0.109, 0.121, 0.032, 7)
+    for (const side of [-1, 1]) k.ball(cream, [side * 0.148, 0.351, 0.397], [0.037, 0.055, 0.037])
+    const embers = new Kit()
+    for (const [x, y, z] of [
+      [0.084, 0.869, 0.071],
+      [-0.104, 0.956, -0.065],
+      [0.141, 0.994, -0.091],
+      [-0.041, 0.907, 0.116],
+    ])
+      embers.ball(y > 0.93 ? '#ff7354' : '#ffcc26', [x, y, z], [0.054, 0.076, 0.054], [0.263, 0, -0.29])
+    const sparks = embers.mesh(unlit, false)
+    sparks.name = 'embers'
+    root.add(sparks)
   } else {
     k.bevel('#bf723c', [0, 0.479, 0], [0.936, 0.711, 0.808], 0.065)
     k.box('#f9c75a', [0, 0.485, 0], [0.14, 0.732, 0.833])
@@ -113,7 +170,10 @@ function trinket(id: number) {
   return root
 }
 export class Keepsakes {
-  private items = Array.from({ length: 7 }, (_, i) => trinket(i + 1))
+  // IDs 1–8 are collectible. ID 9 carries the delivery mission's parcel.
+  private items = Array.from({ length: 9 }, (_, i) => trinket(i + 1))
+  private rotor = this.items[6].getObjectByName('pinwheel')!
+  private sparks = this.items[7].getObjectByName('embers')!
   private active?: T.Group
   detach() {
     this.active?.removeFromParent()
@@ -132,6 +192,11 @@ export class Keepsakes {
       item.position.set(0, y, [0.083, 0.19, 0.071, 0.16][car.model])
       item.scale.setScalar(car.model === 2 ? 0.928 : 0.814)
       item.rotation.z = id === 1 ? 0 : Math.sin(t * 4.173) * 0.019
+      if (id === 7) this.rotor.rotation.z = -t * 2.28 + 0.186 * Math.sin(t * 1.76)
+      if (id === 8) {
+        this.sparks.rotation.y = t * 1.81
+        this.sparks.position.y = 0.03 * Math.sin(t * 5.43)
+      }
     }
   }
 }

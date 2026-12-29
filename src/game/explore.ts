@@ -1,6 +1,6 @@
 import { angle, bearing, clamp, dist, gridKey, mod, randomSeed, smooth } from '../core/math'
 import { ramps } from './data'
-import { REGIONS } from '../core/world'
+import { REGIONS, regionAt } from '../core/world'
 import { coastPath, following, Path, type Pose } from '../core/roads'
 import { neutral, toLocal, type Driver, carContact } from './drive'
 
@@ -26,7 +26,7 @@ function rounded(path: Path) {
 const circuits: [Path, number][] = [
   [ring, 23],
   [inner, 10],
-  ...tours.slice(1).map((p, i): [Path, number] => [p, i === 2 ? 46 : 26]),
+  ...tours.slice(1, 5).map((p, i): [Path, number] => [p, i === 2 ? 46 : 26]),
   [following('aijklmha'), 23],
   [following('nwxryzvun'), 18],
   [following('甲乙丙丁冬杉月日星辰松春甲'), 34],
@@ -35,13 +35,17 @@ const circuits: [Path, number][] = [
   [following('北丙秋枫日南港西岸北'), 58],
   [following('西松柏枫杉东冬秋夏春西'), 54],
   [following('松柏枫杉东湾月日星辰松'), 42],
+  [tours[5], 37],
+  [tours[6], 36],
+  [following('风丘林桥涧井坪风'), 12],
+  [following('帆弧炉曜烬泷洞炽帆'), 15],
 ]
 const loops = circuits.map(([p, n]): [Path, number] => [rounded(p), n])
 const obstacles = loops
   .map(([path]) => path)
   .map(path => [path, ramps.map(([p]) => path.closest(p)).filter(hit => hit.error < 9)] as const)
 const trafficRamps = new Map(obstacles)
-export const cityBus = (id: number) => id >= 300 && id % 12 === 7
+export const cityBus = (id: number) => id >= 300 && id < 459 && id % 12 === 7
 export const civilHull = (i: number) =>
   cityBus(i)
     ? { width: 1.314, length: 4.364, height: 3.06 }
@@ -70,7 +74,7 @@ export function traffic() {
     for (let i = 0; i < number; i++) {
       const dir = i % 2 === 1 ? -1 : 1,
         s = mod((path.length / number) * (i + 0.68) + (rand() - 0.5) * 34, path.length)
-      const hand = path.points[0].z > 1030 ? -1 : 1
+      const hand = regionAt(path.points[0].x, path.points[0].z) === 3 ? -1 : 1
       const wide = index === 11 ? 1 : index === 13 ? 2 : 0
       const lane = dir * hand * laneCentre(wide, path.at(s))
       const p = path.at(s, lane)

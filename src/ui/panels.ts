@@ -8,7 +8,7 @@ import { gateways } from '../game/data'
 import { nearestRoad, roads } from '../core/roads'
 import { dist, km, timeText } from '../core/math'
 import { type Simulation } from '../game/sim'
-import { boards, carSpecs, paints, races, traps, ramps, starCount } from '../game/data'
+import { boards, carSpecs, paints, races, starCount } from '../game/data'
 import { type Preferences, unlocked } from '../game/save'
 import { type Hud } from './hud'
 import { btn, ctl, icon, stars } from './icons'
@@ -133,7 +133,7 @@ export class Panels {
       <div class="legend"><span>道路 ${km(network)}</span><span>${races.length} 场赛事</span><span>${stunts.length} 项特技</span></div></div>
       <div class="routes">${title('世界地图', 'ISLA  /  TRAVEL GUIDE')}
         <div class="destinations">${list}</div>
-        <div class="map-help"><button data-act="passport">${icon('book')} 公路护照 ${sim.save.stamps.filter(Boolean).length}/5</button><button data-act="area-${current}">${icon('pin')} 当前位置</button></div>
+        <div class="map-help"><button data-act="passport">${icon('book')} 公路护照 ${sim.save.stamps.filter(Boolean).length}/${REGIONS.length}</button><button data-act="area-${current}">${icon('pin')} 当前位置</button></div>
       </div></section>`
     const canvas = this.el.querySelector<HTMLCanvasElement>('#chart')!
     canvas.onclick = e => {
@@ -221,23 +221,17 @@ export class Panels {
         if (dist(p, REGIONS[id]) < REGIONS[id].span * 0.52) this.area(id)
         return
       }
-      if (a.exhibit || a.challenges) {
-        const place = locations.findIndex(t => (!a.exhibit || !!wildAt(t.pose) === a.wild) && dist(t.pose, p) < 54)
-        if (place !== -1) {
-          this.mark(place)
-          return
-        }
-      }
-      const event = a.exhibit || a.challenges ? -1 : races.findIndex(r => dist(p, r.spawn) < 53)
-      if (event !== -1) {
-        this.select(event)
+      const hit = a.pick(p)
+      if (hit?.kind === 'event') {
+        this.select(hit.index)
         return
       }
-      const trap = traps.find(t => dist(p, t.pose) < 35),
-        jump = ramps.find(([t]) => dist(p, t) < 35),
-        board = boards.find((q, i) => !s.boards[i] && dist(p, q) < 24)
+      if (hit?.kind === 'place') {
+        this.mark(hit.index)
+        return
+      }
       const road = nearestRoad(p)
-      a.pin = trap?.pose || jump?.[0] || board || (road.error > 18 && terrainY(p.x, p.z) > 0.6 ? p : road)
+      a.pin = hit?.point ?? (road.error > 18 && terrainY(p.x, p.z) > 0.6 ? p : road)
       this.select(-1)
     }
     this.select(a.selection)
@@ -416,7 +410,7 @@ export class Panels {
     this.el.innerHTML = `<div class="card manual">${title('驾驶指南', 'FIELD GUIDE')}
     <div class="manual-keys">${hints.map(([key, label]) => '<div><kbd>' + key + '</kbd><span>' + label + '</span></div>').join('')}</div>
     <div class="instructions">
-    <p>按 B 翻开公路护照。完成五座岛的挑战，收集车顶纪念品。按 F 可以拍一张明信片，放进对应地区的相册。</p>
+    <p>按 B 翻开公路护照。完成七座岛的挑战，收集车顶纪念品。集齐最初五岛的印章可获得金冠。按 F 可以拍一张明信片，放进对应地区的相册。</p>
     <p>按 M 打开地图，选择“越野”可从入口出发并自由登顶。林中可开到镜湖岸边，靠近观景点按 F 拍照。选择地区可在地图底部开启跨岛导航。选一场比赛，或开到彩旗拱门附近按 E。依次穿过亮色检查旗，错过时按 R 返回赛道。</p>
     <p>转弯时短按空格让车尾滑出，回正后加速出弯。漂移更快补充氮气，松开 Shift 后也会缓慢恢复。</p>
     <p>自由驾驶时可撞碎奖励牌、挑战测速和跳台。紫色路段为漂移区，滑行时按前进距离和侧滑角度计分。集齐 6 颗赛事星或 8,000 XP 解锁凌光 X。</p>

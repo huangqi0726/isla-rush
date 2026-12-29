@@ -4,31 +4,52 @@ import { dist, clamp, bearing, type Point } from '../core/math'
 import { toLocal, type Driver } from './drive'
 import type { SaveData } from './save'
 
-export const charms = ['海浪冲浪板', '雪人阿霜', '仙人掌盆栽', '迷你轻轨', '萤光蘑菇', '群岛金冠']
-export const journeyNames = ['落日特送', '雪线穿旗', '赤金寻宝', '末班轻轨', '萤火引路']
+export const charms = [
+  '海浪冲浪板',
+  '雪人阿霜',
+  '仙人掌盆栽',
+  '迷你轻轨',
+  '萤光蘑菇',
+  '群岛金冠',
+  '四叶风车',
+  '熔岩小火山',
+]
+// Keep the original five stamp IDs and the five-island crown in old save files.
+export const crownCharm = 6
+export function stampCharm(id: number) {
+  return id < 5 ? id + 1 : id + 2
+}
+export const journeyNames = ['落日特送', '雪线穿旗', '赤金寻宝', '末班轻轨', '萤火引路', '顺风花道', '熔岩冲刺']
 export const missionText = [
   '在渡轮离岸前送到野餐箱。穿过橙色邮戳可以节省 2 秒，重撞会耽搁 3 秒。',
   '从蓝红两旗之间穿过。旗门会在左右车道交替出现，至少穿过 8 道并抵达终点。',
   '沙盆里藏着 10 枚金币，顺序由你决定。收集 6 枚就能盖章，试着在倒计时结束前集齐。',
   '赶在左侧的轻轨前冲线。驶过青色箭头会补充氮气，红色减速带会让你损失速度。按住 Shift 加速。',
   '带着萤火穿过镜湖。每团萤火能续亮 4 秒，灯光熄灭前抵达终点。',
+  '在 74 秒内抵达花田，途中至少连续穿过 4 道风环。连穿越多，顺风加速越强。漏环会中断连穿，保留最长纪录。',
+  '在 68 秒内冲出火山。高速和氮气会升温，热量到 100 就会熄火。刹车可降温，通过蓝色冷却站可降 30 点。',
 ]
-export const challengeGoals = ['送达时间', '穿旗数', '金币数', '冲线时间', '萤火数']
-export const journeyLimits = [63, 76, 68, 32, 90]
-export const journeyLight = [0, 1, 1, 2, 3]
+export const challengeGoals = ['送达时间', '穿旗数', '金币数', '冲线时间', '萤火数', '风环纪录', '冲线时间']
+export const journeyLimits = [63, 76, 68, 32, 90, 74, 68]
+export const journeyLight = [0, 1, 1, 2, 3, 4, 2]
+export const windRadius = 2.56
+export const coolantRadius = 2.76
 export const levels = [
   [63, 43, 30],
   [8, 10, 12],
   [6, 8, 10],
   [32, 28, 24],
   [0, 10, 15],
+  [4, 7, 10],
+  [68, 46, 32],
 ] as const
-export const isTimeTrial = (id: number) => id === 0 || id === 3
+export const isTimeTrial = (id: number) => id === 0 || id === 3 || id === 6
+const units = [' 秒', ' 道', ' 枚', ' 秒', ' 团', ' 连', ' 秒']
 export const rankString = (id: number, best: number) =>
-  isTimeTrial(id) ? best.toFixed(2) + ' 秒' : Math.round(best) + (id === 1 ? ' 道' : id === 2 ? ' 枚' : ' 团')
+  (isTimeTrial(id) ? best.toFixed(2) : Math.round(best)) + units[id]
 export function targetLabel(id: number) {
   if (id === 4) return '亮灯完赛  /  10 团  /  15 团'
-  return levels[id].join('  /  ') + (isTimeTrial(id) ? ' 秒' : id === 1 ? ' 道' : ' 枚')
+  return levels[id].join('  /  ') + units[id]
 }
 export interface TrialMark extends Pose {
   s: number
@@ -45,13 +66,14 @@ interface TrialSpec {
   name: string
   limit: number
 }
-const track = (route: string, start: number, end: number) => subpath(following(route), start, end)
-const tracks = [
-  track('ABCD', 94, 1296),
-  track('aij', 68, 1149),
-  track('nw', 89, 206),
-  track('北丙秋枫日南', 151, 1465),
-  track('κμν', 119, 1229),
+const routes: [string, number, number][] = [
+  ['ABCD', 94, 1296],
+  ['aij', 68, 1149],
+  ['nw', 89, 206],
+  ['北丙秋枫日南', 151, 1465],
+  ['κμν', 119, 1229],
+  ['麦风丘', 120, 1290],
+  ['炽弧炉', 120, 1290],
 ]
 const coins = [
   [0, 61],
@@ -65,24 +87,35 @@ const coins = [
   [92, 1],
   [84, 89],
 ]
-export const adventures: TrialSpec[] = tracks.map((path, id) => {
+function markLane(id: number, i: number) {
+  switch (id) {
+    case 0:
+      return [2.5, -1, 1.28, 3.64, -2.71, 1.99][i]
+    case 1:
+      return (i % 2 ? -1 : 1) * (2.34 + 0.69 * Math.sin(i * 2.38)) * 1.25
+    case 3:
+      return [4.61, -4.62, -4.67, 4.71, -4.39, 4.77, 4.73][i]
+    case 5:
+      return [1.55, -2.12, 2.86, -2.36, 3.11, -2.43, 2.98, -3.06, 2.09, -2.85, 2.68][i]
+    case 6:
+      return [2.21, -3.14, -2.93, 3.05, -3.18, 2.32, 3.03, -2.94][i]
+    default:
+      return 2.94 * Math.cos(i * 2.463)
+  }
+}
+export const adventures: TrialSpec[] = REGIONS.map((_, id) => {
+  const [route, from, to] = routes[id]
+  const path = subpath(following(route), from, to)
   const start = id === 2 ? { x: goldBasin.x, z: goldBasin.z + 125, h: 0 } : path.at(0, id === 3 ? 3.562 : 1.76)
-  const count = [6, 12, 10, 7, 16][id]
+  const count = [6, 12, 10, 7, 16, 11, 8][id]
   const marks = Array.from({ length: count }, (_, i): TrialMark => {
     if (id === 2) {
       const [x, z] = coins[i]
       return { x: x + goldBasin.x, z: z + goldBasin.z, s: 0, h: 0, lane: 0, radius: 6.31 }
     }
     const s = ((i + 0.93) / (count + 1)) * path.length
-    const lane =
-      id === 0
-        ? [2.5, -1, 1.28, 3.64, -2.71, 1.99][i]
-        : id === 1
-          ? (i % 2 ? -1 : 1) * (2.34 + 0.69 * Math.sin(i * 2.38)) * 1.25
-          : id === 3
-            ? [4.61, -4.62, -4.67, 4.71, -4.39, 4.77, 4.73][i]
-            : 2.94 * Math.cos(i * 2.463)
-    return { ...path.at(s, lane), s, lane, radius: [3.08, 2.823, 0, 4.13, 2.55][id] }
+    const lane = markLane(id, i)
+    return { ...path.at(s, lane), s, lane, radius: [3.08, 2.823, 0, 4.13, 2.55, windRadius, coolantRadius][id] }
   })
   return {
     id,
@@ -107,6 +140,9 @@ export interface Journey {
   progress: number
   offset: number
   fuel: number
+  streak: number
+  bestStreak: number
+  heat: number
   outside: number
   misses: number
   lastHit: number
@@ -139,6 +175,9 @@ export function beginJourney(id: number): Journey {
     progress: 0,
     offset: 0,
     fuel: 14,
+    streak: 0,
+    bestStreak: 0,
+    heat: 0,
     outside: 0,
     misses: 0,
     lastHit: -9,
@@ -155,6 +194,7 @@ export function timeValue(j: Journey) {
   return Math.max(0.01, Math.round((j.time + j.offset) * 100) / 100)
 }
 export function scoreOf(j: Journey) {
+  if (j.id === 5) return j.bestStreak
   return isTimeTrial(j.id) ? timeValue(j) : j.found
 }
 export function journeyStars(id: number, value: number) {
@@ -212,6 +252,16 @@ export function updateJourney(j: Journey, d: Driver, prev: Point, dt: number) {
     else if (j.id === 3) {
       d.speed = Math.min(86, d.speed + 5.84)
       notice('充能带  +46% 氮气')
+    } else if (j.id === 5) {
+      j.streak++
+      j.bestStreak = Math.max(j.bestStreak, j.streak)
+      const push = 2.1 + Math.min(j.streak, 5) * 0.57
+      d.speed += Math.min(push, Math.max(0, 84 - d.speed))
+      notice('顺风加速  ·  ' + j.streak + ' 连')
+    } else if (j.id === 6) {
+      const cooling = Math.min(j.heat, 30)
+      j.heat -= cooling
+      notice(cooling >= 0.5 ? '冷却站  ·  热量 −' + Math.round(cooling) : '冷却站  ·  温度正常')
     } else {
       j.fuel = Math.min(18, j.fuel + 4)
       notice('萤火  +4 秒')
@@ -230,6 +280,18 @@ export function updateJourney(j: Journey, d: Driver, prev: Point, dt: number) {
   j.progress = on.s
   j.outside = on.error > 20 || on.s < last - 34 ? j.outside + dt : 0
   if (j.id === 4) j.fuel = Math.max(0, j.fuel - dt)
+  if (j.id === 6) {
+    const speed = Math.abs(d.speed)
+    // At racing pace an interval between two stations costs about 25 heat.
+    // Braking or a slower line trades time for a recovery after a missed station.
+    const rate =
+      speed < 16 && !d.boosting
+        ? -5
+        : d.braking
+          ? -3
+          : 0.195 * speed + 0.102 * Math.max(0, speed - 34) + (d.boosting ? 5.5 : 0)
+    j.heat = clamp(j.heat + rate * dt, 0, 100)
+  }
   if (j.id === 0 && d.impact > 9.41 && j.time - j.lastHit > 1.22) {
     j.offset += 3
     j.lastHit = j.time
@@ -251,9 +313,15 @@ export function updateJourney(j: Journey, d: Driver, prev: Point, dt: number) {
           d.nitro = clamp(d.nitro - 0.136)
           notice('减速带')
         } else if (j.id === 1) notice('错过旗门')
+        else if (j.id === 5) {
+          notice(j.streak ? '连穿中断  ·  从下一环再来' : '漏过风环')
+          j.streak = 0
+        } else if (j.id === 6) notice('错过冷却站  ·  刹车降温')
       }
     }
   }
+  // Crossing a cooling station on the final hot tick still saves the engine.
+  if (j.id === 6 && j.heat >= 100) return 'lost'
   if (j.next >= spec.marks.length && dist(spec.end, d) < 10.7 && toLocal(spec.end, d).along >= -0.71)
     return timeValue(j) <= spec.limit && journeyStars(j.id, scoreOf(j)) > 0 ? 'won' : 'lost'
   if (remaining(j) <= 0 || (j.id === 4 && j.fuel <= 0)) return 'lost'
@@ -270,13 +338,14 @@ export function completeJourney(j: Journey, save: SaveData, won: boolean) {
   const best = won && (first || (isTimeTrial(id) ? value < prev : value > prev))
   if (best) save.journeyBest[id] = value
   save.stamps[id] = Math.max(stars, old)
-  const crown = first && save.stamps.every(Boolean)
+  const crown = first && id < 5 && save.stamps.slice(0, 5).every(Boolean)
   const xp = won ? (first ? 650 : 145) + stars * 103 + Math.max(0, stars - old) * 85 + (crown ? 650 : 0) : 0
-  if (first) save.charm = crown ? REGIONS.length + 1 : id + 1
+  if (first) save.charm = crown ? crownCharm : stampCharm(id)
   return { won, stars, id, value, first, best, time: j.time, found: j.found, xp, crown, unlocked: false }
 }
 export function journeyGuide(j: Journey, car: Driver) {
   if (j.outside > 0.42) return '偏离路线 · R 复位'
+  if (j.id === 6 && j.heat >= 80) return '即将过热  ·  刹车降温'
   if (j.hintTime > 0) return j.hint
   switch (j.id) {
     case 0:
@@ -289,6 +358,14 @@ export function journeyGuide(j: Journey, car: Driver) {
       const gap = Math.round(leadTrain(j) - car.z)
       return (gap > 0 ? '落后轻轨 ' : '领先轻轨 ') + Math.abs(gap) + ' m'
     }
+    case 5: {
+      const left = adventures[5].marks.length - j.next
+      if (j.bestStreak < 4 && j.streak + left < 4) return '连穿不足  ·  Z 倒带补救'
+      if (!left) return '最长 ' + j.bestStreak + ' 连  ·  冲过终点'
+      return j.bestStreak >= 4 ? '保持连穿，争取更高星级' : '连续穿过至少 4 道风环'
+    }
+    case 6:
+      return '蓝色冷却站降温 30 点，避免过热'
     default:
       return '靠近萤火，让灯光续亮'
   }

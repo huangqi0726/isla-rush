@@ -105,8 +105,9 @@ export function parseSave(json: string | null): SaveData {
 }
 export function canEquip(save: SaveData, item: number) {
   if (item === 0) return true
-  if (item === REGIONS.length + 1) return save.stamps.every(Boolean)
-  return save.stamps[item - 1] > 0
+  // Charm 6 is the original five-island crown. Preserve it across world expansions.
+  if (item === 6) return save.stamps.slice(0, 5).every(Boolean)
+  return save.stamps[item < 6 ? item - 1 : item - 2] > 0
 }
 export function unlocked(save: SaveData, i: number) {
   return i !== 3 || save.medals.reduce((a, b) => a + b, 0) >= 6 || save.xp >= 8000

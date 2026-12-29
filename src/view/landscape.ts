@@ -1,3 +1,4 @@
+import { volcano, crater, springs, saltRadius, tidalBasin } from '../core/outer-islands'
 import { asphaltMaterial, earthMaterial } from './surfaces'
 import * as T from 'three/webgpu'
 import { grid, buildLand, pavementY, terrainY } from '../core/land'
@@ -17,6 +18,31 @@ function toneOfGround(x: number, z: number, y: number, d: number, verge: number)
     0.21 * Math.sin(z * 0.125 + 0.033 * x) +
     0.11 * Math.sin(z * 0.41 + 0.23 * x)
   const region = regionAt(x, z)
+  if (region === 5) {
+    const crop = Math.sin(x * 0.018 + z * 0.011 + 1.77 * Math.sin(z * 0.034))
+    const backs = blend('#70af53', '#a8c84b', 0.21 + 0.63 * meadow)
+    const barley = blend('#dda345', '#f6ce5b', 0.26 + meadow * 0.59)
+    const field = blend(backs, barley, smooth(0.08, 0.83, crop) * smooth(33, 110, y))
+    const hillside = blend('#508177', field, smooth(0, 38, d))
+    const shoulder = blend('#a27755', hillside, smooth(0.4, 4.9, verge))
+    return blend('#ffda96', shoulder, smooth(1.4, 11, d))
+  }
+  if (region === 6) {
+    const radius = Math.hypot(x - crater.x, z - crater.z)
+    const salt = saltRadius(x - volcano.x, z - volcano.z),
+      hot = Math.hypot(x - springs.x, z - springs.z)
+    const stripe = Math.sin(y * 0.18 + Math.cos(0.024 * x + 0.011 * z) + 0.016 * x - 0.009 * z)
+    const slag = blend('#4e3b55', '#85505a', meadow * 0.68 + 0.33 * smooth(-0.4, 0.9, stripe))
+    const pumice = blend('#ad5945', '#dc8153', 0.28 + meadow * 0.64)
+    const molten = blend('#fb662d', slag, smooth(125, 195, radius))
+    const cone = blend(molten, pumice, smooth(374, 1216, radius) * 0.92)
+    const black = blend('#4a455b', '#926967', meadow + 0.09)
+    const beach = blend(black, '#f6bc7e', tidalBasin(x, z))
+    const coast = blend(beach, cone, smooth(7, 61, d))
+    if (salt < 324) return blend(blend('#bce4df', '#fcf8ee', 0.27 + 0.77 * meadow), coast, smooth(224, 324, salt))
+    if (hot < 171) return blend(blend('#e9b66e', '#efd5a8', meadow), coast, smooth(74, 171, hot))
+    return blend('#795459', coast, smooth(0.2, 4.2, verge))
+  }
   if (region === 1) {
     const ice = blueIce(x, z)
     if (ice < 63) return blend('#529ac3', '#bbebfc', meadow * 0.71 + 0.228)
@@ -104,9 +130,26 @@ export class Landscape {
                   const delta = trailDistance(x, z)
                   if (delta < 11)
                     c.lerp(
-                      new T.Color(['#d79b54', '#bdd6eb', '#f7b964', '#bcc873', '#d8bb69'][area]),
+                      new T.Color(
+                        ['#d79b54', '#bdd6eb', '#f7b964', '#bcc873', '#d8bb69', '#f8da8d', '#ffb686'][area]
+                      ),
                       smooth(10, 2, delta) * 0.393
                     )
+                }
+                if (area >= 5 && heights[f] > 0.13) {
+                  // Continuous slope masks and coloured strata prevent grid-shaped
+                  // patches along the rim and the river cliffs.
+                  const slope =
+                    Math.hypot(heights[f - 1] - heights[f + 1], heights[f - res] - heights[f + res]) / (step * 2)
+                  if (slope > 0.38) {
+                    const layer = Math.sin(
+                      heights[f] * 0.25 + 0.014 * x + 0.017 * z + 1.6 * Math.cos(z * 0.031 + x * 0.017)
+                    )
+                    const grain = 0.39 + 0.21 * layer + 0.167 * Math.sin(x * 0.081 - z * 0.052)
+                    const stone =
+                      area === 5 ? blend('#585b68', '#a0856a', grain) : blend('#472f48', '#914957', grain)
+                    c.lerp(stone, smooth(0.38, 1.24, slope))
+                  }
                 }
                 cols.push(c)
               }
@@ -129,17 +172,21 @@ export class Landscape {
                   Math.max(Math.abs(y1 - y2), Math.abs(y3 - y1), Math.abs(y2 - y3)) > 2.98
                 const region = regionAt(x, z)
                 const rock =
-                  region === 1
-                    ? blend('#556485', '#a6bbd2', rng())
-                    : region === 4
-                      ? blend('#494758', '#797168', rng())
-                      : region === 3
-                        ? blend('#615463', '#968986', rng())
-                        : blend('#a55052', '#d37950', rng())
-                if (cliff(y, y1, y2)) k.tri(a, c, b, rock)
+                  region === 5
+                    ? blend('#53646a', '#a3967f', rng())
+                    : region === 6
+                      ? blend('#51384f', '#97555b', rng())
+                      : region === 1
+                        ? blend('#556485', '#a6bbd2', rng())
+                        : region === 4
+                          ? blend('#494758', '#797168', rng())
+                          : region === 3
+                            ? blend('#615463', '#968986', rng())
+                            : blend('#a55052', '#d37950', rng())
+                if (region < 5 && cliff(y, y1, y2)) k.tri(a, c, b, rock)
                 else k.tri(a, c, b, cols[t], cols[t + sz + 1], cols[t + 1])
                 const light = 0.973 + 0.058 * rng()
-                if (cliff(y1, y2, y3)) k.tri(b, c, d, shade(rock, light))
+                if (region < 5 && cliff(y1, y2, y3)) k.tri(b, c, d, shade(rock, light))
                 else
                   k.tri(
                     b,
@@ -196,8 +243,8 @@ export class Landscape {
               const base = r.bridge
                 ? '#555565'
                 : r.dirt
-                  ? ['#c37553', '#b5d1ea', '#d6894c', '#776477', '#ae7755'][r.region]
-                  : ['#554c63', '#626d82', '#73565b', '#414159', '#4b4a56'][r.region]
+                  ? ['#c37553', '#b5d1ea', '#d6894c', '#776477', '#ae7755', '#bd8457', '#a66855'][r.region]
+                  : ['#554c63', '#626d82', '#73565b', '#414159', '#4b4a56', '#555364', '#484355'][r.region]
               const tone = shade(base, 0.997 + 0.006 * Math.sin(p.x * 0.64 + p.z * 0.097))
               const widths = [
                 -w,

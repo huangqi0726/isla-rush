@@ -1,8 +1,24 @@
 import { clamp, smooth, mix, dist, gridKey, type Pair, type Point } from './math'
 import { curve, roadById, Path, navigate, subpath, nearestRoad, type Pose } from './roads'
-import { regionAt } from './world'
+import { regionAt, REGIONS } from './world'
 
-export type WildKind = 'cliff' | 'summit' | 'ice' | 'dune' | 'oasis' | 'city' | 'lake' | 'meadow'
+export type WildKind =
+  | 'cliff'
+  | 'summit'
+  | 'ice'
+  | 'dune'
+  | 'oasis'
+  | 'city'
+  | 'lake'
+  | 'meadow'
+  | 'pasture'
+  | 'dolmen'
+  | 'gorge'
+  | 'orchard'
+  | 'crater'
+  | 'tide'
+  | 'spring'
+  | 'salt'
 export type WildPlace = {
   kind: WildKind
   region: number
@@ -130,8 +146,104 @@ export const wildPlaces = [
     ['κγ', 444, [-1888, 639], [-1951, 662], [-2000, 627], [-2039, 599]],
     ['γδ', 271, [-2070, 724], [-2106, 669], [-2094, 613]]
   ),
+  location(
+    'pasture',
+    '云梢牧场',
+    '沿风车下的小径爬上山脊，穿过白桦和羊群，在花田最上方回望河谷。',
+    -3800,
+    -3150,
+    1.26,
+    190.55,
+    125,
+    ['丘牧', 218, [-3827, -3224], [-3820, -3193]],
+    ['风丘', 696, [-3705, -3067], [-3760, -3101]]
+  ),
+  location(
+    'dolmen',
+    '雾隐石阵',
+    '顺着石柱的阴影驶入高原腹地。山风把雾吹开时，北侧可以望见海岸。',
+    -3590,
+    -3600,
+    -2.051,
+    138.67,
+    146,
+    ['丘瀑', 253, [-3751, -3480], [-3680, -3520], [-3637, -3584]],
+    ['鹿瀑', 523, [-3666, -3844], [-3614, -3771], [-3638, -3674]]
+  ),
+  location(
+    'gorge',
+    '青溪断崖',
+    '沿峡谷西缘绕下草坡，从下方望向三座谷桥。靠近水边时记得提前收油。',
+    -2930,
+    -2300,
+    0.88,
+    24.76,
+    93,
+    ['井坪', 474, [-2994, -2371], [-2959, -2350]],
+    ['井坪', 643, [-3006, -2240], [-2960, -2255]]
+  ),
+  location(
+    'orchard',
+    '长风花台',
+    '沿着成排的紫花下到河谷东岸。傍晚来这里看桥拱间的落日。',
+    -2340,
+    -2420,
+    -1.89,
+    28.24,
+    106,
+    ['涧虹', 92, [-2355, -2503], [-2369, -2463]],
+    ['涧虹', 319, [-2230, -2372], [-2292, -2388]]
+  ),
+  location(
+    'crater',
+    '熔光之巅',
+    '离开火山环道，在黑曜石之间驶向南缘。停在观景架旁，俯看熔岩湖。',
+    3092,
+    2622,
+    0,
+    346.3,
+    87,
+    ['渣焰', 162, [2982, 2626], [3030, 2612]],
+    ['熔渣', 321, [3196, 2640], [3138, 2612]]
+  ),
+  location(
+    'spring',
+    '琥珀涌泉',
+    '循白色蒸汽驶入地热谷，碧蓝泉眼藏在金黄的矿物环中。',
+    2042,
+    2893,
+    0.03,
+    29.8,
+    94,
+    ['泷炽', 371, [2099, 2917], [2065, 2894]],
+    ['泷炽', 553, [1974, 2950], [1996, 2908]]
+  ),
+  location(
+    'salt',
+    '白镜盐湖',
+    '下到平坦的盐壳上，在一望无际的白色湖床拉开直线，回头就能看到火山。',
+    2084,
+    3601,
+    0.671,
+    7.49,
+    251,
+    ['泷洞', 445, [2011, 3268], [2000, 3389], [2044, 3482]],
+    ['洞屿', 434, [1843, 3756], [1924, 3697], [2025, 3673]]
+  ),
+  location(
+    'tide',
+    '双潮沙洲',
+    '循两条潮道之一驶入海湾中央。退潮时沙脊露出，涨潮时涉水会减速。',
+    3227,
+    3598,
+    -2.73,
+    3.86,
+    82,
+    ['烬珠', 670, [2836, 3534], [2904, 3571], [2962, 3557], [3022, 3546], [3072, 3557], [3127, 3578], [3182, 3590]],
+    ['沼滩', 68, [3589, 3601], [3552, 3583], [3492, 3583], [3446, 3567], [3392, 3549], [3340, 3548], [3283, 3565]]
+  ),
 ]
-export const wilderness = Array.from({ length: 5 }, (_, i) => wildPlaces.filter(a => a.region === i))
+export const wilderness = Array.from({ length: REGIONS.length }, (_, i) => wildPlaces.filter(a => a.region === i))
 export const wildAt = (p: Point) => wildPlaces.find(f => f.pose === p)
 export function scenicWeight(p: Point) {
   let f = 0
@@ -183,6 +295,7 @@ export function uplift(
   coast: number
 ) {
   if (road < 2.13) return original
+  if (region >= 5) return original
   for (const site of wilderness[region]) {
     const dx = x - site.pose.x,
       dz = z - site.pose.z,
@@ -227,7 +340,7 @@ export function softenSlopes(grid: {
   const { heights, verge, res, edge, step, shore } = grid
   const byKey = new Map<number, { h: number; w: number; d: number }>()
   for (const place of wildPlaces) {
-    if (place.kind === 'ice' || place.kind === 'lake' || place.kind === 'oasis') continue
+    if (place.region >= 5 || place.kind === 'ice' || place.kind === 'lake' || place.kind === 'oasis') continue
     for (const path of place.paths) {
       const start = path.at(0),
         a = Math.round((start.x + edge) / step),

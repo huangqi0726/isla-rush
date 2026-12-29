@@ -73,7 +73,7 @@ export function placeCampProps(map: ObjectMap) {
       }
     }
     near('marker', 8.4, 1.716, 0.681, 5.262, 0.243)
-    if (kind === 'oasis' || kind === 'lake') {
+    if (kind === 'oasis' || kind === 'lake' || kind === 'tide') {
       for (const distX of [-17, 17]) {
         const centre = offset(pose, pose.h, distX, -3)
         if (terrainY(centre.x, centre.z) < 0.42 || trailDistance(centre.x, centre.z) < 5.8) continue
@@ -95,8 +95,10 @@ export function placeCampProps(map: ObjectMap) {
       near('scope', -5.647, 7.392, 0.726, 2.617, 0.37)
       near('bench', 7.873, 6.445, 1.74, 1.419, 3.241)
       near('wind', -12.631, 3.847, 0.671, 8.346, 2.37)
-      if (kind === 'summit' || kind === 'cliff') near('cairn', 11.927, 11.45, 1.676, 3.21, 0)
-      if (kind === 'meadow' || kind === 'dune') near('tent', -13.611, -5.764, 2.67, 3.33, -1.648)
+      if (kind === 'summit' || kind === 'cliff' || kind === 'crater' || kind === 'dolmen')
+        near('cairn', 11.927, 11.45, 1.676, 3.21, 0)
+      if (kind === 'meadow' || kind === 'dune' || kind === 'pasture' || kind === 'spring')
+        near('tent', -13.611, -5.764, 2.67, 3.33, -1.648)
     }
   }
   return result

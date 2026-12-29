@@ -1,3 +1,4 @@
+import { tideHere } from '../core/outer-islands'
 import * as T from 'three/webgpu'
 import { buildLand, grid } from '../core/land'
 import { setReflections, reflectionMix, reflectionTint } from './enamel'
@@ -322,7 +323,7 @@ export class Sky {
     this.dome.position.copy(camera.position)
     this.stars.position.copy(camera.position)
     this.far.position.set(camera.position.x * 0.85, 0, camera.position.z * 0.85)
-    this.water.position.set(camera.position.x, 0, camera.position.z)
+    this.water.position.set(camera.position.x, tideHere(center, this.climate.hour), camera.position.z)
     const sun = this.sun,
       dir = this.dir.value
     const sx = Math.round(center.x * 4) / 4,

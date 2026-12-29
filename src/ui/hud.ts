@@ -1,3 +1,4 @@
+import { tidalBasin, tideLevel, saltFlat } from '../core/outer-islands'
 import { blockType, districts } from '../core/city'
 import { wildPlaces } from '../core/backcountry'
 import { adventures, journeyGuide, remaining, targetOf } from '../game/journeys'
@@ -26,7 +27,7 @@ const home = `
     <div class="home-tip">${key('W')} 出发 <span>·</span> ${key('A D')} 转向 <span>·</span> ${key('S')} 刹车 <span>·</span> ${key('T')} 观光</div>
   </div>
   <div class="tools home-tools">
-    <button class="passport-tool" data-act="passport">${icon('book')} 公路护照 <span id="collected">0/5</span></button>
+    <button class="passport-tool" data-act="passport">${icon('book')} 公路护照 <span id="collected">0/${REGIONS.length}</span></button>
     ${ctl('tour', 'route', '环岛观光 T')}${ctl('garage', 'garage', '车库 G')}${ctl('sound', 'sound', '声音 V')}${ctl('settings', 'settings', '设置')}
   </div>
 `
@@ -118,7 +119,7 @@ export class Hud {
       for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-act=sound]'))
         btn.innerHTML = icon(this.lastSound ? 'sound' : 'mute')
     }
-    if (sim.intro) put(e.collected, save.stamps.filter(Boolean).length + '/5')
+    if (sim.intro) put(e.collected, save.stamps.filter(Boolean).length + '/' + REGIONS.length)
     if (!sim.driving) return
     this.root.classList.toggle('touring', !!sim.tour)
     show(e['tour-hud'], !!sim.tour)
@@ -129,6 +130,7 @@ export class Hud {
     put(e.location, wild?.name ?? (sim.climate.region === 3 ? districts[blockType(d)] : REGION[district(d.x, d.z)]))
     show(e.altitude, outside)
     if (outside) {
+      const tide = tidalBasin(d.x, d.z) > 0.09
       const surface = d.shallow
         ? '浅水'
         : d.flight
@@ -141,10 +143,22 @@ export class Hud {
                 ? '沙地'
                 : d.surface === 'grass'
                   ? '草地'
-                  : '林土'
+                  : d.surface === 'dirt'
+                    ? dist(d, saltFlat) < 268
+                      ? '盐壳'
+                      : '土路'
+                    : '林土'
       put(
         e.altitude,
-        (wild && Math.abs(d.speed) < 4 ? 'F 观景' : surface) + '   ·   海拔 ' + Math.max(0, Math.round(d.y)) + ' m'
+        (wild && Math.abs(d.speed) < 4 ? 'F 观景' : surface) +
+          '   ·   ' +
+          (tide
+            ? tideLevel(sim.climate.hour) > 0.37
+              ? '涨潮 · 浅水减速'
+              : tideLevel(sim.climate.hour) < 0.11
+                ? '退潮 · 沙脊露出'
+                : '潮道'
+            : '海拔 ' + Math.max(0, Math.round(d.y)) + ' m')
       )
     }
     let speed = sim.speed
@@ -183,21 +197,43 @@ export class Hud {
     show(e['bank-now'], j?.id === 2 && j.found >= 6 && !sim.rewind)
     if (j) {
       const a = adventures[j.id],
-        qty = ['邮戳', '穿旗', '金币', '充能', '萤火'][j.id]
+        qty = ['邮戳', '穿旗', '金币', '充能', '萤火', '风环', '冷却'][j.id]
       html(e.placement, icon('book'))
       put(e['race-title'], a.name)
       const left = j.id === 4 ? j.fuel : remaining(j)
       const amount =
         j.id === 4 ? '余光 ' + left.toFixed(1) + ' s' : j.id === 2 ? '自由寻宝' : km(a.path.length - j.progress)
-      put(e['race-delta'], qty + ' ' + j.found + ' / ' + a.marks.length + '　' + amount)
+      put(
+        e['race-delta'],
+        j.id === 5
+          ? '当前 ' + j.streak + ' 连  ·  最长 ' + j.bestStreak + ' / 11'
+          : j.id === 6
+            ? '热量 ' + Math.round(j.heat) + '%  ·  冷却 ' + j.found + ' / ' + a.marks.length
+            : qty + ' ' + j.found + ' / ' + a.marks.length + '　' + amount
+      )
       e.progress.style.transform =
-        'scaleX(' + clamp(j.id === 4 ? j.fuel / 18 : j.id === 2 ? j.progress : j.progress / a.path.length) + ')'
+        'scaleX(' +
+        clamp(
+          j.id === 6
+            ? j.heat / 100
+            : j.id === 4
+              ? j.fuel / 18
+              : j.id === 2
+                ? j.progress
+                : j.progress / a.path.length
+        ) +
+        ')'
       put(e.timer, left.toFixed(1) + ' s')
-      e.timer.classList.toggle('urgent', left < 6)
+      e.timer.classList.toggle('urgent', left < 6 || (j.id === 6 && j.heat >= 80))
+      e.progress.style.background =
+        j.id === 6 ? (j.heat >= 80 ? '#ff664f' : j.heat >= 50 ? '#ffc843' : '#6de5ff') : ''
       const tip = journeyGuide(j, d)
       put(e['journey-guide'], tip)
       e['journey-guide'].classList.toggle('success', j.hintTime > 0)
-    } else e.timer.classList.remove('urgent')
+    } else {
+      e.timer.classList.remove('urgent')
+      e.progress.style.background = ''
+    }
     if (!race) {
       put(e.lvl, String(Math.floor(save.xp / 1500) + 1).padStart(2, '0'))
       put(e.vehicle, carSpecs[save.model].name)
@@ -280,7 +316,7 @@ export class Hud {
           ? '金币'
           : j.next >= adventures[j.id].marks.length
             ? '终点'
-            : ['邮戳', '旗门', '金币', '充能带', '萤火'][j.id]
+            : ['邮戳', '旗门', '金币', '充能带', '萤火', '风环', '冷却带'][j.id]
         : run && race
           ? run.gate === race.gates.length - 1
             ? '终点'

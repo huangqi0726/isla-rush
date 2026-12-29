@@ -1,24 +1,121 @@
 import { adventures, foundMark, targetOf, outposts } from '../game/journeys'
 import { stunts, zones } from '../game/stunts'
-import { wildAt, blueIce } from '../core/backcountry'
+import { wildAt } from '../core/backcountry'
 import { landmarks } from '../core/places'
 import { roads, type Path } from '../core/roads'
 import { type Point, TAU, randomSeed, clamp, dist } from '../core/math'
 import { EDGE, REGIONS, regionAt } from '../core/world'
+import { tideLevel } from '../core/outer-islands'
 import { coastDistance, terrainY } from '../core/land'
 import { boards, races, ramps, traps } from '../game/data'
 import type { Simulation } from '../game/sim'
+import { atlasPixels, islandArt, relief } from './cartography'
 
 type Ctx = CanvasRenderingContext2D
 const range = EDGE * 2
-const pixels = range / 2
-const colors = [
-  ['#c2ce87', '#adc779', '#94b679', '#81a66a', '#749063'],
-  ['#b0cdd0', '#c6dfe0', '#eef7ee', '#cedfe8', '#a3bed3'],
-  ['#f8d18c', '#efb974', '#e0975e', '#c97551', '#b55842'],
-  ['#90bea2', '#b9b3b7', '#bbbacc', '#aaa7c0', '#9999b3'],
-  ['#92c987', '#76b783', '#58a279', '#518d74', '#3d7b70'],
-] as const
+const density = atlasPixels / range
+const tileRadius=512
+type AtlasHit = {
+  kind: 'event' | 'place' | 'trap' | 'ramp' | 'board'
+  index: number
+  point: Point
+}
+type Disc = Point & { radius:number }
+type Marker = AtlasHit & Disc & { hitRadius:number }
+type MapFrame = Point & { span:number }
+type Caption = [number,number,string]
+const labels:Caption[][]=[
+  [[-605,79,'风帆海岸'],[-180,-428,'琥珀高地'],[353,-267,'绯岩峡谷'],[-79,192,'椰林小镇'],[-257,-51,'青岚山谷'],[9,487,'白沙港']],
+  [[316,-2791,'霜冠之巅'],[-146,-2589,'冰镜湖'],[-61,-1317,'云谷缆车']],
+  [[1796,-183,'赤金盆地'],[1892,266,'月牙绿洲'],[2211,549,'金浪沙脊']],
+  [[-327,1796,'栖町'],[118,1648,'中央站前'],[-315,2252,'港南'],[513,2393,'台场海滨'],[31,1977,'电波塔公园']],
+  [[-1990,-18,'镜湖'],[-2051,562,'云杉花甸'],[-1295,-231,'红杉营地']],
+  [[-3859,-3016,'云梢牧场'],[-3590,-3693,'雾隐石阵'],[-2799,-2712,'青溪河谷'],[-2266,-2303,'长风花台']],
+  [[3092,2179,'熔岩湖'],[2038,2719,'琥珀涌泉'],[2084,3598,'白镜盐湖'],[3226,3802,'双潮沙洲']],
+]
+function hitsLabel(p: Disc,x:number,z:number,w:number,h:number) {
+  return Math.abs(p.x-x)<w*.5+p.radius && Math.abs(p.z-z)<h*.5+p.radius
+}
+
+// Keep the selected island visible even when the player is in its centre.
+function overviewNames(c:Ctx,selection:number,mpp:number,obstacles:Disc[]){
+  const font=clamp(mpp*11.3,177,273)
+  const h=font*1.79
+  c.textAlign='center'
+  c.textBaseline='middle'
+  c.font='900 '+font+'px "Noto SC","Microsoft YaHei",sans-serif'
+  for(const [id,area]of REGIONS.entries()){
+    const chosen=selection===id
+    const w=font*(area.name.length+1.74)
+    const preferred=[0,-258,-121,318,0,-536,190][id]??0
+    const x=area.x
+    const choices=[preferred,preferred-363,preferred+363,0,-483,483].filter(v=>Math.abs(v)<(id>=5?842:560))
+    const dz=choices.find(v=>!obstacles.some(p=>hitsLabel(p,x,area.z+v,w,h)))??preferred
+    const z=area.z+dz
+    c.fillStyle=ink
+    c.beginPath()
+    c.roundRect(x-w*.5,z-h*.5,w,h+font*.124,font*.561)
+    c.fill()
+    c.fillStyle=chosen?area.color:ink
+    c.beginPath()
+    c.roundRect(x-w*.5,z-h*.5,w,h,font*.561)
+    c.fill()
+    c.strokeStyle=chosen?cream:'#fff5da94'
+    c.lineWidth=(chosen?.135:.06)*font
+    c.stroke()
+    dot(c,x-w*.5+font*.558,z,font*.224,chosen?ink:area.color)
+    c.fillStyle=chosen?ink:cream
+    c.fillText(area.name,x+font*.278,z+font*.022)
+  }
+}
+
+// Place captions after the interactive symbols. A title can move slightly
+// along the feature, but may never cover an active marker or leave the sheet.
+function localNames(c:Ctx,frame:MapFrame,region:number,unit:number,discs:Disc[],hour:number) {
+  const font=unit*1.02
+  c.font='900 '+font+'px "Noto SC","Microsoft YaHei",sans-serif'
+  c.textAlign='center'
+  c.textBaseline='middle'
+  c.strokeStyle='#fff3cde8'
+  c.lineWidth=font*.203
+  c.fillStyle='#3b3042'
+  const written:{x:number;z:number;w:number}[]=[]
+  for(const [x,anchor,title]of labels[region]??[]){
+    const text=title==='双潮沙洲'?title+(tideLevel(hour)>.3?' · 涉水':' · 浅滩'):title
+    const w=font*(text.length+.297)
+    if(Math.abs(x-frame.x)+w*.5>frame.span*.489)continue
+    for(const offset of [0,1.41,-1.41,2.76,-2.76]){
+      const z=anchor+offset*font
+      if(z-frame.z>frame.span*.401||z-frame.z< -frame.span*.404)continue
+      if(discs.some(p=>hitsLabel(p,x,z,w,font*1.54)))continue
+      if(written.some(p=>Math.abs(x-p.x)<(w+p.w)*.5&&Math.abs(z-p.z)<font*1.47))continue
+      c.strokeText(text,x,z)
+      c.fillText(text,x,z)
+      written.push({x,z,w})
+      break
+    }
+  }
+}
+
+function markerPosition(p:Point,radius:number,frame:MapFrame,unit:number,reserved:Disc[]):Point {
+  const room=(x:number,z:number)=>{
+    const u=(x-frame.x)/frame.span,v=(z-frame.z)/frame.span
+    if(Math.max(Math.abs(u),Math.abs(v))+radius/frame.span>.49)return false
+    if(v<-.374&&(u<-.215||u>.36))return false
+    if(v>.408&&Math.abs(u)<.392)return false
+    return reserved.every(m=>(m.x-x)**2+(m.z-z)**2>(radius+m.radius+unit*.158)**2)
+  }
+  if(room(p.x,p.z))return p
+  for(let i=2;i<=10;i++){
+    const r=i*.434*unit
+    for(let j=0;j<12;j++){
+      const a=j*TAU/12
+      const x=p.x+r*Math.cos(a),z=p.z+r*Math.sin(a)
+      if(room(x,z))return {x,z}
+    }
+  }
+  return p
+}
 const strokeCache = new WeakMap<Path, Path2D>()
 const sea = '#438eaa',
   ink = '#302844',
@@ -99,6 +196,9 @@ function target(c: Ctx, q: Point, size: number) {
 }
 export class Atlas {
   page = document.createElement('canvas')
+  private tile=document.createElement('canvas')
+  private tileCenter:Point={x:Infinity,z:Infinity}
+  private markers: Marker[]=[]
   selection = 0
   region = 0
   overview = false
@@ -121,51 +221,12 @@ export class Atlas {
   last = 0
   constructor(mini: HTMLCanvasElement) {
     this.mini = mini
-    this.page.width = this.page.height = pixels
+    this.page.width = this.page.height = atlasPixels
+    this.tile.width=this.tile.height=tileRadius*2*density
     const c = this.page.getContext('2d')!,
       rng = randomSeed(761)
-    c.setTransform(0.5, 0, 0, 0.5, pixels / 2, pixels / 2)
-    c.fillStyle = sea
-    c.fillRect(-EDGE, -EDGE, range, range)
-    const cell = 6
-    for (let z = -EDGE; z < EDGE; z += cell)
-      for (let x = -EDGE; x < EDGE; x += cell) {
-        const coast = coastDistance(x, z)
-        if (coast < -96) continue
-        const h = terrainY(x, z),
-          id = regionAt(x, z)
-        const band =
-          id === 1
-            ? Math.floor(h / 42)
-            : id === 2
-              ? Math.floor((h - 8) / 6)
-              : id === 3
-                ? Math.max(Math.abs(x), Math.abs(z - 1940)) < 610
-                  ? 2
-                  : 0
-                : Math.floor(h / 11)
-        const east =
-          id === 0 &&
-          x + Math.cos(0.021 * z) * 27 + Math.sin(0.051 * z + 0.031 * x) * 14 + Math.cos(0.149 * z) * 5 >
-            226 - z * 0.178
-        c.fillStyle =
-          id === 1 && blueIce(x, z) < 64
-            ? '#67b8d8'
-            : coast < -44
-              ? '#4699af'
-              : coast < -17
-                ? '#53afbb'
-                : coast < -4
-                  ? '#79ccbf'
-                  : coast < 3
-                    ? '#fff8d7'
-                    : coast < 14
-                      ? '#e9c88c'
-                      : east
-                        ? ['#d88e6a', '#c47a60', '#ba6553', '#a2544e'][clamp(Math.floor(h / 12), 0, 3)]
-                        : colors[id][clamp(band, 0, 4)]
-        c.fillRect(x, z, cell, cell)
-      }
+    c.setTransform(density, 0, 0, density, atlasPixels / 2, atlasPixels / 2)
+    relief(c)
     for (let i = 0; i < 27640; i++) {
       const x = rng() * range - EDGE,
         z = rng() * range - EDGE
@@ -286,9 +347,10 @@ export class Atlas {
       c.quadraticCurveTo(x, z - 25, x - 41, z)
       c.fill()
     }
+    islandArt(c)
     c.strokeStyle = '#fff1c72b'
     c.lineWidth = 1.2
-    for (let i = -21; i <= 21; i++) {
+    for (let i = -Math.floor(EDGE / 150); i <= EDGE / 150; i++) {
       c.beginPath()
       c.moveTo(i * 150, -EDGE)
       c.lineTo(i * 150, EDGE)
@@ -312,167 +374,190 @@ export class Atlas {
     const { x, z, span } = this.frame
     return { x: x + (u - 0.5) * span, z: z + (v - 0.5) * span }
   }
+  // Use the same map-space positions for mouse, touch and the painted symbols.
+  pick(p:Point):AtlasHit|undefined {
+    let hit:Marker|undefined,score=Infinity
+    for(const m of this.markers){
+      const d=dist(m,p)
+      if(d<=m.hitRadius && d<score){
+        hit=m
+        score=d
+      }
+    }
+    return hit??this.markers.find(m=>dist(m.point,p)<m.hitRadius*.354)
+  }
   base(c: Ctx) {
     c.drawImage(this.page, -EDGE, -EDGE, range, range)
   }
+  // A 384px crop is enough for a full turn at top speed. Refresh the crop only
+  // when the radar nears its edge, rather than sampling the entire atlas each frame.
+  private radarBase(c:Ctx,p:Point,radius:number) {
+    const mid=this.tileCenter
+    if(Math.max(Math.abs(p.x-mid.x),Math.abs(p.z-mid.z))+radius+2>=tileRadius){
+      mid.x=Math.round(p.x/8)*8
+      mid.z=Math.round(p.z/8)*8
+      const tile=this.tile.getContext('2d')!,w=this.tile.width
+      tile.fillStyle=sea
+      tile.fillRect(0,0,w,w)
+      tile.drawImage(this.page,(mid.x+EDGE-tileRadius)*density,(mid.z+EDGE-tileRadius)*density,w,w,0,0,w,w)
+    }
+    c.drawImage(this.tile,mid.x-tileRadius,mid.z-tileRadius,tileRadius*2,tileRadius*2)
+  }
   paint(sim: Simulation, canvas: HTMLCanvasElement) {
-    const index = this.selection,
-      r = this.exhibit || this.challenges || this.overview ? undefined : races[index]
-    this.displayAll = !!r && r.path.points.some(p => !this.contains(p))
-    const { x, z, span } = this.frame
-    const c = canvas.getContext('2d')!,
-      s = canvas.width / span
-    c.setTransform(s, 0, 0, s, canvas.width / 2 - x * s, canvas.height / 2 - z * s)
-    c.lineCap = 'round'
-    c.lineJoin = 'round'
+    this.markers.length=0
+    const index=this.selection
+    const race=this.exhibit||this.challenges||this.overview?undefined:races[index]
+    this.displayAll=!!race&&race.path.points.some(p=>!this.contains(p))
+    const frame=this.frame,{x,z,span}=frame
+    const c=canvas.getContext('2d')!,s=canvas.width/span
+    const mpp=span/(canvas.clientWidth||canvas.width*.5)
+    c.setTransform(s,0,0,s,canvas.width*.5-x*s,canvas.height*.5-z*s)
+    c.lineCap='round'
+    c.lineJoin='round'
     this.base(c)
-    if (this.overview || this.displayAll) {
-      if (sim.nav && this.overview) {
-        stroke(c, sim.nav.route, ink, 58)
-        stroke(c, sim.nav.route, cyan, 32)
+    if(this.overview||this.displayAll){
+      const size=clamp(8*mpp,119,173)
+      const blocked:Disc[]=[{x:sim.car.x,z:sim.car.z,radius:size*1.32}]
+      if(sim.nav&&this.overview){
+        stroke(c,sim.nav.route,ink,66)
+        stroke(c,sim.nav.route,cyan,35)
+        blocked.push({...sim.nav.point,radius:size})
       }
-      if (r) {
-        stroke(c, r.path, ink, 67)
-        stroke(c, r.path, r.color, 43)
-        flag(c, r.spawn, 109, r.color, true)
-        if (!r.circuit) target(c, r.path.points.at(-1)!, 93)
+      if(race){
+        stroke(c,race.path,ink,76)
+        stroke(c,race.path,race.color,49)
+        blocked.push({...race.spawn,radius:1.6*size})
+        if(!race.circuit)blocked.push({...race.path.points.at(-1)!,radius:size})
       }
-      c.textAlign = 'center'
-      c.textBaseline = 'middle'
-      for (const [id, area] of REGIONS.entries()) {
-        const x = area.x,
-          y = area.z + (id === 1 ? -243 : id === 3 ? 318 : 0)
-        const chosen = this.overview && id === this.region
-        const w = chosen ? 1020 : 969
-        c.fillStyle = ink
-        c.beginPath()
-        c.roundRect(x - w / 2, y - 153, w, 349, 102)
-        c.fill()
-        if (chosen) {
-          c.strokeStyle = cream
-          c.lineWidth = 26
-          c.stroke()
-        }
-        c.fillStyle = chosen ? area.color : ink
-        c.beginPath()
-        c.roundRect(x - w / 2 + 17, y - 143, w - 34, 293, 84)
-        c.fill()
-        c.fillStyle = chosen ? ink : cream
-        c.font = '900 170px "Noto SC",sans-serif'
-        c.fillText(area.name, x, y + 1)
-      }
-      player(c, sim.car, sim.car.h, 103)
+      overviewNames(c,this.overview?this.region:-1,mpp,blocked)
+      if(race){
+        flag(c,race.spawn,size,race.color,true)
+        if(!race.circuit)target(c,race.path.points.at(-1)!,size)
+      }else if(sim.nav)target(c,sim.nav.point,size)
+      player(c,sim.car,sim.car.h,size)
       return
     }
-    if (r) {
-      stroke(c, r.path, '#312540', 29)
-      stroke(c, r.path, r.color, 19)
-      const pts = r.path
-      for (let i = 123; i < pts.length; i += 124) {
-        const p = pts.at(i)
+
+    const unit=clamp(12.8*mpp,span*.0207,span*.031)
+    const reserved:Disc[]=[{x:sim.car.x,z:sim.car.z,radius:unit*1.098}]
+    if(race){
+      stroke(c,race.path,'#312540',unit*.815)
+      stroke(c,race.path,race.color,unit*.522)
+      for(let i=unit*3.53;i<race.path.length;i+=unit*3.53){
+        const p=race.path.at(i)
         c.save()
-        c.translate(p.x, p.z)
+        c.translate(p.x,p.z)
         c.rotate(p.h)
+        c.scale(unit,unit)
         c.beginPath()
-        c.moveTo(-6, 6)
-        c.lineTo(0, -5)
-        c.lineTo(6, 6)
-        c.strokeStyle = '#392b41'
-        c.lineWidth = 4
+        c.moveTo(-.183,.147)
+        c.lineTo(0,-.167)
+        c.lineTo(.183,.147)
+        c.strokeStyle='#392b41'
+        c.lineWidth=.107
         c.stroke()
         c.restore()
       }
-      if (!r.circuit) target(c, r.path.points.at(-1)!, 26)
-    } else if (sim.nav) {
-      stroke(c, sim.nav.route, '#24243e', 24)
-      stroke(c, sim.nav.route, '#74f9ed', 14)
+      if(!race.circuit){
+        const end=race.path.points.at(-1)!
+        target(c,end,unit*.826)
+        reserved.push({...end,radius:unit*.854})
+      }
+    }else if(sim.nav){
+      stroke(c,sim.nav.route,'#24243e',unit*.696)
+      stroke(c,sim.nav.route,cyan,unit*.41)
     }
-    c.textAlign = 'center'
-    c.textBaseline = 'middle'
-    const labels: [number, number, string][] = [
-      [-605, 79, '风帆海岸'],
-      [-180, -428, '琥珀高地'],
-      [353, -267, '绯岩峡谷'],
-      [-79, 192, '椰林小镇'],
-      [-257, -51, '青岚山谷'],
-      [9, 487, '白 沙 港'],
-    ]
-    c.font = '900 31px "Noto SC",sans-serif'
-    c.fillStyle = '#37293f'
-    if (!this.region)
-      for (const [x, z, txt] of labels) {
-        c.strokeStyle = '#f8edcbad'
-        c.lineWidth = 6
-        c.strokeText(txt, x, z)
-        c.fillText(txt, x, z)
+    const add=(kind:AtlasHit['kind'],point:Point,index:number,r:number)=>{
+      if(!this.contains(point))return
+      const radius=r*unit
+      const pos=markerPosition(point,radius,frame,unit,reserved)
+      const marker={kind,index,point,x:pos.x,z:pos.z,radius,hitRadius:Math.max(radius*1.21,unit*.81)}
+      reserved.push(marker)
+      this.markers.push(marker)
+    }
+    // Allocate the symbols in a stable order so changing the selection never
+    // makes an adjacent target jump away from the pointer.
+    if(this.challenges){
+      for(const zone of zones){
+        if(!this.contains(zone.path.at(0)))continue
+        stroke(c,zone.path,ink,unit*.667)
+        stroke(c,zone.path,'#ca82ea',unit*.413)
       }
-    boards.forEach((q, i) => {
-      if (!sim.save.boards[i]) dot(c, q.x, q.z, 9, '#ffeb5c', ink, 4)
-    })
-    traps.forEach(t => {
-      dot(c, t.pose.x, t.pose.z, 22, '#46aaf0', ink, 4)
-      c.fillStyle = '#fff0ce'
-      c.fillRect(t.pose.x - 13, t.pose.z - 7, 26, 15)
-      dot(c, t.pose.x, t.pose.z, 6, ink)
-    })
-    ramps.forEach(([p]) => {
-      dot(c, p.x, p.z, 22, '#f47c47', ink, 4)
-      c.fillStyle = cream
-      c.beginPath()
-      c.moveTo(p.x - 13, p.z + 7)
-      c.lineTo(p.x + 11, p.z - 9)
-      c.lineTo(p.x + 11, p.z + 7)
-      c.fill()
-    })
-    if (this.challenges) {
-      for (const z of zones) {
-        stroke(c, z.path, ink, 23)
-        stroke(c, z.path, '#ca82ea', 14)
-      }
-      stunts.forEach((a, i) => {
-        const p = a.pose
-        if (this.pin === p) dot(c, p.x, p.z, 61, '#fff7d085', cream, 6)
-        dot(c, p.x, p.z, 35, a.color, ink, 5)
-        c.fillStyle = ink
-        c.font = '900 37px Arial'
-        c.fillText(String(i + 1), p.x, p.z + 3)
-      })
-    } else if (this.exhibit) {
-      landmarks.forEach((a, i) => {
-        const site = wildAt(a.pose)
-        if (!!site !== this.wild || !this.contains(a.pose)) return
-        if (site) {
-          for (const path of site.paths) {
-            stroke(c, path, '#544138bc', 19)
-            c.setLineDash([14, 19])
-            stroke(c, path, '#fff4a6', 9)
+      stunts.forEach((a,i)=>add('place',a.pose,i,1.19))
+    }else if(this.exhibit){
+      landmarks.forEach((a,i)=>{
+        const site=wildAt(a.pose)
+        if(!!site!==this.wild||!this.contains(a.pose))return
+        if(site){
+          for(const path of site.paths){
+            stroke(c,path,'#544138bc',unit*.441)
+            c.setLineDash([unit*.35,unit*.37])
+            stroke(c,path,'#fff4a6',unit*.214)
             c.setLineDash([])
           }
         }
-        const p = a.pose,
-          v = sim.save.visited[i],
-          accent = v ? '#82f0c4' : '#ffdc57',
-          sel = this.pin === a.pose
-        if (sel) dot(c, p.x, p.z, 65, '#fff3cb66', cream, 7)
-        dot(c, p.x, p.z + 5, 40, ink)
-        dot(c, p.x, p.z, 40, accent, ink, 5)
-        c.fillStyle = ink
-        c.font = '900 42px Arial'
-        c.fillText(String(i + 1), p.x, p.z + 3)
+        add('place',a.pose,i,1.19)
       })
-    } else
-      races.forEach(
-        (event, i) =>
-          event.region === this.region &&
-          flag(c, event.spawn, i === index ? 46 : 36, event.color, i === index, sim.save.medals[i] > 0)
-      )
-    if (
-      this.pin &&
-      !(this.challenges && stunts.some(a => this.pin === a.pose)) &&
-      !landmarks.some(a => this.pin === a.pose)
-    )
-      target(c, this.pin, 39)
-    player(c, sim.car, sim.car.h, 29)
+    }else races.forEach((r,i)=>add('event',r.spawn,i,1.26))
+    if(!this.challenges){
+      traps.forEach((a,i)=>add('trap',a.pose,i,.663))
+      ramps.forEach(([p],i)=>add('ramp',p,i,.663))
+    }
+    boards.forEach((a,i)=>{if(!sim.save.boards[i])add('board',a,i,.329)})
+    const pinned=this.pin&&!this.markers.some(m=>m.kind==='place'&&m.point===this.pin)
+    if(this.pin&&pinned)reserved.push({...this.pin,radius:unit})
+    localNames(c,frame,this.region,unit,reserved,sim.climate.hour)
+
+    for(const m of this.markers){
+      if(dist(m,m.point)<.01)continue
+      c.beginPath()
+      c.moveTo(m.point.x,m.point.z)
+      c.lineTo(m.x,m.z)
+      c.strokeStyle=cream
+      c.lineWidth=unit*.17
+      c.stroke()
+      c.strokeStyle=ink
+      c.lineWidth=unit*.08
+      c.stroke()
+      dot(c,m.point.x,m.point.z,unit*.129,ink)
+    }
+    for(const m of this.markers){
+      const i=m.index
+      switch(m.kind){
+        case 'event':
+          flag(c,m,i===index?unit*1.17:unit,races[i].color,i===index,sim.save.medals[i]>0)
+          break
+        case 'place':{
+          const color=this.challenges?stunts[i].color:sim.save.visited[i]?'#82f0c4':'#ffdc57'
+          if(this.pin===m.point)dot(c,m.x,m.z,unit*1.58,'#fff3cb88',cream,unit*.139)
+          dot(c,m.x,m.z+unit*.112,unit*1.041,ink)
+          dot(c,m.x,m.z,unit,color,ink,unit*.137)
+          c.fillStyle=ink
+          c.font='900 '+unit*1.056+'px Arial,sans-serif'
+          c.fillText(String(i+1),m.x,m.z+unit*.068)
+          break
+        }
+        case 'trap':
+          dot(c,m.x,m.z,m.radius,'#46aaf0',ink,unit*.107)
+          c.fillStyle=cream
+          c.fillRect(m.x-unit*.377,m.z-unit*.22,unit*.754,unit*.44)
+          dot(c,m.x,m.z,unit*.17,ink)
+          break
+        case 'ramp':
+          dot(c,m.x,m.z,m.radius,'#f47c47',ink,unit*.107)
+          c.fillStyle=cream
+          c.beginPath()
+          c.moveTo(m.x-unit*.387,m.z+unit*.222)
+          c.lineTo(m.x+unit*.313,m.z-unit*.289)
+          c.lineTo(m.x+unit*.313,m.z+unit*.222)
+          c.fill()
+          break
+        case 'board':
+          dot(c,m.x,m.z,m.radius,'#ffeb5c',ink,unit*.102)
+      }
+    }
+    if(this.pin&&pinned)target(c,this.pin,unit)
+    player(c,sim.car,sim.car.h,unit*.841)
   }
   radar(sim: Simulation, now: number) {
     if (now - this.last < 34) return
@@ -480,7 +565,8 @@ export class Atlas {
     const d = sim.car,
       c = this.mini.getContext('2d')!,
       r = this.mini.width / 2
-    const mapScale = (1 / (202 + sim.speed * 0.31)) * r
+    const radius=202+sim.speed*.31
+    const mapScale = r/radius
     c.setTransform(1, 0, 0, 1, 0, 0)
     c.clearRect(0, 0, r * 2, r * 2)
     c.save()
@@ -495,7 +581,7 @@ export class Atlas {
     c.translate(-d.x, -d.z)
     c.lineCap = 'round'
     c.lineJoin = 'round'
-    this.base(c)
+    this.radarBase(c,d,radius)
     if (sim.journey) {
       const j = sim.journey,
         spec = adventures[j.id]
@@ -505,8 +591,8 @@ export class Atlas {
         flag(c, spec.end, 18, '#f9f394', false)
       }
       for (const [i, q] of spec.marks.entries()) {
-        if (foundMark(j, i) || i < j.next) continue
-        dot(c, q.x, q.z, j.id === 2 ? 9.6 : 7.89, '#ffda50', ink, 2.8)
+        if (foundMark(j, i) || i < j.next || dist(q,d)>radius+14) continue
+        dot(c, q.x, q.z, j.id === 2 ? 9.6 : 7.89, j.id===6?'#6cecfa':j.id===5?'#64ffcf':'#ffda50', ink, 2.8)
       }
       target(c, targetOf(j, d), 17)
     } else if (sim.race && sim.run) {
@@ -523,18 +609,19 @@ export class Atlas {
         target(c, sim.nav.point, 24)
       }
       boards.forEach((q, i) => {
-        if (!sim.save.boards[i]) dot(c, q.x, q.z, 6, '#ffe860', ink, 2.51)
+        if (!sim.save.boards[i]&&dist(q,d)<radius+12) dot(c, q.x, q.z, 6, '#ffe860', ink, 2.51)
       })
       for (const z of zones) {
+        if(dist(d,z.path.at(0))>radius+z.path.length+11)continue
         stroke(c, z.path, '#704e92', 19)
         stroke(c, z.path, '#e4a0ff', 10)
       }
-      for (const trap of traps) dot(c, trap.pose.x, trap.pose.z, 11, '#58beff', ink, 3)
-      for (const [p] of ramps) dot(c, p.x, p.z, 11, '#ff8456', ink, 3)
+      for (const trap of traps)if(dist(d,trap.pose)<radius+14)dot(c, trap.pose.x, trap.pose.z, 11, '#58beff', ink, 3)
+      for (const [p] of ramps)if(dist(d,p)<radius+14) dot(c, p.x, p.z, 11, '#ff8456', ink, 3)
       for (let i = 0; i < landmarks.length; i++)
-        if (!sim.save.visited[i]) dot(c, landmarks[i].pose.x, landmarks[i].pose.z, 8, cream, ink, 2.54)
+        if (!sim.save.visited[i]&&dist(d,landmarks[i].pose)<radius+12) dot(c, landmarks[i].pose.x, landmarks[i].pose.z, 8, cream, ink, 2.54)
       for (const [i, p] of outposts.entries()) {
-        if (dist(p, d) > 238) continue
+        if (dist(p, d) > radius+18) continue
         dot(c, p.x, p.z, 13.27, REGIONS[i].color, ink, 3)
         c.save()
         c.translate(p.x, p.z)
@@ -546,6 +633,7 @@ export class Atlas {
         c.restore()
       }
       for (const race of races) {
+        if(dist(race.spawn,d)>radius*1.18)continue
         c.save()
         c.translate(race.spawn.x, race.spawn.z)
         c.rotate(d.h)

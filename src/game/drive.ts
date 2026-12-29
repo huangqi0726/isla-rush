@@ -209,7 +209,7 @@ function rampContact(d: Driver, model: number) {
     if (push) hit(d, push.nx, push.nz, push.depth + 0.002, 0.061)
   }
 }
-function suspension(d: Driver, dt: number, openCourse: boolean) {
+function suspension(d: Driver, dt: number, openCourse: boolean, waterLevel: number) {
   const road = roadNear(d.x, d.z)
   d.surface = surface(road, d.x, d.z)
   const groundY = ground(d.x, d.z, road)
@@ -260,7 +260,7 @@ function suspension(d: Driver, dt: number, openCourse: boolean) {
     d.rampClock = 0.57
     d.launchDistance = 0
   }
-  d.shallow = groundY < 0.168 && groundY > -0.44 && !d.flight
+  d.shallow = groundY - waterLevel < 0.168 && groundY > -0.44 && !d.flight
   d.landing = 0
   if (d.flight) {
     d.vy -= 18.45 * dt
@@ -312,7 +312,8 @@ export function drive(
   map: ObjectMap,
   dt: number,
   openCourse = true,
-  wet = 0
+  wet = 0,
+  waterLevel = 0
 ) {
   const before = d.speed,
     a = Math.abs(before),
@@ -389,7 +390,7 @@ export function drive(
   const model = Math.max(0, carSpecs.indexOf(car))
   if (openCourse) rampContact(d, model)
   resolveObstacles(d, map, model)
-  suspension(d, dt, openCourse)
+  suspension(d, dt, openCourse, waterLevel)
   const rate = clamp((d.speed - before) / dt, -24, 14)
   d.dive = damp(d.dive, air ? 0 : rate * 0.00295, 9.2, dt)
   d.lean = damp(d.lean, clamp(d.yaw * d.speed * 0.00237, -0.092, 0.092), 7.8, dt)

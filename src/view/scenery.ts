@@ -1,3 +1,6 @@
+import { highlandMotion, highlandModels } from './highlands'
+import { calderaModels, calderaScene } from './caldera'
+import { geyserScene } from './geysers'
 import * as T from 'three/webgpu'
 import { randomSeed, dist, type Point } from '../core/math'
 import { windSites } from '../core/places'
@@ -44,6 +47,9 @@ export class Scenery {
   commuter: ReturnType<typeof transit>
   lifts = aerialLifts()
   waterSites = lakes()
+  geothermal = geyserScene()
+  volcano = calderaScene()
+  windmills: ReturnType<typeof highlandMotion>
   dioramas: ReturnType<typeof vintages>
   trails: ReturnType<typeof camps>
   t = 0
@@ -52,6 +58,8 @@ export class Scenery {
     public scene: T.Scene,
     public map: ObjectMap
   ) {
+    this.windmills = highlandMotion(map.props)
+    this.objects.push(...this.windmills.objects, ...this.volcano.objects, ...this.geothermal.objects)
     this.commuter = transit(map)
     this.objects.push(...this.commuter.objects)
     this.trails = camps(map)
@@ -64,20 +72,42 @@ export class Scenery {
     this.life = new Life(scene)
     const city = metroProps(),
       local = localModels(),
-      market = streetDetails()
+      market = streetDetails(),
+      dale = highlandModels(),
+      ember = calderaModels()
     const meshes: Record<string, import('./kit').Kit> = Object.assign(
         templates(),
         terrainProps(),
         outposts(),
         city.kit,
         local.kit,
-        market.kit
+        market.kit,
+        dale.kit,
+        ember.kit
       ),
       foliage = grassMaterial()
     for (let i = 0; i < 5; i++) meshes['shop' + i] = shop(i)
     meshes.parasol = parasol()
     this.ferris = wheel()
     this.objects.push(this.ferris.wheel)
+    const viewRanges: Record<string, number> = {
+      daleMill: 480,
+      daleStones: 442,
+      daleBarn: 360,
+      daleCottage: 304,
+      daleCypress: 217,
+      daleBeech: 241,
+      daleRock: 138,
+      daleFlowers: 86,
+      daleSheep: 149,
+      daleHay: 163,
+      basaltCrown: 499,
+      cinderRock: 194,
+      pumiceGrass: 82,
+      sulphur: 162,
+      emberLodge: 336,
+      emberPalm: 221,
+    }
     for (const [name, kit] of Object.entries(meshes)) {
       const grass = name.endsWith('rass'),
         small = ['flower', 'bush', 'yucca', 'marker', 'cone'].includes(name)
@@ -113,14 +143,20 @@ export class Scenery {
       const b = new Batch(
         kit.geometry(),
         grass ? foliage : solids,
-        range,
-        !grass && (!marketKinds.has(name) || parked(name) || name === 'parasolSet'),
+        viewRanges[name] ?? range,
+        !grass && name !== 'daleFlowers' && (!marketKinds.has(name) || parked(name) || name === 'parasolSet'),
         true
       )
       if (softKinds.has(name)) this.dynamic.push(b)
       this.batches.set(name, b)
     }
-    for (const [name, kit] of Object.entries({ ...city.emission, ...local.emission, ...market.emission })) {
+    for (const [name, kit] of Object.entries({
+      ...city.emission,
+      ...local.emission,
+      ...market.emission,
+      ...dale.emission,
+      ...ember.emission,
+    })) {
       const material = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })
       this.batches.set(
         name + '-lit',
@@ -173,6 +209,18 @@ export class Scenery {
       bush: 2.87,
       flower: 2.97,
       mesa: 9.86,
+      daleBeech: 5.23,
+      daleCypress: 2.81,
+      daleSheep: 1.81,
+      daleRock: 2.1,
+      daleHay: 3.1,
+      daleBarn: 11,
+      daleMill: 8.41,
+      daleCottage: 10,
+      emberPalm: 3.61,
+      cinderRock: 3.07,
+      sulphur: 2.23,
+      emberLodge: 11,
     }
     let id = 0
     for (const p of map.props) {
@@ -289,6 +337,9 @@ export class Scenery {
     this.waterSites.update(this.t, p)
     this.dioramas.update(p, this.t, windStrength.value)
     this.trails.update(p, this.t)
+    this.windmills.update(this.t, p)
+    this.volcano.update(this.t, p)
+    this.geothermal.update(this.t, p)
     for (const [name, b] of this.batches) {
       if (name.startsWith('kanban-')) (b.material as T.MeshBasicMaterial).color.setScalar(0.853 + night * 0.473)
       if (name.startsWith('display-')) (b.material as T.MeshBasicMaterial).color.setScalar(0.632 + night * 0.489)

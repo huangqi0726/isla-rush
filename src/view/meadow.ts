@@ -120,6 +120,7 @@ export class Meadow {
         const region = district(x, z)
         if (
           region === 6 ||
+          region === 11 ||
           (region === 8 &&
             scenicWeight({ x, z }) < 0.22 &&
             !(Math.abs(x) < 126 && Math.abs(z - 1940) < 126 && Math.min(Math.abs(x), Math.abs(z - 1940)) > 16)) ||
@@ -132,15 +133,19 @@ export class Meadow {
           ? 3
           : region === 4 || region === 9 || region === 8
             ? 2
-            : region === 1
-              ? field > 0.085
-                ? 0
-                : 2
-              : region === 3
-                ? field > 0.109
-                  ? 1
-                  : 0
+            : region === 10
+              ? field > 0.134
+                ? 1
                 : 0
+              : region === 1
+                ? field > 0.085
+                  ? 0
+                  : 2
+                : region === 3
+                  ? field > 0.109
+                    ? 1
+                    : 0
+                  : 0
         const scale = (0.52 + rnd * 0.661 + field * 0.174) * smooth(0.877, 2.66, margin) + 0.31
         const fade = smooth(radius ** 2, (radius * 0.599) ** 2, delta)
         const width = clamp((margin - 0.225) / 1.66, 0.182, 1.05)
