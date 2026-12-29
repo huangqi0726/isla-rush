@@ -20,6 +20,8 @@
 
 霓湾市的站前建筑和斜向斑马线借鉴了[东京官方旅游指南中的涩谷站前](https://www.gotokyo.org/en/destinations/western-tokyo/shibuya/index.html)。高架下的窄店面、灯笼和暖帘参考[新桥与汐留的街区资料](https://www.gotokyo.org/en/destinations/central-tokyo/shiodome-and-shimbashi/index.html)及[东京横丁指南](https://www.gotokyo.org/en/story/guide/drink-and-dine-like-a-local-a-guide-to-exploring-yokocho-alleyways/index.html)。街道、站台、店面、招牌和广告均为游戏重新设计的内容。游戏采用虚构的城市路网。
 
-地图和护照封面的五张图片直接来自实机。进入[同机位对照](compare/index.html)可以切换场景，查看改动前后的差别。
+岚川高原在长直道边种成排的柏树，用紫花和金色麦田标出山势。三个不同颜色的桥拱横跨河谷，牧场布置红顶谷仓、石头小屋和转动的磨坊。烬潮火山用深色岩柱衬托熔岩裂纹，山脚的彩池和盐床以浅蓝、硫黄和乳白色区分。涨潮时沙脊被水覆盖，红绿浮标保留通行方向。
+
+地图和护照的七张地区封面直接取自实机。打开 [实拍图库](gallery) 可在仓库里浏览图片。要操作同机位对比滑块，先下载源码，再从本机打开 `docs/compare/index.html`。
 
 电台与预览片使用本项目此前通过 Sound 生成的原创配乐《Tangerine》。车辆与环境音效由 Web Audio 实时合成。
