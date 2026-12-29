@@ -1,4 +1,14 @@
-import { clamp, damp, randomSeed } from '../core/math'
+import { clamp, damp, randomSeed, type Point } from '../core/math'
+import {
+  collisionMaterial,
+  impactLevel,
+  impactPan,
+  materials,
+  renderImpact,
+  scrapeLevel,
+  type Material,
+} from './contact-feedback'
+import type { Driver } from './drive'
 import {
   bridgePanel,
   contactSound,
@@ -13,6 +23,7 @@ import {
 } from './ambience'
 import type { Cue, Simulation } from './sim'
 
+const hitLength = 0.296
 /** A fixed set of audio-rate sources. Motion controls just smooth their parameters. */
 function createMix(ac: AudioContext) {
   const gain = (v: number) => {
@@ -78,7 +89,16 @@ function createMix(ac: AudioContext) {
   }
   const water = pan(),
     train = pan(),
-    vent = pan()
+    vent = pan(),
+    contact = pan()
+  const strikes = new Map<Material, AudioBuffer>()
+  // All resonances are below 1.1 kHz. Five 24 kHz clips take less than
+  // 140 KiB and never need synthesis during a collision.
+  for (const kind of Object.keys(materials) as Material[]) {
+    const sound = ac.createBuffer(1, 24000 * hitLength, 24000)
+    renderImpact(sound.getChannelData(0), 24000, kind)
+    strikes.set(kind, sound)
+  }
   const band = (source: AudioNode, hz: number, q: number, out: AudioNode = world) => {
     const filter = ac.createBiquadFilter(),
       level = gain(0)
@@ -96,6 +116,9 @@ function createMix(ac: AudioContext) {
     master,
     world,
     noise,
+    strikes,
+    contact,
+    friction: band(grit, 720, 1.07, contact),
     motor: motor.gain,
     cutoff: exhaust.frequency,
     intake: intake.gain,
@@ -134,6 +157,11 @@ export class AudioEngine {
   private lastHorn = -1
   private lastShift = -1
   private lastSeam = -1
+  private lastHit = -1
+  private previousHit = 0
+  private rubbing = false
+  private right?: Point
+  private targets = new WeakMap<AudioParam, number>()
   private gear = 0
   private deck = 0
   private trainRange = 152
@@ -204,7 +232,7 @@ export class AudioEngine {
     void this.ctx?.close().catch(() => {})
     this.ctx = this.mix = undefined
     this.model = -1
-    this.lastHorn = this.lastShift = this.lastSeam = -1
+    this.lastHorn = this.lastShift = this.lastSeam = this.lastHit = -1
   }
   private play(
     source: AudioScheduledSourceNode,
@@ -212,15 +240,18 @@ export class AudioEngine {
     length: number,
     peak: number,
     filter?: BiquadFilterNode,
-    moving = false
+    moving: boolean | 'impact' = false
   ) {
     if (!this.ctx || !this.mix || this.voices.size >= 24) return
     const level = this.ctx.createGain()
-    level.gain.setValueAtTime(0.0001, t)
-    level.gain.exponentialRampToValueAtTime(peak, t + (filter ? 0.016 : 0.008))
-    level.gain.exponentialRampToValueAtTime(0.0001, t + length)
+    if (moving === 'impact') level.gain.setValueAtTime(peak, t)
+    else {
+      level.gain.setValueAtTime(0.0001, t)
+      level.gain.exponentialRampToValueAtTime(peak, t + (filter ? 0.016 : 0.008))
+      level.gain.exponentialRampToValueAtTime(0.0001, t + length)
+    }
     const out = filter ? source.connect(filter) : source
-    out.connect(level).connect(moving ? this.mix.world : this.mix.master)
+    out.connect(level).connect(moving === 'impact' ? this.mix.contact : moving ? this.mix.world : this.mix.master)
     const release = () => {
       source.onended = null
       source.disconnect()
@@ -253,7 +284,28 @@ export class AudioEngine {
     b.frequency.exponentialRampToValueAtTime(to, t + l)
     this.play(o, t, l, v, b, moving)
   }
-  cue(c: Cue, power = 1) {
+  private impact(power: number, car?: Driver) {
+    const ac = this.ctx,
+      mix = this.mix
+    if (!ac || !mix || this.voices.size >= 24) return
+    const t = ac.currentTime,
+      elapsed = t - this.lastHit
+    if (elapsed < 0.055 || (elapsed < 0.17 && power < this.previousHit * 1.65)) return
+    this.lastHit = t
+    this.previousHit = power
+    const kind = collisionMaterial(car?.hitKind ?? '')
+    const hit = impactLevel(power, kind)
+    const source = ac.createBufferSource(),
+      filter = ac.createBiquadFilter()
+    source.buffer = mix.strikes.get(kind)!
+    source.playbackRate.value = hit.rate
+    filter.type = 'lowpass'
+    filter.frequency.value = hit.cutoff
+    this.targets.delete(mix.contact.pan)
+    mix.contact.pan.setTargetAtTime(car ? impactPan(car, this.right) : 0, t, 0.006)
+    this.play(source, t, hitLength / hit.rate, hit.gain, filter, 'impact')
+  }
+  cue(c: Cue, power = 1, car?: Driver) {
     if (!this.enabled || !this.ctx || this.halted || document.hidden) return
     switch (c) {
       case 'horn':
@@ -300,8 +352,7 @@ export class AudioEngine {
         this.beep(109, 42, 0.48, 0.256, 'sine', true)
         break
       case 'crash':
-        this.hiss(2371, 321, 0.471, 0.197 + clamp(power / 29) * 0.658, true)
-        this.beep(128, 21, 0.379, 0.41, 'triangle', true)
+        this.impact(Math.max(power, car?.impact ?? 0), car)
         break
       case 'land':
         this.hiss(1041, 189, 0.558, 0.46, true)
@@ -325,7 +376,7 @@ export class AudioEngine {
       g = this.mix
     if (!a || !g || this.halted) return
     const volume = !this.music ? 0 : sim.panel ? 0.054 : sim.intro ? 0.102 : 0.162
-    this.radio.volume += clamp(volume - this.radio.volume, -0.008, 0.008)
+    if (this.radio.volume !== volume) this.radio.volume += clamp(volume - this.radio.volume, -0.008, 0.008)
     if (!this.music && !this.radio.paused) this.radio.pause()
 
     const t = a.currentTime,
@@ -342,6 +393,9 @@ export class AudioEngine {
     this.lastUpdate = t
     this.cut = sim.cameraCut
     const param = (p: AudioParam, value: number, tau = 0.062) => {
+      // Web Audio keeps converging on a target without another automation event.
+      if (this.live && this.targets.get(p) === value) return
+      this.targets.set(p, value)
       if (!this.live) p.setValueAtTime(value, t)
       else p.setTargetAtTime(value, t, tau)
     }
@@ -386,7 +440,7 @@ export class AudioEngine {
     param(g.grain.gain, surface.grain, 0.044)
     param(g.grain.hz, surface.grainHz)
     param(g.gritRate, surface.rate)
-    param(g.skid.hz, surface.scrubHz + 86 * Math.sin(t * 22), 0.035)
+    if (surface.scrub > 0) param(g.skid.hz, surface.scrubHz + 86 * Math.sin(t * 22), 0.035)
     param(g.skid.gain, surface.scrub, 0.038)
     const gust = c.wind * (0.79 + 0.21 * Math.sin(t * 0.83 + Math.sin(t * 0.53)))
     param(
@@ -395,9 +449,19 @@ export class AudioEngine {
     )
     param(g.air.hz, 188 + 217 * fast + gust * 106)
     param(g.rain.gain, c.rain * (0.119 + 0.041 * fast), 0.18)
-    param(g.rain.hz, 1518 + fast * 762 + Math.sin(t * 1.373) * 133, 0.12)
+    if (c.rain > 0.001) param(g.rain.hz, 1518 + fast * 762 + Math.sin(t * 1.373) * 133, 0.12)
 
     const right = listenerRight(d.h, orientation)
+    this.right = right
+    const rubbing = scrapeLevel(d)
+    if (rubbing > 0) {
+      const m = materials[collisionMaterial(d.hitKind)]
+      const roughness = 0.88 + 0.17 * Math.sin(d.wheel * 1.053) + 0.073 * Math.sin(d.wheel * 3.107)
+      param(g.friction.hz, m.scrapeHz * (0.73 + 0.572 * fast) * roughness, 0.039)
+      param(g.friction.gain, m.rub * rubbing * roughness * (1 - c.wet * 0.21), 0.037)
+      param(g.contact.pan, impactPan(d, right), 0.036)
+    } else if (this.rubbing || !this.live) param(g.friction.gain, 0, 0.029)
+    this.rubbing = rubbing > 0
     const water = waterside(d, right, c, t)
     param(g.wash.gain, water.wash, 0.183)
     param(g.foam.gain, water.foam, 0.141)
