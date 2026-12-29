@@ -275,6 +275,22 @@ function main() {
   const cmd = read('启动游戏.cmd')
   verifyLauncher(cmd)
   verifyPortable(page)
+  const marker = '<meta name="application-version" content="' + pkg.version + '"'
+  check(page.includes(marker), '单文件版的版本和 package.json 不一致')
+  const published = read('docs/index.html')
+  check(
+    published.includes(marker) && published.equals(read('dist/index.html')),
+    '网页版与当前构建不一致，请先运行 npm run build:pages'
+  )
+  for (const name of [
+    'isla.svg',
+    'daylight.png',
+    'sunset.png',
+    'audio/tangerine.mp3',
+    ...readdirSync('dist/assets').map(n => 'assets/' + n),
+  ]) {
+    check(read('docs/' + name).equals(read('dist/' + name)), '网页版文件与构建不一致 ' + name)
+  }
   const zip = read(archive)
   const files = new Map([
     ['ISLA-RUSH/' + portable, page],

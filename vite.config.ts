@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 import { readFileSync } from 'node:fs'
 
+const version = JSON.parse(readFileSync('package.json', 'utf8')).version as string
 const licenses = [
   'three',
   '@fontsource-variable/noto-sans-sc',
@@ -24,6 +25,7 @@ export default defineConfig(({ mode, command }) => {
     server: { watch: { ignored: ['**/.work/**', '**/release/**', '**/portable/**', '**/dist/**'] } },
     publicDir: standalone ? false : 'public',
     define: {
+      __ISLA_VERSION__: JSON.stringify(version),
       __ISLA_SKY__: JSON.stringify(standalone ? inline('sunset.png', 'image/png') : path + 'sunset.png'),
       __ISLA_DAY__: JSON.stringify(standalone ? inline('daylight.png', 'image/png') : path + 'daylight.png'),
       __ISLA_AUDIO__: JSON.stringify(
@@ -36,7 +38,21 @@ export default defineConfig(({ mode, command }) => {
         transformIndexHtml: {
           order: 'pre' as const,
           handler(html: string) {
+            html = html.replace('</head>', '<meta name="application-version" content="' + version + '" />\n</head>')
             if (standalone) html = html.replace('./isla.svg', inline('isla.svg', 'image/svg+xml'))
+            else if (command === 'build')
+              html = html.replace(
+                '</head>',
+                `
+              <meta property="og:type" content="website" />
+              <meta property="og:title" content="风屿飞驰 · ISLA RUSH" />
+              <meta property="og:description" content="七座岛，160 公里的山海公路。打开浏览器，选择快速比赛或自由驾驶。" />
+              <meta property="og:url" content="https://huangqi0726.github.io/isla-rush/" />
+              <meta property="og:image" content="https://huangqi0726.github.io/isla-rush/gallery/dale.jpg" />
+              <meta property="og:image:alt" content="岚川高原公路上的赤狐 R4" />
+              <meta name="twitter:card" content="summary_large_image" />
+            </head>`
+              )
             if (command === 'build')
               html = html.replace(
                 '</body>',

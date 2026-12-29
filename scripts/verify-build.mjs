@@ -3,6 +3,8 @@ import { resolve } from 'node:path'
 import { strict as assert } from 'node:assert'
 
 // Assert that nothing essential is left as a second file in the portable build.
+const version = JSON.parse(await readFile('package.json', 'utf8')).version
+const marker = '<meta name="application-version" content="' + version + '"'
 const portable = resolve('portable', 'ISLA-RUSH.html')
 const html = await readFile(portable, 'utf8')
 assert.deepEqual(await readdir('portable'), ['ISLA-RUSH.html'])
@@ -23,7 +25,9 @@ for (let i = 0; i < 7; i++) {
   assert.ok(html.includes(img.toString('base64')), 'Missing island photograph ' + i)
 }
 assert.ok(html.includes('third-party-licenses'))
+assert.ok(html.includes(marker), 'Portable version missing')
 const web = await readFile('dist/index.html', 'utf8')
+assert.ok(web.includes(marker), 'Web version missing')
 for (const file of web.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)) {
   const asset = await readFile(resolve('dist', file[1]))
   assert.ok(asset.length > 0)
