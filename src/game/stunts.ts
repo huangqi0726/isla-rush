@@ -1,5 +1,5 @@
-import { clamp, dist, bearing, type Point } from '../core/math'
-import { roadById, subpath, nearestRoad } from '../core/roads'
+import { clamp, dist, bearing, smooth, type Point } from '../core/math'
+import { roadById, subpath, nearestRoad, following, Path, type Pose } from '../core/roads'
 import { traps, ramps } from './data'
 import { toLocal, type Driver } from './drive'
 import type { SaveData } from './save'
@@ -37,9 +37,19 @@ export const stunts = [
   })),
 ]
 export type Stunt = (typeof stunts)[number]
-export function approach(t: Stunt) {
-  const target = nearestRoad(t.pose)
-  if (t.group === 'ramps') {
+export interface StuntPlan {
+  stunt: Stunt
+  direction: 1 | -1
+  spawn: Pose
+  approachPath: Path
+  entry: Pose
+  finish: Pose
+}
+
+export function planStunt(stunt: Stunt, direction: 1 | -1 = 1): StuntPlan {
+  const target = nearestRoad(stunt.pose)
+  if (stunt.group === 'ramps') {
+    // Always aim at the low end. The physics of the jump determine the landing point.
     const [lead, lane] = [
       [44, -3.4],
       [51, 1.1],
@@ -49,11 +59,42 @@ export function approach(t: Stunt) {
       [51, -1],
       [70, -4.8],
       [46, 1],
-    ][t.i]
+    ][stunt.i]
     const start = target.road.at(target.s - lead, lane)
-    return { ...start, h: bearing(start, t.pose) }
+    const spawn = { ...start, h: bearing(start, stunt.pose) }
+    const approachPath = new Path([spawn, stunt.pose])
+    return { stunt, direction: 1, spawn, approachPath, entry: stunt.pose, finish: stunt.pose }
   }
-  return target.road.at(Math.max(0, target.s - (t.group === 'traps' ? 121 : 35)), 1.394)
+  const zone = stunt.group === 'drifts' ? zones[stunt.i] : undefined
+  const road = zone ? roadById[zone.id] : target.road
+  const reverse = direction === -1
+  const gate = zone ? (reverse ? zone.to : zone.from) : target.s
+  // The reverse approach on Central Avenue continues across the junction onto the next block.
+  const avenue = road.id === '秋枫'
+  const route = avenue && reverse ? following('秋枫日') : road
+  const lead = Math.min(zone ? 35 : avenue ? 125 : 121, reverse ? route.length - gate : gate)
+  const start = gate - direction * lead
+  // Leave room beside the launch decks on Central Avenue and the reverse Desert Straight.
+  const side = avenue ? (reverse ? -6.4 : -1.1) : road.id === 'wx' && reverse ? 0 : road.region === 3 ? -1.394 : 1.394
+  const lane = direction * side
+  const oriented = (p: Pose) => (reverse ? { ...p, h: p.h + Math.PI } : p)
+  const spawn = oriented(route.at(start, lane))
+  const points: Point[] = [spawn]
+  const steps = Math.ceil(lead / 2.5)
+  for (let i = 1; i < steps; i++) {
+    const distance = (lead * i) / steps
+    points.push(route.at(start + direction * distance, lane * smooth(0, 32, lead - distance)))
+  }
+  const segment = zone ? zone.path.points.slice() : [stunt.pose]
+  if (reverse) segment.reverse()
+  const entry = oriented(segment[0])
+  const finish = oriented(segment[segment.length - 1])
+  const approachPath = new Path([...points, ...segment])
+  return { stunt, direction, spawn, approachPath, entry, finish }
+}
+
+export function approach(t: Stunt) {
+  return planStunt(t).spawn
 }
 export function rating(t: Stunt, save: SaveData) {
   const best = save[t.group][t.i]
