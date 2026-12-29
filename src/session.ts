@@ -1,9 +1,11 @@
+import { Motion } from './view/motion'
+import { captureTrip, availableTrip, resumeTrip } from './game/resume'
 import type { View } from './view/renderer'
 import { Simulation, STEP } from './game/sim'
 import { REGIONS, regionAt } from './core/world'
 import { adventures, outposts } from './game/journeys'
 import { getCard, makePostcard } from './ui/journal'
-import { canEquip, getSave, writeSave, unlocked } from './game/save'
+import { canEquip, openSave, unlocked } from './game/save'
 import { AudioEngine } from './game/audio'
 import { Controls, drivingAction, padShortcut, resultAction } from './game/input'
 import { Hud } from './ui/hud'
@@ -29,13 +31,16 @@ export class Session {
   lights: RoadLights
   elapsed = 0
   accumulator = 0
+  private motion = new Motion()
   last = 0
   lastPaint = 0
   lastSave = 0
   capture = false
   private lastRefresh = 0
   constructor(public view: View) {
-    const sim = (this.sim = new Simulation(getSave(), view.scenery.map))
+    const storage = openSave()
+    const sim = (this.sim = new Simulation(storage.data, view.scenery.map))
+    this.hud.saveStatus(storage.status)
     void sim.personal.load()
     const prefs = sim.save.prefs
     this.actors = new Actors(view.scene, sim, view.scenery, view.camera)
@@ -48,11 +53,15 @@ export class Session {
     const c = this.controls,
       a = this.audio
     sim.fx = (cue, p, strength) => {
-      a.cue(cue, strength)
-      if (p && ['crash', 'board', 'win'].includes(cue)) this.actors.fx.fragment(p, cue)
+      a.cue(cue, strength, sim.car)
+      if (p && ['crash', 'board', 'win'].includes(cue)) this.actors.fx.fragment(p, cue, sim.save.model)
       if (cue === 'trap') this.hud.flash()
     }
-    sim.persist = () => writeSave(sim.save)
+    sim.persist = () => {
+      if (!sim.intro && !sim.inEvent && !sim.tour && !sim.rewind && !sim.nav?.plan) sim.save.trip = captureTrip(sim)
+      storage.persist(sim.save)
+      this.hud.saveStatus(storage.status)
+    }
     sim.onChange = () => {
       this.hud.update(sim, performance.now(), c.mode)
       this.panels.draw()
@@ -87,6 +96,10 @@ export class Session {
           if (focus >= 0) buttons[focus].click()
           else this.key('Enter')
         }
+        return true
+      }
+      if (key === 'KeyR' && sim.intro && sim.save.trip) {
+        this.act('continueTrip')
         return true
       }
       if (key === 'KeyQ' && sim.intro) {
@@ -223,6 +236,7 @@ export class Session {
     if (s.intro) {
       if (['Enter', 'Space', 'KeyW', 'KeyS', 'ArrowUp', 'ArrowDown'].includes(code)) this.act('drive')
       if (code === 'KeyE') this.act('sprint')
+      if (code === 'KeyJ' && s.save.trip) this.act('continueTrip')
       return
     }
     if (code === 'KeyR') s.reset()
@@ -272,6 +286,13 @@ export class Session {
           pan.garage()
         }
         break
+      case 'continueTrip': {
+        if (sim.intro && !sim.panel) {
+          const trip = availableTrip(sim)
+          if (trip) resumeTrip(sim, trip)
+        }
+        break
+      }
       case 'sprint':
         if (sim.intro && !sim.panel) sim.startRace(0)
         break
@@ -329,6 +350,7 @@ export class Session {
         sim.open('help', sim.panel)
         break
       case 'home':
+        sim.persist()
         sim.home()
         break
       case 'photo':
@@ -459,10 +481,11 @@ export class Session {
     this.lastPaint = 0
     sim.persist()
   }
-  frame = (_now: number) => {
+  frame = (now: number) => {
     this.lastRefresh = performance.now()
     requestAnimationFrame(this.frame)
-    this.draw(this.lastRefresh)
+    // Keep the browser's presentation clock, even after an expensive frame.
+    this.draw(now)
   }
   private draw(now: number) {
     if (document.hidden || now - this.lastPaint < 4) return
@@ -483,6 +506,7 @@ export class Session {
     const input = controls.poll()
     this.accumulator += dt
     while (this.accumulator >= STEP) {
+      if (this.accumulator < STEP * 2) this.motion.capture(sim)
       sim.tick(input)
       this.accumulator -= STEP
     }
@@ -492,16 +516,18 @@ export class Session {
       sim.persist()
     }
     const motion = sim.panel && sim.panel !== 'results' && sim.panel !== 'report' ? 0 : dt
-    this.camera.update(sim, dt)
-    this.actors.update(sim, motion)
-    this.course.update(sim)
-    this.lights.update(this.view.camera, sim, motion)
+    this.view.frameBudget(dt, sim.driving && !sim.rewind && !this.capture)
+    const frame = this.motion.sample(sim, this.accumulator / STEP)
+    this.camera.update(frame, dt)
+    this.actors.update(frame, motion)
+    this.course.update(frame)
+    this.lights.update(this.view.camera, frame, motion)
     this.hud.update(sim, now, controls.mode)
     this.audio.update(sim, this.view.scenery.metro.trains, this.view.camera.quaternion)
     this.view.portrait =
       sim.intro || panel === 'garage' || panel === 'photo' || panel === 'results' || panel === 'report'
     this.view.rush = this.view.portrait ? 0 : clamp((Math.abs(sim.car.speed) - 45) / 53 + this.camera.boost * 0.547)
-    this.view.draw(sim.car, sim.car.y, motion)
+    this.view.draw(frame.car, frame.car.y, motion)
     if (this.capture) {
       this.capture = false
       if (this.stampPhoto) {

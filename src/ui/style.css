@@ -95,6 +95,68 @@ p {
   width: 100%;
   height: 100%;
 }
+#continue-trip {
+  position: absolute;
+  top: var(--edge);
+  left: var(--edge);
+  padding: 0.58rem 0.88rem;
+  border-radius: 0.94rem;
+  color: var(--paper);
+  background: #261e39eb;
+  gap: 0.84rem;
+  box-shadow: 0 0.24rem #2c182758;
+}
+#continue-trip .i {
+  color: var(--aqua);
+  font-size: 1.35rem;
+}
+#continue-trip span {
+  display: grid;
+  gap: 0.15rem;
+  text-align: left;
+}
+#continue-trip small {
+  font-size: 0.785rem;
+  color: #bdf4e7;
+}
+#continue-trip:hover {
+  background: #342644;
+}
+@media (max-width: 740px) {
+  #continue-trip {
+    top: calc(var(--edge) + 3.68rem);
+    font-size: 0.91rem;
+    gap: 0.48rem;
+  }
+}
+@media (max-height: 445px) and (orientation: landscape) {
+  #continue-trip {
+    top: var(--edge);
+    left: 1rem;
+  }
+  #continue-trip small,
+  #continue-trip kbd {
+    display: none;
+  }
+}
+#save-status {
+  position: fixed;
+  left: 50%;
+  bottom: max(0.5rem, env(safe-area-inset-bottom));
+  translate: -50% 0;
+  max-width: calc(100vw - 1rem);
+  padding: 0.48rem 0.89rem;
+  background: #39233bf5;
+  border: 1px solid #ffb276;
+  border-radius: 0.63rem;
+  color: #ffdda0;
+  font-size: clamp(12px, 0.82rem, 16px);
+  font-weight: 800;
+  z-index: 23;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
 #world {
   display: block;
   touch-action: none;

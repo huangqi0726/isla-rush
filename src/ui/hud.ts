@@ -1,3 +1,5 @@
+import { availableTrip } from '../game/resume'
+import type { SaveStatus } from '../game/save'
 import { difference } from './trials'
 import { tidalBasin, tideLevel, saltFlat } from '../core/outer-islands'
 import { blockType, districts } from '../core/city'
@@ -36,6 +38,9 @@ const home = `
     </div>
     <div class="home-tip" id="home-tip">${homeTips(false)}</div>
   </div>
+  <button type="button" data-act="continueTrip" id="continue-trip" hidden>
+    ${icon('route')}<span><b>继续上次路线</b><small id="trip-label"></small></span><kbd id="trip-key">J</kbd>
+  </button>
   <div class="tools home-tools">
     <button class="passport-tool" data-act="passport">${icon('book')} 公路护照 <span id="collected">0/${REGIONS.length}</span></button>
     ${ctl('tour', 'route', '环岛观光 T')}${ctl('garage', 'garage', '车库 G')}${ctl('sound', 'sound', '声音 V')}${ctl('settings', 'settings', '设置')}
@@ -101,6 +106,7 @@ export class Hud {
   private oldCue = ''
   private speed = -1
   private mode?: ControlMode
+  private shownTrip?: string | null
   constructor() {
     this.root = document.querySelector('#ui')!
     this.root.innerHTML =
@@ -108,11 +114,20 @@ export class Hud {
       home +
       '</div><div id="game" hidden>' +
       dashboard +
-      '</div><div id="overlay" hidden></div><div id="pulse"></div>'
+      '</div><div id="overlay" hidden></div><div id="pulse"></div><div id="save-status" role="status" hidden></div>'
     this.elements = Object.fromEntries([...this.root.querySelectorAll<HTMLElement>('[id]')].map(e => [e.id, e]))
     this.overlay = this.elements.overlay
     this.atlas = new Atlas(this.elements.minimap as HTMLCanvasElement)
     if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('touch')
+  }
+  saveStatus(status: SaveStatus) {
+    const alert = this.elements['save-status']
+    show(alert, status !== 'ok')
+    if (status !== 'ok')
+      put(
+        alert,
+        status === 'unreadable' ? '无法读取旧存档 · 本次进度未保存' : '进度尚未保存 · 请检查浏览器存储空间'
+      )
   }
   flash() {
     this.elements.pulse.animate([{ opacity: 0.754 }, { opacity: 0 }], { duration: 311, easing: 'ease-out' })
@@ -128,6 +143,8 @@ export class Hud {
       touch = mode === 'touch'
     if (this.mode !== mode) {
       this.mode = mode
+      put(e['trip-key'], pad ? 'X' : 'J')
+      show(e['trip-key'], !touch)
       this.nearIndex = -1
       document.body.classList.toggle('touch', touch)
       html(e['home-tip'], homeTips(pad))
@@ -142,7 +159,15 @@ export class Hud {
       for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-act=sound]'))
         btn.innerHTML = icon(this.lastSound ? 'sound' : 'mute')
     }
-    if (sim.intro) put(e.collected, save.stamps.filter(Boolean).length + '/' + REGIONS.length)
+    if (sim.intro) {
+      put(e.collected, save.stamps.filter(Boolean).length + '/' + REGIONS.length)
+      if (this.shownTrip !== save.trip) {
+        this.shownTrip = save.trip
+        const trip = availableTrip(sim)
+        show(e['continue-trip'], !!trip)
+        if (trip) put(e['trip-label'], REGIONS[trip.region].name + ' → ' + trip.label)
+      }
+    } else this.shownTrip = undefined
     if (!sim.driving) return
     const action = drivingAction(sim)
     this.root.classList.toggle('touring', !!sim.tour)

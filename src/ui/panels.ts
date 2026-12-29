@@ -40,6 +40,7 @@ const hints = [
   ['M', '世界地图'],
   ['B', '公路护照'],
   ['T', '环岛观光'],
+  ['J', '继续上次路线'],
   ['G', '车库'],
   ['E / Enter', '附近的赛事与挑战'],
   ['F', '拍照模式'],
@@ -467,7 +468,7 @@ export class Panels {
       ${cycle('quality', '画面质量', qualities)}${this.sim.trial ? '<small class="backend">个人计时期间固定白昼、晴天</small>' : cycle('light', '时段', timeNames) + cycle('flow', '时间流速', paceNames) + cycle('weather', '天气', weatherNames)}${cycle('camera', '驾驶视角', cameraNames)}
       ${cycle('difficulty', '对手难度', difficulty)}${toggle('guide', '地面引导线')}${toggle('sound', '游戏声音')}${toggle('music', '电台 · Tangerine FM')}
       <div class="duo">${btn('help', 'keys', '驾驶指南', 'action quiet')}${btn('full', 'full', '切换全屏', 'action quiet')}</div>
-      <small class="backend">Three.js  ·  ${this.view.backend}</small></div>`
+      <small class="backend">v${__ISLA_VERSION__}　·　Three.js　·　${this.view.backend}</small></div>`
   }
   help() {
     this.el.innerHTML = `<div class="card manual">${title('驾驶指南', 'FIELD GUIDE')}

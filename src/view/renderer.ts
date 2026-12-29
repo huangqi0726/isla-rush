@@ -1,3 +1,4 @@
+import { FrameBudget, renderRatio } from './resolution'
 import * as T from 'three/webgpu'
 import { Scenery } from './scenery'
 import { ObjectMap } from '../core/objects'
@@ -21,7 +22,7 @@ export class View {
   rush = 0
   fast = location.search.includes('fast')
   factor = 1
-  density = 1
+  private budget = new FrameBudget()
   focus = { x: 20000, z: 20000 }
   private heading = -12
   private dir = new T.Vector3()
@@ -62,7 +63,7 @@ export class View {
     if (this.quality === q) return
     this.quality = q
     this.factor = [0.718, 1, 1.22][q]
-    this.density = [0.75, 1, 1.177][q]
+    this.budget.reset()
     if (q > 0 && !this.post) this.post = new Finish(this.engine, this.scene, this.camera)
     this.sky.weather.baseFog = [0.00529, 0.0038, 0.00347][q]
     this.focus.x = 20000
@@ -70,10 +71,20 @@ export class View {
   }
   resize = () => {
     this.heading = -12
-    this.engine.setPixelRatio(Math.min(devicePixelRatio, 1.5) * this.density)
+    this.engine.setPixelRatio(
+      renderRatio(innerWidth, innerHeight, devicePixelRatio, this.quality, this.budget.scale)
+    )
     this.engine.setSize(innerWidth, innerHeight)
     this.camera.aspect = innerWidth / innerHeight
     this.camera.updateProjectionMatrix()
+  }
+  frameBudget(dt: number, active: boolean) {
+    if (this.quality !== 1) return
+    if (!active) {
+      this.budget.restart()
+      return
+    }
+    if (this.budget.sample(dt)) this.resize()
   }
   draw(p: Point, y: number, dt: number) {
     this.engine.updateFrame(dt)

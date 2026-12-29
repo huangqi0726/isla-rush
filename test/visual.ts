@@ -135,6 +135,11 @@ function locationChanged() {
   else {
     const pose = roadById[road].at(s + Number(search.get('ahead') ?? 0), Number(search.get('lane') ?? 1.5))
     sim.teleport({ ...pose, h: pose.h + Number(search.get('turn') ?? 0) })
+    if (search.has('impact')) {
+      // Reproducible rail contact in the same free-drive renderer at 100 Hz.
+      sim.locals = []
+      sim.car.speed = Math.min(89, Math.max(0, Number(search.get('impact')) || 42))
+    }
   }
 }
 site.onchange = locationChanged
@@ -228,6 +233,9 @@ const check = (t: number) => {
       Math.round(r.triangles / frames / 1000) + 'k',
       adapter,
       (spent / frames).toFixed(1) + 'ms CPU',
+      ...(search.has('impact')
+        ? [sim.car.hitKind || 'approach', sim.speed + ' km/h', sim.car.scrape.toFixed(2) + ' scrape']
+        : []),
     ].join(' · ')
     view.engine.info.reset()
     t0 = t
