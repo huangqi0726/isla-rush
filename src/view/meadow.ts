@@ -80,11 +80,18 @@ const positionSeed = (ix: number, iz: number) => {
 /** A sliding grid anchored in world coordinates keeps detail under the wheels without storing a whole island of blades. */
 export class Meadow {
   patches: T.InstancedMesh[] = []
+  // A 128-cell ring covers even the widest detail setting. Retain rejected
+  // cells too: pavement and trail tests cost more than the visible blades.
+  private readonly keys = new Int32Array(128 * 128)
+  private readonly plots: ({ kind: number; transform: T.Matrix4; scale: number } | undefined)[] = []
+  private lastX = Infinity
+  private lastZ = Infinity
+  private lastFactor = 0
   constructor(scene: T.Scene) {
     const material = plantMaterial()
     for (let i = 0; i < 4; i++) {
       const mesh = new T.InstancedMesh(clump(i), material, 5100)
-      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      mesh.matrixAutoUpdate = false
       mesh.frustumCulled = false
       mesh.receiveShadow = true
       mesh.count = 0
@@ -93,6 +100,10 @@ export class Meadow {
     }
   }
   update(p: Point, factor: number) {
+    if (p.x === this.lastX && p.z === this.lastZ && factor === this.lastFactor) return
+    this.lastX = p.x
+    this.lastZ = p.z
+    this.lastFactor = factor
     const pitch = 2.39,
       radius = 62 * factor
     const steps = Math.ceil(radius / pitch),
@@ -106,67 +117,81 @@ export class Meadow {
           z = (j + ((seed >>> 10) % 1024) / 1024) * pitch
         const delta = (x - p.x) ** 2 + (z - p.z) ** 2
         if (delta > radius ** 2 || (x < -522 && x > -542 && Math.abs(z - 296) < 10.23)) continue
-        const y = terrainY(x, z)
-        if (y < 1.13) continue
-        const approx = verge[Math.round((z + edge) / step) * res + Math.round((x + edge) / step)]
-        const road = approx < 14.5 ? roadNear(x, z) : null
-        const margin = road ? road.error - road.road.width * 0.5 : approx
-        if (margin < 0.83 || (road && paved(road.road.id, road.s, road.side))) continue
-        const rnd = (seed >>> 20) / 4096
-        const field =
-          0.415 * Math.sin(x * 0.186 + z * 0.054) +
-          0.413 * Math.sin(z * 0.354 - x * 0.132) +
-          0.436 * Math.sin(z * 0.061 + x * 0.104)
-        const region = district(x, z)
-        if (
-          region === 6 ||
-          region === 11 ||
-          (region === 8 &&
-            scenicWeight({ x, z }) < 0.22 &&
-            !(Math.abs(x) < 126 && Math.abs(z - 1940) < 126 && Math.min(Math.abs(x), Math.abs(z - 1940)) > 16)) ||
-          trailDistance(x, z) < 3.48
-        )
-          continue
-        const desert = region === 2 || region === 7
-        if (field + rnd < (desert ? 0.981 : -0.18) && margin > 2.89) continue
-        const kind = desert
-          ? 3
-          : region === 4 || region === 9 || region === 8
-            ? 2
-            : region === 10
-              ? field > 0.134
-                ? 1
-                : 0
-              : region === 1
-                ? field > 0.085
-                  ? 0
-                  : 2
-                : region === 3
-                  ? field > 0.109
-                    ? 1
-                    : 0
-                  : 0
-        const scale = (0.52 + rnd * 0.661 + field * 0.174) * smooth(0.877, 2.66, margin) + 0.31
+        const slot = (i & 127) * 128 + (j & 127)
+        const key = (i + 4096) * 8192 + j + 4096
+        if (this.keys[slot] !== key) {
+          this.keys[slot] = key
+          this.plots[slot] = this.plant(x, z, seed)
+        }
+        const plot = this.plots[slot]
+        if (!plot) continue
+        const mesh = this.patches[plot.kind]
         const fade = smooth(radius ** 2, (radius * 0.599) ** 2, delta)
-        const width = clamp((margin - 0.225) / 1.66, 0.182, 1.05)
-        const pitchX = Math.atan((terrainY(x, z - 0.861) - terrainY(x, z + 0.861)) / 1.722)
-        const roll = Math.atan((terrainY(x + 0.861, z) - terrainY(x - 0.861, z)) / 1.722)
-        if (Math.abs(pitchX) + Math.abs(roll) > 0.72) continue
-        const mesh = this.patches[kind]
-        mesh.setMatrixAt(
-          mesh.count++,
-          matrix(
-            [x, y - 0.033, z],
-            0,
-            [width * (seed % 2 ? 1 : 0.829), Math.max(0.034, scale * fade * 0.879), width],
-            pitchX,
-            roll
-          )
-        )
+        const h = Math.max(0.034, plot.scale * fade * 0.879)
+        const base = mesh.count * 16
+        mesh.setMatrixAt(mesh.count++, plot.transform)
+        // Only the local Y column changes as a patch fades in or out.
+        const target = mesh.instanceMatrix.array,
+          source = plot.transform.elements
+        target[base + 4] = source[4] * h
+        target[base + 5] = source[5] * h
+        target[base + 6] = source[6] * h
       }
     for (const m of this.patches) {
-      m.instanceMatrix.needsUpdate = true
       m.visible = m.count > 0
+      if (!m.visible) continue
+      m.instanceMatrix.clearUpdateRanges()
+      m.instanceMatrix.addUpdateRange(0, m.count * 16)
+      m.instanceMatrix.needsUpdate = true
     }
+  }
+  private plant(x: number, z: number, seed: number) {
+    const y = terrainY(x, z)
+    if (y < 1.13) return
+    const approx = verge[Math.round((z + edge) / step) * res + Math.round((x + edge) / step)]
+    const road = approx < 14.5 ? roadNear(x, z) : null
+    const margin = road ? road.error - road.road.width * 0.5 : approx
+    if (margin < 0.83 || (road && paved(road.road.id, road.s, road.side))) return
+    const rnd = (seed >>> 20) / 4096
+    const field =
+      0.415 * Math.sin(x * 0.186 + z * 0.054) +
+      0.413 * Math.sin(z * 0.354 - x * 0.132) +
+      0.436 * Math.sin(z * 0.061 + x * 0.104)
+    const region = district(x, z)
+    if (
+      region === 6 ||
+      region === 11 ||
+      (region === 8 &&
+        scenicWeight({ x, z }) < 0.22 &&
+        !(Math.abs(x) < 126 && Math.abs(z - 1940) < 126 && Math.min(Math.abs(x), Math.abs(z - 1940)) > 16)) ||
+      trailDistance(x, z) < 3.48
+    )
+      return
+    const desert = region === 2 || region === 7
+    if (field + rnd < (desert ? 0.981 : -0.18) && margin > 2.89) return
+    const kind = desert
+      ? 3
+      : region === 4 || region === 9 || region === 8
+        ? 2
+        : region === 10
+          ? field > 0.134
+            ? 1
+            : 0
+          : region === 1
+            ? field > 0.085
+              ? 0
+              : 2
+            : region === 3
+              ? field > 0.109
+                ? 1
+                : 0
+              : 0
+    const scale = (0.52 + rnd * 0.661 + field * 0.174) * smooth(0.877, 2.66, margin) + 0.31
+    const width = clamp((margin - 0.225) / 1.66, 0.182, 1.05)
+    const pitchX = Math.atan((terrainY(x, z - 0.861) - terrainY(x, z + 0.861)) / 1.722)
+    const roll = Math.atan((terrainY(x + 0.861, z) - terrainY(x - 0.861, z)) / 1.722)
+    if (Math.abs(pitchX) + Math.abs(roll) > 0.72) return
+    const transform = matrix([x, y - 0.033, z], 0, [width * (seed % 2 ? 1 : 0.829), 1, width], pitchX, roll).clone()
+    return { kind, transform, scale }
   }
 }

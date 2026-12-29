@@ -6,8 +6,77 @@ import { alley, sidewalkWidth, stationLine } from '../core/city'
 import { blueIce, trailDistance } from '../core/backcountry'
 import { regionAt, waterfront, basinRadius } from '../core/world'
 import { roadNear, roads, type Road } from '../core/roads'
-import { angle, type V3, type Point, randomSeed, smooth, mix, dist } from '../core/math'
-import { Kit, blend, shade, type Paint } from './kit'
+import { angle, type V3, type Point, randomSeed, smooth, mix } from '../core/math'
+import { color, type Paint } from './kit'
+
+// Tiles are built synchronously. Reuse the temporary colour palette and
+// vertex arrays, copying only the finished Float32 ranges into each mesh.
+const palette: T.Color[] = []
+let cursor = 0
+function paint(c: Paint) {
+  const i = cursor++
+  return (palette[i] ??= new T.Color()).copy(color(c))
+}
+const shade = (c: Paint, scale: number) => paint(c).multiplyScalar(scale)
+const blend = (a: Paint, b: Paint, f: number) => paint(a).lerp(color(b), f)
+
+class TileBuffer {
+  private position = new Float32Array(49152)
+  private normal = new Float32Array(49152)
+  private tint = new Float32Array(49152)
+  private i = 0
+  private a = new T.Vector3()
+  private b = new T.Vector3()
+  begin() {
+    cursor = this.i = 0
+    return this
+  }
+  private vertex(p: V3, c: Paint) {
+    const col = color(c),
+      i = this.i
+    this.position[i] = p[0]
+    this.position[i + 1] = p[1]
+    this.position[i + 2] = p[2]
+    this.normal[i] = this.a.x
+    this.normal[i + 1] = this.a.y
+    this.normal[i + 2] = this.a.z
+    this.tint[i] = col.r
+    this.tint[i + 1] = col.g
+    this.tint[i + 2] = col.b
+    this.i += 3
+  }
+  tri(p: V3, q: V3, r: V3, c: Paint, d: Paint = c, e: Paint = c) {
+    if (this.i + 9 > this.position.length) {
+      for (const name of ['position', 'normal', 'tint'] as const) {
+        const larger = new Float32Array(this[name].length * 2)
+        larger.set(this[name])
+        this[name] = larger
+      }
+    }
+    this.a.set(q[0] - p[0], q[1] - p[1], q[2] - p[2])
+    this.b.set(r[0] - p[0], r[1] - p[1], r[2] - p[2])
+    this.a.cross(this.b).normalize()
+    this.vertex(p, c)
+    this.vertex(q, d)
+    this.vertex(r, e)
+  }
+  quad(p: V3, q: V3, r: V3, s: V3, c: Paint, d: Paint = c, e: Paint = c, f: Paint = c) {
+    this.tri(p, q, r, c, d, e)
+    this.tri(p, r, s, c, e, f)
+  }
+  mesh(material: T.Material) {
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.BufferAttribute(this.position.slice(0, this.i), 3))
+    g.setAttribute('normal', new T.BufferAttribute(this.normal.slice(0, this.i), 3))
+    g.setAttribute('color', new T.BufferAttribute(this.tint.slice(0, this.i), 3))
+    g.computeBoundingSphere()
+    const mesh = new T.Mesh(g, material)
+    mesh.matrixAutoUpdate = false
+    mesh.receiveShadow = true
+    return mesh
+  }
+}
+const tileBuffer = new TileBuffer()
 
 function toneOfGround(x: number, z: number, y: number, d: number, verge: number) {
   const dry = smooth(92, 395, x) + 0.34 * smooth(-155, -430, z)
@@ -93,6 +162,30 @@ type Chunk = { x: number; z: number; r: number; obj?: T.Mesh; distance: number; 
 export class Landscape {
   chunks: Chunk[] = []
   private now = 0
+  private previousX = Infinity
+  private previousZ = Infinity
+  private pending: Chunk[] = []
+  private scheduled = false
+  // Prepare at most one approaching tile per idle slice. A cut replaces
+  // the queue, and visible geometry never waits for an idle callback.
+  private warm = (deadline: IdleDeadline) => {
+    this.scheduled = false
+    if (deadline.timeRemaining() < 4) return
+    const it = this.pending.pop()
+    if (!it) return
+    if (!it.obj) {
+      it.obj = it.make()
+      it.distance = this.now
+      it.obj.visible = false
+    }
+    this.schedule()
+  }
+  private schedule() {
+    if (!this.scheduled && this.pending.length && typeof requestIdleCallback === 'function') {
+      this.scheduled = true
+      requestIdleCallback(this.warm)
+    }
+  }
   private earth = earthMaterial()
   private asphalt = asphaltMaterial()
   constructor(private scene: T.Scene) {
@@ -117,7 +210,7 @@ export class Landscape {
           distance: 0,
           make: () => {
             const rng = randomSeed(133 + sy * res + sx)
-            const k = new Kit()
+            const k = tileBuffer.begin()
             const cols: T.Color[] = []
             for (let j = sy; j <= sy + sz; j++)
               for (let i = sx; i <= sx + sz; i++) {
@@ -130,9 +223,7 @@ export class Landscape {
                   const delta = trailDistance(x, z)
                   if (delta < 11)
                     c.lerp(
-                      new T.Color(
-                        ['#d79b54', '#bdd6eb', '#f7b964', '#bcc873', '#d8bb69', '#f8da8d', '#ffb686'][area]
-                      ),
+                      color(['#d79b54', '#bdd6eb', '#f7b964', '#bcc873', '#d8bb69', '#f8da8d', '#ffb686'][area]),
                       smooth(10, 2, delta) * 0.393
                     )
                 }
@@ -197,7 +288,7 @@ export class Landscape {
                     shade(cols[t + sz + 2], light)
                   )
               }
-            return k.mesh(this.earth, false)
+            return k.mesh(this.earth)
           },
         })
       }
@@ -214,7 +305,15 @@ export class Landscape {
         const other = roadNear(p.x, p.z, r)
         return other && other.error < other.road.width * 0.5 + 1.43
       }
-      const mark = (kit: Kit, s0: number, s1: number, left: number, right: number, c: Paint, lift = 0.024) => {
+      const mark = (
+        kit: TileBuffer,
+        s0: number,
+        s1: number,
+        left: number,
+        right: number,
+        c: Paint,
+        lift = 0.024
+      ) => {
         const a = vert(r, s0, left, lift + priority),
           b = vert(r, s0, right, lift + priority),
           d = vert(r, s1, left, lift + priority),
@@ -233,8 +332,9 @@ export class Landscape {
           r: 78,
           distance: 0,
           make: () => {
-            const k = new Kit()
+            const k = tileBuffer.begin()
             const rng = randomSeed(2349 + idx * 673 + tile)
+            let previousRow: V3[] | undefined
             for (let j = 0; j < n; j++) {
               const a = mix(s0, s1, j / n),
                 b = mix(s0, s1, (j + 1) / n),
@@ -262,8 +362,9 @@ export class Landscape {
               const gradient = r.dirt
                 ? [0.79, 0.89, 1, 0.93, 1, 0.93, 1, 0.93, 1, 0.89, 0.79]
                 : [0.78, 0.96, 1, 0.95, 1, 1.025, 1, 0.95, 1, 0.96, 0.78]
-              const aa = widths.map(e => vert(r, a, e, priority)),
+              const aa = previousRow ?? widths.map(e => vert(r, a, e, priority)),
                 bb = widths.map(e => vert(r, b, e, priority))
+              previousRow = bb
               for (let kx = 1; kx < widths.length; kx++) {
                 const c0 = shade(tone, gradient[kx - 1]),
                   c1 = shade(tone, gradient[kx])
@@ -506,7 +607,7 @@ export class Landscape {
                 )
               }
             }
-            return k.mesh(this.asphalt, false)
+            return k.mesh(this.asphalt)
           },
         })
       }
@@ -515,24 +616,35 @@ export class Landscape {
   update(center: Point, factor: number) {
     this.now++
     const extent = 451 * factor
+    const dx = center.x - this.previousX,
+      dz = center.z - this.previousZ
+    this.previousX = center.x
+    this.previousZ = center.z
+    this.pending.length = 0
+    const moving = dx * dx + dz * dz < 48 * 48 && typeof requestIdleCallback === 'function'
     for (const it of this.chunks) {
-      const distance = dist(center, it) - it.r
-      if (distance < extent) {
-        if (!it.obj) {
-          it.obj = it.make()
-          this.scene.add(it.obj)
-        }
+      const distance2 = (center.x - it.x) ** 2 + (center.z - it.z) ** 2
+      if (distance2 < (extent + it.r) ** 2) {
+        it.obj ??= it.make()
+        if (!it.obj.parent) this.scene.add(it.obj)
         it.distance = this.now
         it.obj.visible = true
       } else if (it.obj) {
         it.obj.visible = false
-        if (distance > extent + 170 || this.now - it.distance > 42) {
-          this.scene.remove(it.obj)
+        if (distance2 > (extent + it.r + 170) ** 2 || this.now - it.distance > 42) {
+          it.obj.removeFromParent()
           it.obj.geometry.dispose()
           it.obj = undefined
         }
+      } else if (
+        moving &&
+        distance2 < (extent + it.r + 24) ** 2 &&
+        (it.x - center.x) * dx + (it.z - center.z) * dz > 0
+      ) {
+        this.pending.push(it)
       }
     }
+    this.schedule()
   }
 }
 function vert(r: Road, s: number, side: number, h: number): V3 {

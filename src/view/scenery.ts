@@ -3,7 +3,7 @@ import { highlandMotion, highlandModels } from './highlands'
 import { calderaModels, calderaScene } from './caldera'
 import { geyserScene } from './geysers'
 import * as T from 'three/webgpu'
-import { randomSeed, dist, type Point } from '../core/math'
+import { randomSeed, type Point } from '../core/math'
 import { windSites } from '../core/places'
 import { terrainY } from '../core/land'
 import { softKinds, type ObjectMap } from '../core/objects'
@@ -55,6 +55,8 @@ export class Scenery {
   trails: ReturnType<typeof camps>
   t = 0
   lanterns: T.Vector3[] = []
+  private lastNight = -1
+  private signs: { color: T.Color; base: number; gain: number }[] = []
   constructor(
     public scene: T.Scene,
     public map: ObjectMap
@@ -156,6 +158,8 @@ export class Scenery {
       if (softKinds.has(name)) this.dynamic.push(b)
       this.batches.set(name, b)
     }
+    const litMaterial = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })
+    this.signs.push({ color: litMaterial.color, base: 0.832, gain: 1.011 })
     for (const [name, kit] of Object.entries({
       ...city.emission,
       ...local.emission,
@@ -163,10 +167,9 @@ export class Scenery {
       ...dale.emission,
       ...ember.emission,
     })) {
-      const material = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })
       this.batches.set(
         name + '-lit',
-        new Batch(kit.geometry(), material, this.batches.get(name)!.range, false, false)
+        new Batch(kit.geometry(), litMaterial, this.batches.get(name)!.range, false, false)
       )
     }
     const contactPlane = contact(1, 1, 0.45)
@@ -275,8 +278,18 @@ export class Scenery {
     for (const b of this.batches.values()) b.build(scene)
 
     for (const lamp of map.glows) this.lanterns.push(new T.Vector3(...lamp))
-    streetType(scene, map).forEach((b, i) => this.batches.set('kanban-' + i, b))
-    shopBatches(scene, map).forEach((batch, i) => this.batches.set((i < 12 ? 'ad-' : 'display-') + i, batch))
+    streetType(scene, map).forEach((b, i) => {
+      this.batches.set('kanban-' + i, b)
+      this.signs.push({ color: (b.material as T.MeshBasicMaterial).color, base: 0.853, gain: 0.473 })
+    })
+    shopBatches(scene, map).forEach((batch, i) => {
+      this.batches.set((i < 12 ? 'ad-' : 'display-') + i, batch)
+      this.signs.push({
+        color: (batch.material as T.MeshBasicMaterial).color,
+        base: i < 12 ? 0.832 : 0.632,
+        gain: i < 12 ? 1.011 : 0.489,
+      })
+    })
     scene.add(...this.metro.trains)
     this.objects.push(...this.metro.structures, ...this.lifts.objects, ...this.waterSites.objects, ...passages())
     const fields = farm()
@@ -333,7 +346,9 @@ export class Scenery {
   update(center: Point, factor: number, cone?: Cone, rotate = false) {
     if (!rotate) this.meadow.update(center, factor)
     for (const b of this.batches.values()) if (!rotate || b.range * factor > 83) b.update(center, factor, cone)
-    for (const obj of this.objects) obj.visible = dist(center, obj.position) < 480 * factor
+    const limit = (480 * factor) ** 2
+    for (const obj of this.objects)
+      obj.visible = (center.x - obj.position.x) ** 2 + (center.z - obj.position.z) ** 2 < limit
   }
   animate(dt: number, p: Point, night: number) {
     this.animateMarkers()
@@ -346,11 +361,9 @@ export class Scenery {
     this.windmills.update(this.t, p)
     this.volcano.update(this.t, p)
     this.geothermal.update(this.t, p)
-    for (const [name, b] of this.batches) {
-      if (name.startsWith('kanban-')) (b.material as T.MeshBasicMaterial).color.setScalar(0.853 + night * 0.473)
-      if (name.startsWith('display-')) (b.material as T.MeshBasicMaterial).color.setScalar(0.632 + night * 0.489)
-      if (name.endsWith('-lit') || name.startsWith('ad-'))
-        (b.material as T.MeshBasicMaterial).color.setScalar(0.832 + night * 1.011)
+    if (night !== this.lastNight) {
+      this.lastNight = night
+      for (const sign of this.signs) sign.color.setScalar(sign.base + night * sign.gain)
     }
     this.t += dt
     windTime.value = this.t

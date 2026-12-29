@@ -44,7 +44,7 @@ export class Kit {
   c: number[] = []
   private vert(p: V3, m: T.Vector3, c: Paint) {
     const col = color(c)
-    this.p.push(...p)
+    this.p.push(p[0], p[1], p[2])
     this.n.push(m.x, m.y, m.z)
     this.c.push(col.r, col.g, col.b)
   }
@@ -148,11 +148,25 @@ export interface Cone {
   z: number
   cos: number
 }
+const shadowClip = new T.Matrix4(),
+  shadowFrustum = new T.Frustum(),
+  caster = new T.Sphere()
 export class Batch {
   mesh: T.InstancedMesh
   items: { m: T.Matrix4; p: Point; id?: number }[] = []
   visible: typeof this.items = []
   private cells = new Map<number, typeof this.items>()
+  private slots: typeof this.items = []
+  private near: typeof this.items = []
+  private mid: typeof this.items = []
+  private far: typeof this.items = []
+  private layers = [this.near, this.mid, this.far]
+  private minX = Infinity
+  private minZ = Infinity
+  private maxX = -Infinity
+  private maxZ = -Infinity
+  private loose = false
+  private sortCasters = false
   constructor(
     public geometry: T.BufferGeometry,
     public material: T.Material = solids,
@@ -163,6 +177,11 @@ export class Batch {
     this.mesh = undefined!
   }
   add(pos: V3, yaw = 0, scale: number | V3 = 1, pitch = 0, roll = 0, id?: number) {
+    if (id !== undefined) this.loose = true
+    this.minX = Math.min(this.minX, pos[0])
+    this.maxX = Math.max(this.maxX, pos[0])
+    this.minZ = Math.min(this.minZ, pos[2])
+    this.maxZ = Math.max(this.maxZ, pos[2])
     const it = { m: matrix(pos, yaw, scale, pitch, roll).clone(), p: { x: pos[0], z: pos[2] }, id }
     this.items.push(it)
     const key = gridKey(pos[0], pos[2], 96)
@@ -171,19 +190,53 @@ export class Batch {
   }
   build(scene: T.Scene) {
     const mesh = (this.mesh = new T.InstancedMesh(this.geometry, this.material, Math.max(1, this.items.length)))
-    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    // Three's common renderer uploads DynamicDraw attributes even on frames
+    // where their version hasn't changed. These streams change only on cuts,
+    // movement or an explicit write by the breakable-prop animation.
+    mesh.matrixAutoUpdate = false
     mesh.frustumCulled = false
     mesh.castShadow = this.cast
     mesh.receiveShadow = this.receive
     mesh.visible = false
+    this.sortCasters = this.cast && !this.loose && !this.material.transparent
+    if (this.sortCasters) {
+      if (!this.geometry.boundingSphere) this.geometry.computeBoundingSphere()
+      // Only shorten the shadow draw. Both passes use one instance buffer.
+      // Test transformed bounds against the actual sun camera, so tall trees
+      // and buildings behind the player can still project shadows onto them.
+      let fullCount = 0
+      mesh.onBeforeShadow = (_renderer, _scene, _camera, sun) => {
+        fullCount = mesh.count
+        shadowClip.multiplyMatrices(sun.projectionMatrix, sun.matrixWorldInverse).multiply(mesh.matrixWorld)
+        shadowFrustum.setFromProjectionMatrix(shadowClip, sun.coordinateSystem, sun.reversedDepth)
+        while (mesh.count > 0) {
+          caster.copy(this.geometry.boundingSphere!).applyMatrix4(this.slots[mesh.count - 1].m)
+          if (shadowFrustum.intersectsSphere(caster)) break
+          mesh.count--
+        }
+      }
+      mesh.onAfterShadow = () => {
+        mesh.count = fullCount
+      }
+    }
     scene.add(mesh)
   }
   update(center: Point, factor: number, cone?: Cone) {
-    const r = (this.range * factor) ** 2,
+    const distance = this.range * factor
+    if (
+      center.x < this.minX - distance ||
+      center.x > this.maxX + distance ||
+      center.z < this.minZ - distance ||
+      center.z > this.maxZ + distance
+    ) {
+      this.visible.length = this.mesh.count = 0
+      this.mesh.visible = false
+      return
+    }
+    const r = distance ** 2,
       k = gridKey(center.x, center.z, 96),
       n = Math.ceil((this.range * factor) / 96)
-    this.visible.length = 0
-    let i = 0
+    this.visible.length = this.near.length = this.mid.length = this.far.length = 0
     for (let a = -n; a <= n; a++)
       for (let b = -n; b <= n; b++) {
         const cell = this.cells.get(k + a * 4096 + b)
@@ -201,16 +254,38 @@ export class Batch {
             dx * cone.x + dz * cone.z + (this.range > 390 ? 89 : 34) < cone.cos * Math.sqrt(sq)
           )
             continue
-          this.mesh.setMatrixAt(i++, it.m)
+          if (!this.sortCasters || sq <= 72 * 72) this.near.push(it)
+          else if (sq <= 132 * 132) this.mid.push(it)
+          else this.far.push(it)
           if (it.id !== undefined) this.visible.push(it)
         }
       }
-    this.mesh.count = i
+    let i = 0,
+      first = Infinity,
+      last = -1
+    for (const list of this.layers) {
+      for (const it of list) {
+        if (this.loose || this.slots[i] !== it) {
+          this.slots[i] = it
+          this.mesh.setMatrixAt(i, it.m)
+          if (i < first) first = i
+          last = i
+        }
+        i++
+      }
+    }
+    this.slots.length = this.mesh.count = i
     this.mesh.visible = i > 0
     const stream = this.mesh.instanceMatrix
-    if (i > 0) {
+    if (last >= first) {
+      // A second camera update can precede the first GPU upload (e.g. a cut).
+      // Coalesce outstanding ranges rather than dropping an earlier change.
+      for (const range of stream.updateRanges) {
+        first = Math.min(first, range.start / 16)
+        last = Math.max(last, (range.start + range.count) / 16 - 1)
+      }
       stream.clearUpdateRanges()
-      stream.addUpdateRange(0, i * 16)
+      stream.addUpdateRange(first * 16, (last + 1 - first) * 16)
       stream.needsUpdate = true
     }
   }
