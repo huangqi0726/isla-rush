@@ -18,7 +18,16 @@ import {
   type Journey,
   type Report,
 } from './journeys'
-import { traffic, clearTraffic, liveTraffic, tours, tourInput, type Tour } from './explore'
+import {
+  traffic,
+  clearTraffic,
+  liveTraffic,
+  tours,
+  tourInput,
+  trafficProgress,
+  invalidateTraffic,
+  type Tour,
+} from './explore'
 import { enterDrift, slideScore, stunts, planStunt, type Stunt, type StuntPlan, type DriftRun } from './stunts'
 import { facingStart, guideStep, runUp, type Guidance, type Attempt, type SectionGoal } from './guidance'
 import { recordGhost, GHOST_LIMIT, type Ghost } from './ghost'
@@ -633,14 +642,16 @@ export class Simulation {
   private saveSnapshot() {
     if (this.recordStep++ % 5 !== 0) return
     const run = this.run
-    const locals = this.inEvent ? undefined : new Float32Array(this.locals.length * 4)
+    const locals = this.inEvent ? undefined : new Float32Array(this.locals.length * 5)
     if (locals)
-      for (const a of this.locals) {
-        const i = 4 * a.id
-        locals[i] = a.s
+      for (let j = 0; j < this.locals.length; j++) {
+        const a = this.locals[j],
+          i = 5 * j
+        locals[i] = trafficProgress(a)
         locals[i + 1] = a.lane
         locals[i + 2] = a.h
         locals[i + 3] = a.avoid
+        locals[i + 4] = a.impulse ?? 0
       }
     this.history.push({
       climate: this.climate.snapshot(),
@@ -693,17 +704,21 @@ export class Simulation {
         )
       }
       this.journey = last.journey
-      if (last.locals)
-        for (const a of this.locals) {
-          const i = 4 * a.id
+      if (last.locals) {
+        for (let j = 0; j < this.locals.length; j++) {
+          const a = this.locals[j],
+            i = 5 * j
           a.s = last.locals[i]
           a.lane = last.locals[i + 1]
           a.h = last.locals[i + 2]
           a.avoid = last.locals[i + 3]
+          a.impulse = last.locals[i + 4]
           const q = a.path.at(a.s, a.lane)
           a.x = q.x
           a.z = q.z
         }
+        invalidateTraffic(this.locals)
+      }
       this.rewindClock -= 0.05
     }
     this.pendingAir = 0

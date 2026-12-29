@@ -1,4 +1,4 @@
-import { angle, clamp, damp, dist, type Point } from '../core/math'
+import { angle, clamp, damp, type Point } from '../core/math'
 import type { Pose } from '../core/roads'
 import { type Race, rivalModel, segmentPose } from './data'
 import { carPair, hulls } from '../core/collision'
@@ -76,6 +76,9 @@ function follow(speed: number, gap: number, clearance = 7.3) {
   const safe = Math.sqrt(Math.max(0, speed ** 2 + 2 * 15 * (gap - clearance)))
   return Math.max(speed * 0.58, safe)
 }
+function within(a: Point, b: Point, radius: number) {
+  return (a.x - b.x) ** 2 + (a.z - b.z) ** 2 < radius * radius
+}
 function updateRival(
   r: Race,
   run: RaceStatus,
@@ -98,49 +101,48 @@ function updateRival(
     line = racingLine(r.path)
   const plan = line.pace(bot.s, bot.speed, id, difficulty)
   let target = plan.target
-  const local = dist(d, bot) < 65 && d.air < 1.77 ? toLocal(bot, d) : null
+  const local = within(d, bot, 65) && d.air < 1.77 ? toLocal(bot, d) : null
   const gap = local && Math.abs(run.progress - bot.s) < 65 ? run.progress - bot.s : (local?.along ?? Infinity)
-  const speed = Math.max(0, d.speed * Math.cos(d.vel - bot.h))
+  const speed = local ? Math.max(0, d.speed * Math.cos(d.vel - bot.h)) : 0
   const side = local && Math.abs(run.progress - bot.s) >= 65 ? local.side + bot.lane : playerLane
   bot.hand ??= id % 2 ? 1 : -1
   const hand = bot.hand
   // A faster car commits to the open side. Check the blind spot as well as
   // the entry gap so two cars never both dive into the same gap.
-  const blocked = run.rivals.some(a => {
-    const delta = a.s - bot.s
-    return (
-      a !== bot &&
-      !a.finish &&
-      delta > 0 &&
-      delta < 14 + Math.max(0, bot.speed - a.speed) &&
-      Math.abs(a.lane - bot.lane) < 3.15 &&
-      target > a.speed + 1.5
-    )
-  })
-  if (blocked && bot.speed > 7 && plan.headway < 14 && Math.abs(bot.lane - 2.7 * hand) < 1.4) {
-    const occupied =
-      (Math.abs(gap) < 20 && side * hand < 0.7) ||
-      run.rivals.some(
-        a => a !== bot && !a.finish && Math.abs(a.s - bot.s) < 13 && (a.hand === -hand || a.lane * hand < 0.65)
-      )
-    if (!occupied) bot.hand = -hand
-  }
-  let lane = bot.hand * 2.7 + clamp(plan.bend * 26, -0.55, 0.55)
+  let canPass =
+    bot.speed > 7 &&
+    plan.headway < 14 &&
+    Math.abs(bot.lane - 2.7 * hand) < 1.4 &&
+    !(Math.abs(gap) < 20 && side * hand < 0.7)
+  let blocked = false
   let low = -plan.edge,
     high = plan.edge
   for (const a of run.rivals) {
     if (a === bot || a.finish) continue
     const delta = a.s - bot.s
-    if (Math.abs(delta) < 8 && Math.abs(bot.lane - a.lane) > 2.7) {
+    const width = bot.lane - a.lane
+    if (canPass) {
+      if (Math.abs(delta) < 13 && (a.hand === -hand || a.lane * hand < 0.65)) canPass = false
+      else if (
+        delta > 0 &&
+        delta < 14 + Math.max(0, bot.speed - a.speed) &&
+        Math.abs(width) < 3.15 &&
+        plan.target > a.speed + 1.5
+      )
+        blocked = true
+    }
+    if (Math.abs(delta) < 8 && Math.abs(width) > 2.7) {
       if (bot.lane > a.lane) low = Math.max(low, a.lane + 3.35)
       else high = Math.min(high, a.lane - 3.35)
     }
-    const width = bot.lane - a.lane
+    if (delta <= 0) continue
     const closing = (bot.laneSpeed ?? 0) - (a.laneSpeed ?? 0)
     const merging = Math.abs(width) < 3.15 || Math.abs(width + 0.45 * closing) < 3.15
     const headway = merging ? plan.headway : plan.singleFile
-    if (delta > 0 && headway > 0) target = Math.min(target, follow(a.speed, delta, headway))
+    if (headway > 0) target = Math.min(target, follow(a.speed, delta, headway))
   }
+  if (canPass && blocked) bot.hand = -hand
+  let lane = bot.hand * 2.7 + clamp(plan.bend * 26, -0.55, 0.55)
   // Leave a passing corridor when the player approaches from behind. If the
   // player is ahead and stops, take the wider side before resorting to braking.
   if (local && gap > -12 - Math.max(0, speed - bot.speed) && gap < 16 + Math.max(0, bot.speed - speed) * 1.4) {
@@ -175,7 +177,7 @@ function updateRival(
     bot.finish = run.time - (bot.speed ? (bot.s - r.path.length) / bot.speed : 0)
     return
   }
-  if (local && dist(d, bot) < 5.9) {
+  if (local && within(d, bot, 5.9)) {
     const push = carPair(d, hulls[model], bot, hulls[rivalModel[id]])
     if (push) {
       const { nx, nz, depth: depenetrate } = push
@@ -212,7 +214,7 @@ export function raceStep(
   const final = run.gate === r.gates.length - 1
   const passed =
     (Math.abs(delta.side) < 11.154 && delta.along >= 0 && before.along <= 0 && delta.along > before.along) ||
-    (!final && dist(d, gate) < 7.65 && q.s > max - 1.5 && Math.cos(d.vel - gate.h) * d.speed > 0)
+    (!final && within(d, gate, 7.65) && q.s > max - 1.5 && Math.cos(d.vel - gate.h) * d.speed > 0)
   run.progress = clamp(q.s, Math.max(0, min - 18), max)
   if (run.gate === 0 && q.s < 0.1) run.progress = toLocal(r.spawn, d).along
   if (passed) {

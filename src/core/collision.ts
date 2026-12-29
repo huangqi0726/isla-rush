@@ -33,41 +33,32 @@ export function signedDistance(o: Body, x: number, z: number) {
     dz = Math.abs(a * k.sn - b * k.cs) - k.l
   return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(0, Math.max(dx, dz))
 }
-// Separating axis theorem for two oriented rectangles. A box vs circle uses
-// the closest point in vehicle coordinates. Normals always push the car out.
-export function contact(p: Pose, car: Hull, o: Pick<Body, 'x' | 'z' | 'radius' | 'box'>): Contact | null {
-  const dx = p.x - o.x,
-    dz = p.z - o.z
-  const span = car.width <= 1.45 && car.length <= 2.61 ? 3.03 : Math.hypot(car.width, car.length)
-  if (dx * dx + dz * dz > (o.radius + span) ** 2) return null
-  const sn = Math.sin(p.h),
-    cs = Math.cos(p.h),
-    x = dx * cs + dz * sn,
-    z = dx * sn - dz * cs
-  const other = o.box
-  if (!other) {
-    const a = x - clamp(x, -car.width, car.width),
-      b = z - clamp(z, -car.length, car.length)
-    const q = a * a + b * b
-    if (q >= o.radius * o.radius) return null
-    if (q > 1e-10) {
-      const d = Math.sqrt(q)
-      return { nx: (a * cs + b * sn) / d, nz: (a * sn - b * cs) / d, depth: o.radius - d }
-    }
-    if (car.width - Math.abs(x) < car.length - Math.abs(z)) {
-      const h = x >= 0 ? 1 : -1
-      return { nx: cs * h, nz: sn * h, depth: car.width - Math.abs(x) + o.radius }
-    }
-    const h = z >= 0 ? 1 : -1
-    return { nx: sn * h, nz: -cs * h, depth: car.length - Math.abs(z) + o.radius }
-  }
-  const { w, l, sn: s, cs: c } = other
+function span(hull: Hull) {
+  return hull.width <= 1.45 && hull.length <= 2.61 ? 3.03 : Math.sqrt(hull.width ** 2 + hull.length ** 2)
+}
+// Separate on the first available axis. For a hit, retain the original
+// minimum-depth tie order so a corner does not change its collision normal.
+function boxContact(
+  car: Hull,
+  dx: number,
+  dz: number,
+  sn: number,
+  cs: number,
+  w: number,
+  l: number,
+  s: number,
+  c: number
+): Contact | null {
   const cos = Math.abs(sn * s + cs * c),
     sin = Math.abs(cs * s - sn * c)
+  const x = dx * cs + dz * sn,
+    z = dx * sn - dz * cs
+  const one = car.width + w * cos + l * sin - Math.abs(x)
+  if (one <= 0.00001) return null
+  const two = car.length + w * sin + l * cos - Math.abs(z)
+  if (two <= 0.00001) return null
   const u = dx * c + dz * s,
     v = dx * s - dz * c
-  const one = car.width + w * cos + l * sin - Math.abs(x),
-    two = car.length + w * sin + l * cos - Math.abs(z)
   const three = w + car.width * cos + car.length * sin - Math.abs(u),
     four = l + car.width * sin + car.length * cos - Math.abs(v)
   const depth = Math.min(one, two, three, four)
@@ -77,32 +68,71 @@ export function contact(p: Pose, car: Hull, o: Pick<Body, 'x' | 'z' | 'radius' |
   if (depth === one) return { nx: x >= 0 ? cs : -cs, nz: x >= 0 ? sn : -sn, depth }
   return { nx: z >= 0 ? sn : -sn, nz: z >= 0 ? -cs : cs, depth }
 }
+// A box vs circle uses the closest point in vehicle coordinates.
+// Normals always push the car out.
+export function contact(p: Pose, car: Hull, o: Pick<Body, 'x' | 'z' | 'radius' | 'box'>): Contact | null {
+  const dx = p.x - o.x,
+    dz = p.z - o.z
+  if (dx * dx + dz * dz > (o.radius + span(car)) ** 2) return null
+  const sn = Math.sin(p.h),
+    cs = Math.cos(p.h)
+  const other = o.box
+  if (other) return boxContact(car, dx, dz, sn, cs, other.w, other.l, other.sn, other.cs)
+  const x = dx * cs + dz * sn,
+    z = dx * sn - dz * cs
+  const a = x - clamp(x, -car.width, car.width),
+    b = z - clamp(z, -car.length, car.length)
+  const q = a * a + b * b
+  if (q >= o.radius * o.radius) return null
+  if (q > 1e-10) {
+    const d = Math.sqrt(q)
+    return { nx: (a * cs + b * sn) / d, nz: (a * sn - b * cs) / d, depth: o.radius - d }
+  }
+  if (car.width - Math.abs(x) < car.length - Math.abs(z)) {
+    const h = x >= 0 ? 1 : -1
+    return { nx: cs * h, nz: sn * h, depth: car.width - Math.abs(x) + o.radius }
+  }
+  const h = z >= 0 ? 1 : -1
+  return { nx: sn * h, nz: -cs * h, depth: car.length - Math.abs(z) + o.radius }
+}
 export function carPair(p: Pose, hull: Hull, other: Pose, otherHull: Hull) {
-  return contact(p, hull, {
-    x: other.x,
-    z: other.z,
-    radius: Math.hypot(otherHull.width, otherHull.length),
-    box: boxAt(other, otherHull.width, otherHull.length),
-  })
+  const x = p.x - other.x,
+    z = p.z - other.z
+  if (x * x + z * z > (span(hull) + span(otherHull)) ** 2) return null
+  return boxContact(
+    hull,
+    x,
+    z,
+    Math.sin(p.h),
+    Math.cos(p.h),
+    otherHull.width,
+    otherHull.length,
+    Math.sin(other.h),
+    Math.cos(other.h)
+  )
 }
 
-const cell = 32
+const cell = 20
+const padding = 4.6 // Includes the full diagonal reach of a bus.
 export class CollisionWorld {
   obstacles: Body[] = []
   cells = new Map<number, Body[]>()
   private add(o: Body) {
     this.obstacles.push(o)
     // Populate all buckets touched by the true bounds, including long walls.
-    const margin = o.radius + 3.15
-    const loX = Math.floor((o.x - margin) / cell),
-      hiX = Math.floor((o.x + margin) / cell)
-    const loZ = Math.floor((o.z - margin) / cell),
-      hiZ = Math.floor((o.z + margin) / cell)
+    const box = o.box
+    const rx = padding + (box ? Math.abs(box.cs) * box.w + Math.abs(box.sn) * box.l : o.radius)
+    const rz = padding + (box ? Math.abs(box.sn) * box.w + Math.abs(box.cs) * box.l : o.radius)
+    const loX = Math.floor((o.x - rx) / cell),
+      hiX = Math.floor((o.x + rx) / cell)
+    const loZ = Math.floor((o.z - rz) / cell),
+      hiZ = Math.floor((o.z + rz) / cell)
     for (let a = loX; a <= hiX; a++)
       for (let b = loZ; b <= hiZ; b++) {
         const key = gridKey(a * cell, b * cell, cell)
-        if (!this.cells.has(key)) this.cells.set(key, [])
-        this.cells.get(key)!.push(o)
+        const list = this.cells.get(key)
+        if (list) list.push(o)
+        else this.cells.set(key, [o])
       }
   }
   addCollider(p: Point, radius: number, kind: string, height = 99, base = ground(p.x, p.z)) {
@@ -161,13 +191,19 @@ export class CollisionWorld {
   sightline(a: Point, ay: number, b: Point, by: number, padding = 0.36) {
     const length = Math.hypot(a.x - b.x, ay - by, a.z - b.z)
     const steps = Math.max(1, Math.ceil(length / 0.34))
+    let lastKey = NaN,
+      items: Body[] | undefined
     for (let i = 1; i <= steps; i++) {
       const f = i / steps,
         x = a.x + (b.x - a.x) * f,
         z = a.z + (b.z - a.z) * f,
         y = ay + (by - ay) * f
       if (y < ground(x, z) + padding) return (i - 1) / steps
-      const items = this.cells.get(gridKey(x, z, cell))
+      const key = gridKey(x, z, cell)
+      if (key !== lastKey) {
+        items = this.cells.get(key)
+        lastKey = key
+      }
       if (!items) continue
       for (const o of items) {
         if (

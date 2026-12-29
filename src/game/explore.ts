@@ -1,4 +1,4 @@
-import { angle, bearing, clamp, dist, gridKey, mod, randomSeed, smooth } from '../core/math'
+import { angle, bearing, clamp, mod, randomSeed, smooth } from '../core/math'
 import { ramps } from './data'
 import { REGIONS, regionAt } from '../core/world'
 import { coastPath, following, Path, type Pose } from '../core/roads'
@@ -21,7 +21,12 @@ function rounded(path: Path) {
     }
     points.push({ x: x / 9, z: z / 9 })
   }
-  return new Path(points)
+  const route = new Path(points)
+  // A closed path shares its tangent at the seam. Otherwise a vehicle in an
+  // outer lane jumps sideways when the path distance wraps through zero.
+  const direction = bearing(points[n - 1], points[1])
+  route.points[0].h = route.points[n].h = direction
+  return route
 }
 const circuits: [Path, number][] = [
   [ring, 23],
@@ -46,14 +51,14 @@ const obstacles = loops
   .map(path => [path, ramps.map(([p]) => path.closest(p)).filter(hit => hit.error < 9)] as const)
 const trafficRamps = new Map(obstacles)
 export const cityBus = (id: number) => id >= 300 && id < 459 && id % 12 === 7
-export const civilHull = (i: number) =>
-  cityBus(i)
-    ? { width: 1.314, length: 4.364, height: 3.06 }
-    : {
-        width: 1.165,
-        length: i % 6 === 2 ? 2.432 : i % 6 === 0 ? 2.331 : 2.073,
-        height: i % 6 === 0 ? 2.319 : 2.094,
-      }
+const busHull = { width: 1.314, length: 4.364, height: 3.06 }
+const civilHulls = Array.from({ length: 6 }, (_, i) => ({
+  width: 1.165,
+  length: i === 2 ? 2.432 : i === 0 ? 2.331 : 2.073,
+  height: i === 0 ? 2.319 : 2.094,
+}))
+export const civilHull = (i: number) => (cityBus(i) ? busHull : civilHulls[i % 6])
+type TrafficClock = { elapsed: number; invalid: boolean }
 export interface LocalCar extends Pose {
   id: number
   lane: number
@@ -66,6 +71,9 @@ export interface LocalCar extends Pose {
   direction: number
   hand: number
   wide: number
+  impulse?: number
+  clock?: TrafficClock
+  updatedAt?: number
 }
 export function traffic() {
   const rand = randomSeed(52)
@@ -92,43 +100,80 @@ export function traffic() {
         lane,
         path,
         avoid: 0,
+        impulse: 0,
+        clock: undefined,
+        updatedAt: undefined,
         lastPass: -20,
       })
     }
   }
   return pool
 }
+type Fleet = {
+  clock: TrafficClock
+  active: LocalCar[]
+  size: number
+  batch: number
+  scan: number
+  x: number
+  z: number
+  heads: Int32Array
+  next: Int32Array
+  observers: LocalCar[]
+}
+const fleets = new WeakMap<LocalCar[], Fleet>()
+function advance(s: number, length: number) {
+  if (s < 0 || s >= length) return mod(s, length)
+  return s
+}
+// Distant cars share a simulation clock. Snapshots always get the actual
+// distance along the route, even between staggered pose updates.
+export function trafficProgress(car: LocalCar) {
+  if (!car.clock || car.updatedAt === undefined) return car.s
+  const elapsed = car.clock.elapsed - car.updatedAt
+  return advance(car.s + elapsed * car.direction * car.v, car.path.length)
+}
+// A rewind has already restored the saved distances. Discard the previous
+// clock without applying its pending motion to the restored frame.
+export function invalidateTraffic(pool: LocalCar[]) {
+  fleets.delete(pool)
+  for (const car of pool) {
+    if (car.clock) car.clock.invalid = true
+    car.clock = undefined
+    car.updatedAt = undefined
+  }
+}
 function crowding(a: LocalCar, b: LocalCar) {
   if (b === a || Math.abs(a.x - b.x) > 9.318 || Math.abs(a.z - b.z) > 9.318) return false
   return !!carPair(a, civilHull(a.id), b, civilHull(b.id))
 }
 function retreat(a: LocalCar, distance: number) {
-  a.s = mod(a.s - distance * a.direction, a.path.length)
+  a.s = advance(a.s - distance * a.direction, a.path.length)
   const q = a.path.at(a.s, a.lane)
   a.x = q.x
   a.z = q.z
   a.h = q.h + (a.direction < 0 ? Math.PI : 0)
 }
 export function clearTraffic(pool: LocalCar[], point: Pose, corridor?: Path) {
-  const blocked = (car: LocalCar) => dist(point, car) < 13 || (!!corridor && corridor.closest(car).error < 8.9)
+  const reach = ((corridor?.length ?? 0) + 352) ** 2
+  const blocked = (car: LocalCar) =>
+    (point.x - car.x) ** 2 + (point.z - car.z) ** 2 < 13 ** 2 || (!!corridor && corridor.closest(car).error < 8.9)
   // Teleports can change the visible island in one frame. Synchronise delayed
   // poses before checking footprint clearance and avoid reusing stale positions.
   for (const car of pool) {
-    car.lane = laneCentre(car.wide, car.path.at(car.s)) * car.direction * car.hand
+    syncPose(car)
     car.avoid = 0
-    retreat(car, 0)
+    car.impulse = 0
   }
+  invalidateTraffic(pool)
   for (const car of pool) {
-    if (dist(point, car) > (corridor?.length ?? 0) + 352) continue
-    if (!blocked(car) && !pool.some(b => crowding(car, b))) continue
+    if ((point.x - car.x) ** 2 + (point.z - car.z) ** 2 > reach) continue
+    if (!blocked(car) && !crowded(car, pool)) continue
     // Relocate traffic only when the scene is cut, never while the car is visible.
     for (let i = 0; i < 12; i++) {
-      car.s = mod(car.s + 91 * car.direction, car.path.length)
-      const q = car.path.at(car.s, car.lane)
-      car.x = q.x
-      car.z = q.z
-      car.h = q.h + (car.direction < 0 ? Math.PI : 0)
-      if (!blocked(car) && !pool.some(b => b !== car && dist(car, b) < 12)) break
+      car.s = advance(car.s + 91 * car.direction, car.path.length)
+      syncPose(car)
+      if (!blocked(car) && !pool.some(b => b !== car && (b.x - car.x) ** 2 + (b.z - car.z) ** 2 < 12 ** 2)) break
     }
   }
 }
@@ -142,68 +187,174 @@ function laneCentre(wide: number, p: { x: number; z: number }) {
         : smooth(97, 47, Math.abs(p.z - 2080)) * smooth(726, 464, Math.abs(p.x)))
   )
 }
-const localBins = new Map<number, LocalCar[]>()
-const empty: LocalCar[][] = []
+// Refresh distant poses in staggered batches. The 380 m admission radius
+// leaves over 150 m to resolve merges before a car can be rendered at 226 m.
+function syncPose(car: LocalCar) {
+  car.s = trafficProgress(car)
+  const q = car.path.at(car.s)
+  car.lane = laneCentre(car.wide, q) * car.hand * car.direction
+  car.x = q.x + Math.cos(q.h) * car.lane
+  car.z = q.z + Math.sin(q.h) * car.lane
+  car.h = q.h + (car.direction < 0 ? Math.PI : 0)
+  car.updatedAt = car.clock?.elapsed
+}
+function selectTraffic(pool: LocalCar[], d: Driver, dt: number) {
+  let f = fleets.get(pool)
+  if (!f || f.size !== pool.length) {
+    f = {
+      clock: { elapsed: 0, invalid: false },
+      active: [],
+      size: pool.length,
+      batch: 0,
+      scan: 0,
+      x: d.x,
+      z: d.z,
+      heads: new Int32Array(32 * 32),
+      next: new Int32Array(pool.length),
+      observers: [],
+    }
+    fleets.set(pool, f)
+  }
+  const { active, clock } = f
+  if (f.scan <= 0 || clock.invalid || Math.abs(d.x - f.x) > 18 || Math.abs(d.z - f.z) > 18) {
+    active.length = 0
+    for (const a of pool) {
+      // A filtered vehicle list can share cars with another simulation list.
+      if (a.clock !== clock) {
+        if (a.clock) {
+          if (a.updatedAt !== undefined) syncPose(a)
+          a.clock.invalid = true
+        }
+        a.clock = clock
+        a.updatedAt = undefined
+      }
+      const distance2 = (a.x - d.x) ** 2 + (a.z - d.z) ** 2
+      if (distance2 < 380 ** 2) {
+        if (a.updatedAt !== undefined) syncPose(a)
+        a.updatedAt = undefined
+        active.push(a)
+      } else if (a.updatedAt === undefined) {
+        a.updatedAt = clock.elapsed
+        a.impulse = 0
+        a.avoid = 0
+      }
+    }
+    f.scan = 0.2
+    f.x = d.x
+    f.z = d.z
+    clock.invalid = false
+  }
+  f.scan -= dt
+  clock.elapsed += dt
+  const stride = clamp(Math.floor(0.6 / dt), 1, 64)
+  for (let i = f.batch; i < pool.length; i += stride) {
+    const a = pool[i]
+    if (a.clock === clock && a.updatedAt !== undefined) syncPose(a)
+  }
+  f.batch = (f.batch + 1) % stride
+  return f
+}
+
+// A 1024 m wrap is wider than the entire active window plus its neighbours.
+// Linked cell lists avoid building a fresh map and one array per bin per tick.
+function cellIndex(x: number, z: number) {
+  return ((x & 31) << 5) | (z & 31)
+}
+function crowded(a: LocalCar, others: LocalCar[]) {
+  for (const other of others) if (crowding(a, other)) return true
+  return false
+}
+const aligned = Math.cos(0.8)
 export function liveTraffic(vehicles: LocalCar[], d: Driver, time: number, dt: number, model = 2) {
+  if (!vehicles.length || dt <= 0) return 0
   let close = 0
-  const observers: LocalCar[] = []
-  for (const slot of localBins.values()) {
-    slot.length = 0
-    empty.push(slot)
+  const { active, heads, next, observers } = selectTraffic(vehicles, d, dt)
+  if (!active.length) return 0
+  heads.fill(0)
+  for (let i = active.length - 1; i >= 0; i--) {
+    const a = active[i]
+    const key = cellIndex(Math.floor(a.x / 32), Math.floor(a.z / 32))
+    next[i] = heads[key]
+    heads[key] = i + 1
   }
-  localBins.clear()
-  for (const car of vehicles) {
-    if (Math.abs(car.x - d.x) > 381 || Math.abs(car.z - d.z) > 381) continue
-    const key = gridKey(car.x, car.z, 32)
-    if (!localBins.has(key)) localBins.set(key, empty.pop() ?? [])
-    localBins.get(key)!.push(car)
-  }
-  for (const a of vehicles) {
+  const steer = 1 - Math.exp(-dt * 18)
+  const decay = Math.exp(-1.91 * dt)
+  for (const a of active) {
     const dx = a.x - d.x,
       dz = a.z - d.z
-    if (dx * dx + dz * dz > 345 * 345) {
-      // Far away cars still progress around their island, without running local avoidance.
-      a.s = mod(a.s + dt * a.v * a.direction, a.path.length)
-      // Resolve positions intermittently outside the visible ring.
-      if ((Math.round(time / dt) + a.id) % 25 === 0) {
-        const p = a.path.at(a.s, a.lane)
-        a.x = p.x
-        a.z = p.z
-        a.h = p.h + (a.direction < 0 ? Math.PI : 0)
-      }
-      continue
-    }
-    const distance = Math.sqrt(dx * dx + dz * dz)
-    const local = distance < 36 ? toLocal(a, d) : null
-    let pace = a.v
-    if (local && local.along > 0 && Math.abs(local.side) < 2.95) {
+    const distance2 = dx * dx + dz * dz
+    const local = distance2 < 36 ** 2 && d.air < 1.338 ? toLocal(a, d) : null
+    const base = laneCentre(a.wide, a) * a.hand
+    const momentum = a.v + (a.impulse ?? 0)
+    let pace = Math.max(0, momentum)
+    let yielding = false,
+      rolling = false
+    if (local && local.along > -29 && local.along < 29) {
       const travel = d.speed * Math.cos(d.vel - a.h)
-      if (travel < pace && local.along < 26) {
-        const side = Math.sign(-local.side || 1)
-        a.avoid = side * (Math.abs(travel) < 3 ? 2.56 : 1.516)
-        pace = Math.min(a.v, Math.max(0, travel) + (local.along - 7) * 0.578)
+      const shape = civilHull(a.id)
+      const width = shape.width + hulls[model].width
+      const clearance = width + 0.39
+      const ahead = local.along > 0 && travel < pace + 0.05
+      const passing =
+        local.along > -13 &&
+        local.along < shape.length + hulls[model].length + 1 &&
+        ((a.impulse ?? 0) > 0 || Math.abs(a.avoid) > 0.12)
+      const playerLane = a.lane * a.direction + local.side
+      const limit = Math.max(4.34, Math.abs(base) + 0.86)
+      if ((ahead || passing) && Math.abs(local.side) < clearance + 0.44) {
+        // On a direct approach leave room for both hulls. When the kerb
+        // blocks the nearest side, use the other side before drawing level.
+        let side = Math.abs(local.side) < 0.12 ? -a.hand : -Math.sign(local.side)
+        if (playerLane * side + width + 0.12 > limit && (Math.abs(local.along) > 6 || Math.abs(local.side) < 1.25))
+          side = -side
+        a.avoid = clamp(playerLane + side * clearance, -limit, limit) - base
+        yielding = true
+        if (Math.abs(local.side) < width + 0.12) {
+          if (ahead) pace = Math.min(pace, Math.max(0, travel) + (local.along - 7) * 0.578)
+          rolling = momentum < 0 || (local.along < 0 && (a.impulse ?? 0) > 0)
+        }
+      } else if (Math.abs(d.speed) < 3 && playerLane * a.hand < -1.3) {
+        // A stopped car in the oncoming lane needs a passing corridor. Leave
+        // enough room for the long bus to clear the obstruction as well.
+        const room = width + 2 * busHull.width + 0.65 + playerLane * a.hand
+        a.avoid = a.hand * clamp(room - Math.abs(base), 0, limit - Math.abs(base))
+        yielding = true
       }
-    } else a.avoid *= Math.exp(-1.91 * dt)
-    // Keep civilian cars in separate lanes and yield to a slower vehicle ahead.
-    const key = gridKey(a.x, a.z, 32)
+    }
+    if (!yielding) a.avoid *= decay
+    if (a.impulse) {
+      // Reach a clear lane before slowing down after a rear hit. A frontal
+      // impact instead leaves a short pause while the other car pulls away.
+      const change = Math.min(rolling ? 0.35 : momentum < 0 ? 20 : 8, Math.abs(a.impulse) * 3.2) * dt
+      a.impulse += clamp(-a.impulse, -change, change)
+      if (Math.abs(a.impulse) < 0.01) a.impulse = 0
+    }
+    const bx = Math.floor(a.x / 32),
+      bz = Math.floor(a.z / 32)
+    const sn = Math.sin(a.h),
+      cs = Math.cos(a.h)
     observers.length = 0
-    for (let gx = -1; gx <= 1; gx++)
-      for (let gz = -1; gz <= 1; gz++) {
-        const slot = localBins.get(key + 4096 * gx + gz)
-        if (!slot) continue
-        for (const b of slot) {
-          if (b === a || Math.abs(b.x - a.x) > 26 || Math.abs(b.z - a.z) > 26) continue
-          if (Math.abs(b.x - a.x) < 11 && Math.abs(b.z - a.z) < 11) observers.push(b)
-          const front = toLocal(a, b)
-          if (front.along < 0.25 || front.along > 24) continue
-          const cross = angle(b.h - a.h)
-          const inside = Math.abs(front.side) < 2.69
-          const gap = cityBus(a.id) || cityBus(b.id) ? 9.56 : 5.56
-          if (Math.abs(cross) < 0.8 && inside)
-            pace = Math.min(pace, b.v + (front.along - 10) * 2.715, (front.along - gap) * 2.74)
-          else if (Math.abs(Math.sin(cross)) > 0.5 && front.along < 18 && Math.abs(front.side) < 14) {
-            const approaching = front.side * Math.sin(cross) < 0
-            if (inside || (approaching && b.id < a.id)) pace = Math.min(pace, (front.along - 6.7) * 2.8)
+    for (let x = bx - 1; x <= bx + 1; x++)
+      for (let z = bz - 1; z <= bz + 1; z++) {
+        for (let i = heads[cellIndex(x, z)] - 1; i >= 0; i = next[i] - 1) {
+          const b = active[i]
+          if (b === a) continue
+          const u = b.x - a.x,
+            v = b.z - a.z
+          if (Math.abs(u) > 26 || Math.abs(v) > 26) continue
+          if (Math.abs(u) < 11 && Math.abs(v) < 11) observers.push(b)
+          const along = u * sn - v * cs
+          if (along < 0.25 || along > 24) continue
+          const side = u * cs + v * sn
+          const inside = Math.abs(side) < 2.69
+          if (inside && Math.cos(b.h - a.h) > aligned) {
+            const gap = cityBus(a.id) || cityBus(b.id) ? 9.56 : 5.56
+            const leading = Math.max(0, b.v + Math.min(0, b.impulse ?? 0))
+            pace = Math.min(pace, leading + (along - 10) * 2.715, (along - gap) * 2.74)
+          } else if (along < 18 && Math.abs(side) < 14) {
+            const cross = Math.sin(b.h - a.h)
+            if (Math.abs(cross) > 0.5 && (inside || (side * cross < 0 && b.id < a.id)))
+              pace = Math.min(pace, (along - 6.7) * 2.8)
           }
         }
       }
@@ -212,38 +363,50 @@ export function liveTraffic(vehicles: LocalCar[], d: Driver, time: number, dt: n
       priorLane = a.lane,
       priorH = a.h,
       priorS = a.s
-    a.s = mod(a.s + dt * Math.max(0, pace) * a.direction, a.path.length)
-    let lane = clamp(laneCentre(a.wide, a) * a.hand + a.avoid, -8.31, 8.31) * a.direction
-    for (const obstacle of trafficRamps.get(a.path) ?? []) {
-      const delta = (obstacle.s - a.s) * a.direction
-      if (delta > 40 || delta < -15) continue
-      const target =
-        (obstacle.side * a.direction * a.hand > 0 ? Math.abs(obstacle.side) - 3.98 : 3.962) * a.direction * a.hand
-      lane += clamp((40 - delta) / 21) * (target - lane)
-    }
+    // Only a transferred impulse can roll the car back. Following-distance
+    // limits can bring it to rest, but must not reverse a queue.
+    pace = momentum < 0 ? momentum : Math.max(0, pace)
+    a.s = advance(a.s + dt * pace * a.direction, a.path.length)
+    let lane = clamp(base + a.avoid, -8.31, 8.31) * a.direction
+    const ramps = trafficRamps.get(a.path)
+    if (ramps)
+      for (const obstacle of ramps) {
+        const delta = (obstacle.s - a.s) * a.direction
+        if (delta > 40 || delta < -15) continue
+        const target =
+          (obstacle.side * a.direction * a.hand > 0 ? Math.abs(obstacle.side) - 3.98 : 3.962) * a.direction * a.hand
+        lane += clamp((40 - delta) / 21) * (target - lane)
+      }
     a.lane += (lane - a.lane) * dt * 3.72
-    const q = a.path.at(a.s, a.lane)
+    let q = a.path.at(a.s, a.lane)
+    // Sharp turns magnify centreline speed on wide outside lanes. Limit the
+    // offset path's actual displacement while leaving straight roads alone.
+    const budget = Math.abs(a.lane - priorLane) + dt * (Math.abs(pace) * 1.25 + 2.2)
+    const step2 = (q.x - priorX) ** 2 + (q.z - priorZ) ** 2
+    if (step2 > budget * budget && step2 < 25) {
+      a.s = advance(priorS + (dt * pace * a.direction * budget) / Math.sqrt(step2), a.path.length)
+      q = a.path.at(a.s, a.lane)
+    }
     a.x = q.x
     a.z = q.z
     const yaw = q.h + (a.direction < 0 ? Math.PI : 0)
-    a.h += angle(yaw - a.h) * (1 - Math.exp(-dt * 18))
-    // A final footprint check catches crossing movements and merging lanes.
-    // Re-space overlapping cars outside the visible ring before they enter it.
-    if (observers.some(b => crowding(a, b))) {
+    a.h += angle(yaw - a.h) * steer
+    if (crowded(a, observers)) {
       a.x = priorX
       a.z = priorZ
       a.h = priorH
       a.lane = priorLane
       a.s = priorS
       pace = 0
-      if (distance > 234 && observers.some(b => crowding(a, b))) {
+      // All seven possible retreat steps must remain outside the visible ring.
+      if (distance2 > 330 ** 2 && crowded(a, observers)) {
         for (let n = 0; n < 7; n++) {
           retreat(a, 11.928)
-          if (!vehicles.some(b => crowding(a, b))) break
+          if (!crowded(a, active)) break
         }
       }
     }
-    if (!local || distance > 8.62 || d.air > 1.338) continue
+    if (!local || distance2 > 8.62 ** 2) continue
     if (
       Math.abs(local.side) > 2.374 &&
       Math.abs(local.side) < 4.27 &&
@@ -256,14 +419,13 @@ export function liveTraffic(vehicles: LocalCar[], d: Driver, time: number, dt: n
     }
     const push = carPair(d, hulls[model], a, civilHull(a.id))
     if (push) {
-      nudge(a, local.side)
-      carContact(d, a.h, Math.max(0, pace), push.nx, push.nz, push.depth + 0.001)
+      const delta = carContact(d, a.h, pace, push.nx, push.nz, push.depth + 0.001)
+      if (Math.abs(delta) > 0.04) a.impulse = clamp(pace + delta - a.v, -a.v - 12, 18)
+      const lateral = push.nx * cs + push.nz * sn
+      if (Math.abs(lateral) > 0.15) a.avoid = -Math.sign(lateral) * 1.76
     }
   }
   return close
-}
-function nudge(car: LocalCar, side: number) {
-  car.avoid = side > 0 ? -1.76 : 1.76
 }
 
 // Each island tour uses the normal vehicle model with a pure pursuit controller.
