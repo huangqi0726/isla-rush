@@ -1,18 +1,79 @@
 import { clamp } from '../core/math'
+import { nearVista } from '../core/backcountry'
 import { type Input } from './drive'
+import type { Simulation } from './sim'
+
+export type ControlMode = 'keyboard' | 'gamepad' | 'touch'
+
+// The HUD and every input method must agree on whether a driving prompt can fire.
+export function drivingAction(sim: Simulation) {
+  if (!sim.driving || sim.tour || sim.rewind) return
+  if (sim.journey?.id === 2 && sim.journey.found >= 6) return 'bank'
+  if (sim.inEvent) return
+  if (
+    !sim.attempt &&
+    !sim.zone &&
+    (!sim.nav || sim.nav.distance < 23) &&
+    sim.speed < 48 &&
+    sim.toast.time < 0.1 &&
+    (sim.nearPost >= 0 || sim.near >= 0)
+  )
+    return 'near'
+  if (Math.abs(sim.car.speed) < 4 && nearVista(sim.car, 32)) return 'photo'
+}
+
+export function padShortcut(sim: Simulation, key: string) {
+  if (key === 'KeyQ') return drivingAction(sim)
+  if (key === 'KeyR' && sim.driving && !sim.inEvent && !sim.tour && !sim.rewind && (sim.attempt || sim.nav?.plan))
+    return 'retryStunt'
+}
+
+export function resultAction(sim: Simulation) {
+  return sim.trial ? 'retry' : 'retire'
+}
+
+export function drivingHint(text: string, mode: ControlMode) {
+  if (mode === 'keyboard') return text
+  const pad = mode === 'gamepad'
+  return text
+    .replace('按 Enter 结算', pad ? '按 RB 结算' : '点「收下金币」结算')
+    .replace('R 复位', pad ? 'X 复位' : '点按复位')
+    .replace('Z 倒带', pad ? 'LB 倒带' : '按住倒带')
+}
+
+const padKeys = [
+  'ShiftLeft',
+  'Space',
+  'KeyR',
+  'KeyC',
+  'KeyZ',
+  'KeyQ',
+  '',
+  '',
+  'KeyM',
+  'Escape',
+  '',
+  '',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+]
 
 export class Controls {
   down = new Set<string>()
-  pad = new Set<string>()
+  private pad = new Set<string>()
+  private consumed = new Set<string>()
   touch = new Map<number, string>()
-  touchUsed = false
+  private coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches
+  mode: ControlMode = this.coarse ? 'touch' : 'keyboard'
   orbit = 0
   elevation = 0
   zoom = 1
   lookBack = false
   drag: number | null = null
   onAction: (key: string) => void = () => {}
-  onPadAction: (key: string) => void = () => {}
+  onPadAction: (key: string) => boolean | void = () => {}
   onGesture: () => void = () => {}
   onOrbit: () => void = () => {}
   onBlur: () => void = () => {}
@@ -42,6 +103,7 @@ export class Controls {
       if (e.code === 'Enter' && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')) return
       if (e.code === 'Escape') e.preventDefault()
       if (e.repeat) return
+      this.mode = 'keyboard'
       this.onGesture()
       add(e.code)
     })
@@ -58,10 +120,8 @@ export class Controls {
     })
     document.addEventListener('pointerdown', e => {
       this.onGesture()
-      if (e.pointerType === 'touch' && !this.touchUsed) {
-        this.touchUsed = true
-        document.body.classList.add('touch')
-      }
+      if (e.pointerType === 'touch') this.mode = 'touch'
+      else if (e.pointerType === 'mouse' && !this.touch.size) this.mode = 'keyboard'
       const el = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-hold]') : null
       if (!el?.dataset.hold) return
       e.preventDefault()
@@ -113,7 +173,9 @@ export class Controls {
   clear() {
     this.down.clear()
     this.touch.clear()
-    this.pad.clear()
+    // Do not turn a held boost / handbrake into a new confirm / back press
+    // when the finish opens the results screen. Wait for physical release.
+    for (const key of this.pad) this.consumed.add(key)
     document.querySelectorAll('.held').forEach(e => e.classList.remove('held'))
     this.drag = null
   }
@@ -133,46 +195,43 @@ export class Controls {
     this.lookBack = false
     if (g) {
       const button = (i: number) => g.buttons[i]?.value ?? 0
-      const buttons = [
-        'ShiftLeft',
-        'Space',
-        'KeyR',
-        'KeyC',
-        'KeyZ',
-        'KeyQ',
-        '',
-        '',
-        'KeyM',
-        'Escape',
-        '',
-        '',
-        'ArrowUp',
-        'ArrowDown',
-        'ArrowLeft',
-        'ArrowRight',
-      ]
-      const active = new Set<string>()
-      buttons.forEach((key, i) => {
-        if (key && button(i) > 0.3) {
-          active.add(key)
-          btns.add(key)
-          if (!this.pad.has(key)) {
-            this.onGesture()
-            this.onPadAction(key)
-          }
+      padKeys.forEach((key, i) => {
+        if (!key) return
+        if (button(i) <= 0.3) {
+          this.pad.delete(key)
+          this.consumed.delete(key)
+          return
         }
+        if (!this.pad.has(key)) {
+          this.mode = 'gamepad'
+          this.pad.add(key)
+          this.onGesture()
+          if (this.onPadAction(key)) this.consumed.add(key)
+        }
+        if (!this.consumed.has(key)) btns.add(key)
       })
-      this.pad = active
       const x = g.axes[0] || 0
       axis = Math.sign(x) * clamp((Math.abs(x) - 0.135) / 0.865)
       throttle = button(7)
       brake = button(6)
+      if (
+        !this.touch.size &&
+        this.mode !== 'gamepad' &&
+        (Math.abs(axis) > 0.08 || throttle > 0.1 || brake > 0.1 || Math.abs(g.axes[2]) > 0.21)
+      ) {
+        this.mode = 'gamepad'
+        this.onGesture()
+      }
       if (Math.abs(g.axes[2]) > 0.21) {
         this.orbit -= g.axes[2] * 0.038
         this.onOrbit()
       }
     }
-    if (!g) this.pad.clear()
+    if (!g) {
+      this.pad.clear()
+      this.consumed.clear()
+      if (this.mode === 'gamepad') this.mode = this.coarse ? 'touch' : 'keyboard'
+    }
     const held = (...keys: string[]) => keys.some(k => btns.has(k))
     this.lookBack = held('KeyQ')
     return {

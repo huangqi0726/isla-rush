@@ -5,7 +5,7 @@ import { adventures, outposts } from './game/journeys'
 import { getCard, makePostcard } from './ui/journal'
 import { canEquip, getSave, writeSave, unlocked } from './game/save'
 import { AudioEngine } from './game/audio'
-import { Controls } from './game/input'
+import { Controls, drivingAction, padShortcut, resultAction } from './game/input'
 import { Hud } from './ui/hud'
 import { timeNames, paceNames, weatherNames } from './game/climate'
 import { Panels, cameraNames } from './ui/panels'
@@ -54,7 +54,7 @@ export class Session {
     }
     sim.persist = () => writeSave(sim.save)
     sim.onChange = () => {
-      this.hud.update(sim, performance.now())
+      this.hud.update(sim, performance.now(), c.mode)
       this.panels.draw()
       c.resetOrbit()
       this.lastPaint = 0
@@ -72,7 +72,7 @@ export class Session {
       if (sim.panel) {
         if (key === 'Space' || key === 'Escape') {
           this.act('back')
-          return
+          return true
         }
         const buttons = Array.from(
           this.hud.overlay.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
@@ -80,20 +80,23 @@ export class Session {
         const focus = buttons.findIndex(b => b === document.activeElement)
         if (key.startsWith('Arrow') && buttons.length) {
           const dir = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1
-          buttons[(focus + dir + buttons.length) % buttons.length].focus()
+          const next =
+            focus < 0 ? (dir > 0 ? 0 : buttons.length - 1) : (focus + dir + buttons.length) % buttons.length
+          buttons[next].focus()
         } else if (confirm) {
           if (focus >= 0) buttons[focus].click()
           else this.key('Enter')
         }
-        return
+        return true
       }
       if (confirm && sim.intro) {
         this.act('drive')
-        return
+        return true
       }
-      if (key === 'KeyQ' && !sim.intro && (sim.near >= 0 || sim.nearPost >= 0) && sim.speed < 10) {
-        this.act('near')
-        return
+      const action = padShortcut(sim, key)
+      if (action) {
+        this.act(action)
+        return true
       }
       this.key(key)
     }
@@ -197,7 +200,7 @@ export class Session {
                   ? 'retire'
                   : 'retry'
                 : pan === 'results'
-                  ? 'retire'
+                  ? resultAction(s)
                   : pan === 'map'
                     ? this.hud.atlas.overview
                       ? 'area-' + this.hud.atlas.region
@@ -219,9 +222,13 @@ export class Session {
       return
     }
     if (code === 'KeyR') s.reset()
+    if (code === 'KeyX') s.retryStunt()
     if (code === 'KeyH') this.audio.cue('horn')
     if (code === 'KeyC') this.act('camera')
-    if (code === 'KeyE' || code === 'Enter') this.act(s.journey?.id === 2 ? 'bank' : 'near')
+    if (code === 'KeyE' || code === 'Enter') {
+      const action = drivingAction(s)
+      if (action === 'bank' || action === 'near') this.act(action)
+    }
   }
   act(action: string) {
     const sim = this.sim,
@@ -250,7 +257,7 @@ export class Session {
         sim.startJourney(n)
         break
       case 'bank':
-        sim.bankTreasure()
+        if (drivingAction(sim) === 'bank') sim.bankTreasure()
         break
       case 'postroute':
         sim.setWaypoint(outposts[n], adventures[n].name)
@@ -353,6 +360,7 @@ export class Session {
         if (sim.panel === 'settings') pan.settings()
         break
       case 'near':
+        if (drivingAction(sim) !== 'near') break
         if (sim.nearPost >= 0) {
           pan.chapter = sim.nearPost
           sim.open('passport')
@@ -371,9 +379,14 @@ export class Session {
         sim.nav = null
         pan.draw()
         break
+      case 'retryStunt':
+        sim.retryStunt()
+        break
+      case 'trail':
+      case 'reverse':
       case 'nav':
       case 'travel':
-        pan.travel(k === 'nav')
+        pan.travel(k === 'nav', k === 'reverse' || (k === 'trail' && n === 1))
         break
       case 'retry':
         sim.retry()
@@ -476,7 +489,7 @@ export class Session {
     this.actors.update(sim, motion)
     this.course.update(sim)
     this.lights.update(this.view.camera, sim, motion)
-    this.hud.update(sim, now)
+    this.hud.update(sim, now, controls.mode)
     this.audio.update(sim, this.view.scenery.metro.trains, this.view.camera.quaternion)
     this.view.portrait =
       sim.intro || panel === 'garage' || panel === 'photo' || panel === 'results' || panel === 'report'

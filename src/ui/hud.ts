@@ -1,19 +1,28 @@
 import { difference } from './trials'
 import { tidalBasin, tideLevel, saltFlat } from '../core/outer-islands'
 import { blockType, districts } from '../core/city'
-import { wildPlaces } from '../core/backcountry'
+import { nearVista } from '../core/backcountry'
 import { adventures, journeyGuide, remaining, targetOf } from '../game/journeys'
 import { REGIONS } from '../core/world'
 import { zones } from '../game/stunts'
-import { icon, ctl, btn } from './icons'
+import { icon, ctl, btn, stars } from './icons'
 import { Atlas } from './atlas'
 import { carSpecs, races } from '../game/data'
 import { REGION, district } from '../core/land'
 import { type Simulation } from '../game/sim'
+import { drivingAction, drivingHint, type ControlMode } from '../game/input'
 import { angle, bearing, clamp, dist, km, timeText } from '../core/math'
 import { nextGate } from '../game/race'
 import { raceLap } from '../game/data'
 const key = (key: string, title = '') => '<span class="hint"><kbd>' + key + '</kbd>' + title + '</span>'
+const homeTips = (pad: boolean) =>
+  pad
+    ? `${key('A')} 出发 <span>·</span> ${key('左摇杆')} 转向 <span>·</span> ${key('RT')} 加速 <span>·</span> ${key('LT')} 刹车`
+    : `${key('W')} 出发 <span>·</span> ${key('A D')} 转向 <span>·</span> ${key('S')} 刹车 <span>·</span> ${key('T')} 观光`
+const driveTips = (pad: boolean) =>
+  pad
+    ? key('RT / LT', '加减速') + key('B', '漂移') + key('A', '氮气') + key('LB', '倒带') + key('X', '复位')
+    : key('WASD', '驾驶') + key('Space', '漂移') + key('Shift', '氮气') + key('Z', '倒带') + key('R', '复位')
 const hold = (k: string, ic: string, title: string) =>
   '<button aria-label="' + title + '" type="button" data-hold="' + k + '">' + icon(ic) + '</button>'
 const line = (len: number, offset: number) =>
@@ -25,7 +34,7 @@ const home = `
     <div class="home-actions">
       ${btn('drive', 'play', '自由驾驶', 'action primary go')}${btn('map', 'map', '世界地图', 'action night')}
     </div>
-    <div class="home-tip">${key('W')} 出发 <span>·</span> ${key('A D')} 转向 <span>·</span> ${key('S')} 刹车 <span>·</span> ${key('T')} 观光</div>
+    <div class="home-tip" id="home-tip">${homeTips(false)}</div>
   </div>
   <div class="tools home-tools">
     <button class="passport-tool" data-act="passport">${icon('book')} 公路护照 <span id="collected">0/${REGIONS.length}</span></button>
@@ -56,17 +65,18 @@ const dashboard = `
   <div class="combo" id="combo"></div>
   <div class="rewinding" id="rewinding"></div>
   <button class="event" id="event" data-act="near"></button>
+  <button class="event stunt-retry" id="stunt-retry" data-act="retryStunt" aria-label="重试特技 X" hidden></button>
   <button type="button" class="radar" data-act="map" aria-label="地图 M">
     <canvas id="minimap" width="420" height="420"></canvas>
     <span class="region">${icon('pin')}<b id="location"></b></span>
   </button>
-  <div class="altitude" id="altitude"></div>
+  <button type="button" class="altitude" id="altitude" data-act="photo" disabled style="opacity:1;pointer-events:none"></button>
   <div class="dial">
     <div class="tach" id="tach">${line(22, 0)}</div>
     <div class="readings"><span class="gear" id="gear">N</span><b id="speed">000</b><span class="kph">KM/H</span></div>
     <div class="nitro">${icon('boost')}<span><i id="nitro"></i></span></div>
   </div>
-  <div class="keys" id="keys">${key('WASD', '驾驶')}${key('Space', '漂移')}${key('Shift', '氮气')}${key('Z', '倒带')}${key('R', '复位')}</div>
+  <div class="keys" id="keys">${driveTips(false)}</div>
   <div class="tour-hud" id="tour-hud"><span>${icon('route')} 环岛观光 <b id="tour-remaining"></b></span><button data-act="tour">接管车辆</button></div>
   <div class="touchpad">
     <div>${hold('KeyA', 'left', '左转')}${hold('KeyD', 'right', '右转')}</div>
@@ -90,6 +100,7 @@ export class Hud {
   private lastSound: boolean | null = null
   private oldCue = ''
   private speed = -1
+  private mode?: ControlMode
   constructor() {
     this.root = document.querySelector('#ui')!
     this.root.innerHTML =
@@ -106,13 +117,24 @@ export class Hud {
   flash() {
     this.elements.pulse.animate([{ opacity: 0.754 }, { opacity: 0 }], { duration: 311, easing: 'ease-out' })
   }
-  update(sim: Simulation, now: number) {
+  update(sim: Simulation, now: number, mode: ControlMode = this.mode ?? 'keyboard') {
     const e = this.elements,
       d = sim.car,
       save = sim.save,
       run = sim.run,
       race = sim.race
     const ui = !sim.panel
+    const pad = mode === 'gamepad',
+      touch = mode === 'touch'
+    if (this.mode !== mode) {
+      this.mode = mode
+      this.nearIndex = -1
+      document.body.classList.toggle('touch', touch)
+      html(e['home-tip'], homeTips(pad))
+      html(e.keys, driveTips(pad))
+      html(e['bank-now'], '收下金币' + (touch ? '' : ' <kbd>' + (pad ? 'RB' : 'Enter') + '</kbd>'))
+      e['stunt-retry'].setAttribute('aria-label', touch ? '重试特技' : '重试特技 X')
+    }
     show(e.home, ui && sim.intro)
     show(e.game, ui && !sim.intro)
     if (this.lastSound !== save.prefs.sound) {
@@ -122,15 +144,23 @@ export class Hud {
     }
     if (sim.intro) put(e.collected, save.stamps.filter(Boolean).length + '/' + REGIONS.length)
     if (!sim.driving) return
+    const action = drivingAction(sim)
     this.root.classList.toggle('touring', !!sim.tour)
     show(e['tour-hud'], !!sim.tour)
     if (sim.tour) put(e['tour-remaining'], km(sim.tour.path.length - sim.tour.distance))
     this.atlas.radar(sim, now)
-    const wild = sim.inEvent ? undefined : wildPlaces.find(a => dist(a.pose, d) < 32)
+    const wild = sim.inEvent ? undefined : nearVista(d, 32)
     const outside = !sim.inEvent && !sim.tour && (d.surface !== 'road' || !!wild)
     put(e.location, wild?.name ?? (sim.climate.region === 3 ? districts[blockType(d)] : REGION[district(d.x, d.z)]))
     show(e.altitude, outside)
     if (outside) {
+      const photo = action === 'photo'
+      const altitude = e.altitude as HTMLButtonElement
+      if (altitude.disabled === photo) {
+        altitude.disabled = !photo
+        altitude.style.pointerEvents = photo ? 'auto' : 'none'
+        altitude.style.minHeight = photo ? '2.65rem' : ''
+      }
       const tide = tidalBasin(d.x, d.z) > 0.09
       const surface = d.shallow
         ? '浅水'
@@ -151,10 +181,10 @@ export class Hud {
                     : '林土'
       put(
         e.altitude,
-        (wild && Math.abs(d.speed) < 4 ? 'F 观景' : surface) +
+        (photo ? (touch ? '点按拍照' : pad ? 'RB 观景' : 'F 观景') : surface) +
           '   ·   ' +
           (tide
-            ? tideLevel(sim.climate.hour) > 0.37
+            ? d.shallow || tideLevel(sim.climate.hour) > 0.37
               ? '涨潮 · 浅水减速'
               : tideLevel(sim.climate.hour) < 0.11
                 ? '退潮 · 沙脊露出'
@@ -195,7 +225,7 @@ export class Hud {
     this.root.classList.toggle('injourney', !!j)
     this.root.classList.toggle('boosting', d.boosting)
     show(e['journey-guide'], !!j && !sim.rewind)
-    show(e['bank-now'], j?.id === 2 && j.found >= 6 && !sim.rewind)
+    show(e['bank-now'], action === 'bank')
     if (j) {
       const a = adventures[j.id],
         qty = ['邮戳', '穿旗', '金币', '充能', '萤火', '风环', '冷却'][j.id]
@@ -229,7 +259,7 @@ export class Hud {
       e.timer.classList.toggle('urgent', left < 6 || (j.id === 6 && j.heat >= 80))
       e.progress.style.background =
         j.id === 6 ? (j.heat >= 80 ? '#ff664f' : j.heat >= 50 ? '#ffc843' : '#6de5ff') : ''
-      const tip = journeyGuide(j, d)
+      const tip = drivingHint(journeyGuide(j, d), mode)
       put(e['journey-guide'], tip)
       e['journey-guide'].classList.toggle('success', j.hintTime > 0)
     } else {
@@ -241,15 +271,35 @@ export class Hud {
       put(e.vehicle, carSpecs[save.model].name)
       e.xp.style.transform = 'scaleX(' + (save.xp % 1500) / 1500 + ')'
     }
-    const post = sim.nearPost
-    const near = post >= 0 ? post + 100 : sim.near
-    const event =
-      !sim.zone &&
-      (!sim.nav || sim.nav.distance < 23) &&
-      near >= 0 &&
-      speed < 48 &&
-      !sim.rewind &&
-      sim.toast.time < 0.1
+    const event = action === 'near'
+    const post = event ? sim.nearPost : -1
+    const near = post >= 0 ? post + 100 : event ? sim.near : -1
+    const interact = pad ? 'RB' : 'E'
+    const attempt = sim.attempt
+    const retry = e['stunt-retry']
+    show(retry, !!attempt && !sim.rewind && !sim.zone && !sim.inEvent && !sim.tour)
+    if (attempt && !retry.hidden) {
+      const { stunt, value, previous, interrupted, stars: rank } = attempt
+      const progress = interrupted ? '偏离助跑路线' : stunt.name + ' · ' + value + ' ' + stunt.unit
+      const hint = interrupted
+        ? '按路线重新助跑'
+        : value > previous
+          ? '新纪录'
+          : '最佳 ' + previous + ' ' + stunt.unit
+      const next = rank === 3 ? '三星达成' : '距下一星还差 ' + (stunt.targets[rank] - value) + ' ' + stunt.unit
+      retry.style.setProperty('--accent', stunt.color)
+      html(
+        retry,
+        '<span><b>' +
+          progress +
+          '</b><small>' +
+          hint +
+          (interrupted ? '' : '　' + next) +
+          '</small></span>' +
+          (interrupted ? '' : stars(rank)) +
+          '<kbd>X</kbd><strong>重试</strong>'
+      )
+    }
     show(e.event, event)
     if (event && post >= 0 && near !== this.nearIndex) {
       const a = adventures[post]
@@ -261,7 +311,9 @@ export class Hud {
         a.name +
         '</b><small>公路护照 · ' +
         REGIONS[post].name +
-        '</small></span><kbd>E</kbd><strong>查看</strong>'
+        '</small></span><kbd>' +
+        interact +
+        '</kbd><strong>查看</strong>'
     } else if (event && near !== this.nearIndex) {
       this.nearIndex = near
       const r = races[near]
@@ -274,9 +326,14 @@ export class Hud {
         r.type +
         ' · ' +
         km(r.path.length) +
-        '</small></span><kbd>E</kbd><strong>参赛</strong>'
+        '</small></span><kbd>' +
+        interact +
+        '</kbd><strong>参赛</strong>'
     }
-    show(e.keys, !sim.tour && !event && sim.elapsed < 18 && speed < 113 && !sim.inEvent && !sim.rewind)
+    show(
+      e.keys,
+      !sim.tour && !event && !attempt && !sim.nav && sim.elapsed < 18 && speed < 113 && !sim.inEvent && !sim.rewind
+    )
     const entry = run || j
     const banner = entry && (entry.count > 0 || entry.time < 0.662)
     show(e.countdown, !!banner)
@@ -349,7 +406,10 @@ export class Hud {
             : '检查点'
           : nav!.label
       e['guide-icon'].style.transform = 'rotate(' + (h - Math.PI * 0.5) + 'rad)'
-      put(e['guide-content'], wrong ? '偏离赛道 · R 复位' : n + '  ' + km(run || j ? dist(d, q) : nav!.distance))
+      put(
+        e['guide-content'],
+        wrong ? drivingHint('偏离赛道 · R 复位', mode) : n + '  ' + km(run || j ? dist(d, q) : nav!.distance)
+      )
       e.guide.classList.toggle('warning', !!wrong)
     }
     show(e.toast, sim.toast.time > 0 && !sim.rewind && !banner && !sim.zone)
