@@ -178,10 +178,11 @@ export class AudioEngine {
     if (!music) this.radio.pause()
   }
   private halt() {
+    if (this.halted) return
     this.radio.pause()
-    if (!this.ctx || this.halted) return
     this.halted = true
     this.live = false
+    if (!this.ctx) return
     const t = this.ctx.currentTime
     for (const node of [this.mix?.master, this.mix?.world]) {
       node?.gain.cancelScheduledValues(t)
@@ -203,6 +204,7 @@ export class AudioEngine {
     void this.ctx?.close().catch(() => {})
     this.ctx = this.mix = undefined
     this.model = -1
+    this.lastHorn = this.lastShift = this.lastSeam = -1
   }
   private play(
     source: AudioScheduledSourceNode,
