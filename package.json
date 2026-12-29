@@ -15,7 +15,7 @@
     "format": "prettier --write src test scripts vite.config.ts index.html",
     "verify": "npm run check && npm test && npm run test:routes && npm run build && npm run portable && node scripts/verify-build.mjs && node scripts/play.mjs --check"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "private": true,
   "dependencies": {
