@@ -542,6 +542,7 @@
   gap: 0.413rem;
 }
 .cars button {
+  --rim: #3a2d41;
   background: #3619300f;
   padding: 0.612rem 0.73rem;
   border-radius: 0.62rem;
@@ -554,6 +555,7 @@
   outline-offset: 0.056rem;
 }
 .cars button.selected {
+  --rim: #f6dfcb;
   background: var(--ink);
   color: var(--paper);
 }
@@ -562,18 +564,30 @@
   opacity: 1;
   background: #41212808;
 }
-.cars i {
-  background: var(--color);
-  width: 1rem;
-  height: 0.691rem;
-  transform: skewX(-18deg);
-  margin: 0 0.17rem;
-  border-radius: 0.1rem;
-  box-shadow: inset 0 0 0 1px #301f3633;
+.cars .vehicle-icon {
+  width: min(4.28rem, 46%);
+  min-width: 0;
+  height: auto;
+  margin-block: -0.47rem;
+}
+.cars button:disabled .vehicle-icon {
+  opacity: 0.55;
 }
 .cars .i {
-  width: 1.34rem;
+  margin-left: auto;
+  width: 1.01rem;
   height: 1.01rem;
+}
+@media (max-width: 622px) and (orientation: landscape) {
+  .garage-card {
+    min-width: min(16rem, 45vw);
+  }
+  .cars button {
+    gap: 0.26em;
+  }
+  .cars .i {
+    width: 0.86rem;
+  }
 }
 .unlock {
   display: flex;

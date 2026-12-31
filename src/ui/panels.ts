@@ -17,6 +17,7 @@ import { boards, carSpecs, paints, races, starCount } from '../game/data'
 import { type Preferences, unlocked } from '../game/save'
 import { type Hud } from './hud'
 import { btn, ctl, icon, stars } from './icons'
+import { vehicleIcon } from './vehicle-icons'
 import type { View } from '../view/renderer'
 import { timeNames, weatherNames, paceNames } from '../game/climate'
 
@@ -471,9 +472,9 @@ export class Panels {
       '%"></b></i></div>'
     const models = carSpecs.map((c, i) => {
       const open = unlocked(s, i)
-      const swatch = open ? '<i style="--color:' + paints[s.paints[i]] + '"></i>' : icon('lock')
+      const preview = vehicleIcon(c.id, paints[s.paints[i]])
       return `<button type="button" data-act="car-${i}" class="${i === m ? 'selected' : ''}" aria-pressed="${i === m}"
-        title="${c.name} · ${c.tag}" ${open ? '' : 'disabled aria-describedby="car-unlock"'}>${swatch}${c.name}</button>`
+        title="${c.name} · ${c.tag}" ${open ? '' : 'disabled aria-describedby="car-unlock"'}>${preview}${c.name}${open ? '' : icon('lock')}</button>`
     })
     this.el.innerHTML = `<div class="card garage-card" data-tab="${tab}">
       <header><div><small>GARAGE　/　可驾驶 ${available} / ${carSpecs.length}</small><h2>我的车库</h2></div>
