@@ -2,6 +2,8 @@ import * as T from 'three/webgpu'
 import { randomSeed, TAU, type Point, type V3 } from '../core/math'
 import type { Prop } from '../core/objects'
 import { Kit, blend, shade, solids, type Paint } from './kit'
+import { broadleaf } from './botany-forest'
+import { addDetail, at, spray } from './botany'
 
 const cream = '#fff2cc',
   chalk = '#f7e4bb',
@@ -338,53 +340,29 @@ function cypress() {
   k.tube('#7d4738', [0, 1.103, 0], 0.156, 0.406, 3.311, 7)
   facets(k, 608, 0, 0, 0.954, 9, [
     [1.241, 0.423, 0, pine],
-    [2.426, 1.507, 0.032, '#174538'],
-    [4.044, 1.375, 0.063, '#2f644b'],
-    [4.914, 1.469, 0.019, '#265d41'],
-    [7.194, 1.141, -0.173, '#447c4a'],
-    [9.496, 0.681, -0.277, '#6a953e'],
+    [2.426, 1.125, 0.032, '#174538'],
+    [4.044, 1.198, 0.063, '#2f644b'],
+    [4.914, 1.153, 0.019, '#265d41'],
+    [7.194, 0.927, -0.173, '#447c4a'],
+    [9.496, 0.513, -0.277, '#6a953e'],
     [10.982, 0.104, -0.409, '#94b341'],
   ])
-  for (let i = 0; i < 5; i++) {
+  const detail = addDetail(k)
+  for (let i = 0; i < 24; i++) {
     const t = i * 2.399
-    k.ball(
-      i % 2 ? '#417746' : '#2c6547',
-      [1.056 * Math.sin(t), 3.614 + 0.636 * i, 1.029 * Math.cos(t)],
-      [0.52, 1.826, 0.533],
-      [0.129, t, 0.072],
-      0,
-      0.364
-    )
+    const u = i / 23,
+      radius = 1.392 - 0.591 * u
+    const root: V3 = [-0.197 * u, 1.644 + u * 6.341, 0]
+    const shoulder = at(root, t, radius * (1.14 + 0.082 * Math.sin(t * 3)), 0.692)
+    const top = at(root, t, radius * 0.822, 1.951)
+    const c = blend('#1d563f', '#7aa049', u)
+    for (const sign of [-1, 1]) {
+      const edge = at(root, t + sign * 0.331, radius * 0.902, 0.222)
+      k.tri(root, edge, shoulder, pine, c, c)
+      k.tri(edge, shoulder, top, c, c, shade(c, 1.27))
+    }
+    spray(detail, shoulder, t, 0.291, c, 3)
   }
-  return k
-}
-
-function beech() {
-  const k = new Kit(),
-    rng = randomSeed(912)
-  k.tube('#764532', [0, 2.366, 0], 0.324, 0.581, 5.827, 8, [0, 0, -0.046], 0.34)
-  for (let i = 0; i < 7; i++) {
-    const t = i * 2.399,
-      s = Math.sin(t),
-      c = Math.cos(t)
-    const h = 5.389 + rng() * 1.687,
-      r = 1.49 + rng() * 0.541
-    k.beam(bark, [0, 2.98 + i * 0.276, 0], [s * r, h, c * r], 0.227)
-    k.tri([s * 0.506, 0.861, c * 0.506], [s * 1.113, -0.126, c * 1.113], [c * 0.456, 0, -s * 0.456], '#8c5838')
-    const warm = i === 2 || i === 5 || i === 6
-    const color = warm ? blend('#dd6329', '#ffa131', rng()) : blend('#589244', '#b0bd47', rng())
-    k.ball(color, [s * r, h, c * r], [1.902, 1.886, 1.852], [0.071, t, 0.357], 0, 0.327)
-    if (i % 2 === 0)
-      k.ball(
-        warm ? '#ffb136' : '#e78225',
-        [s * 1.221, h + 1.59, c * 1.114],
-        [1.816, 1.616, 1.889],
-        [0.263, t, 0.283],
-        0,
-        0.334
-      )
-  }
-  k.ball('#f5a735', [-0.138, 8.088, -0.314], [2.31, 2.048, 2.283], [0.076, 1, 0.256], 1, 0.309)
   return k
 }
 
@@ -550,7 +528,7 @@ function sheep() {
 export function highlandModels(): { kit: Record<string, Kit>; emission: Record<string, Kit> } {
   const kit: Record<string, Kit> = {
     daleCypress: cypress(),
-    daleBeech: beech(),
+    daleBeech: broadleaf(6),
     daleHay: hay(),
     daleStones: stones(),
     daleRock: stones(true),

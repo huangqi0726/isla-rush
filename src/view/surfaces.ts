@@ -19,6 +19,8 @@ import {
   sin,
   uniform,
   varying,
+  densityFogFactor,
+  fog,
   positionLocal,
   positionGeometry,
 } from 'three/tsl'
@@ -73,6 +75,20 @@ export const skyHigh = uniform(new T.Color('#696df4')),
   airLight = uniform(new T.Color('#ffdb8c'))
 export const sunAxisWorld = uniform(new T.Vector3(0, 1, 0))
 export const cloudShade = uniform(0)
+export const terrainFog = uniform(0.0038)
+
+// The last visible coastal tiles can sit between the water and the painted
+// ridge. Give them a cool silhouette instead of a solid sky-coloured gap.
+function coastalHaze(material: T.MeshLambertNodeMaterial) {
+  const coast = smoothstep(246, 537, distance(positionWorld, cameraPosition))
+    .mul(smoothstep(61, 159, positionWorld.y).oneMinus())
+    .mul(storm.oneMinus())
+  material.fog = false
+  material.outputNode = fog(
+    mix(airLight, skyHigh, coast.mul(0.313)),
+    densityFogFactor(terrainFog.mul(coast.mul(0.148).oneMinus()))
+  )
+}
 
 // Road and ground tiles share world coordinates. Shade their vertices with
 // the same slowly travelling bank, so there are no screen-space streaks or
@@ -151,6 +167,7 @@ function roadWear() {
 }
 export function asphaltMaterial() {
   const material = new T.MeshLambertNodeMaterial({ side: T.DoubleSide })
+  coastalHaze(material)
   const uv = positionWorld.xz
   const n1 = texture(grain(), uv.mul(0.069))
   const n2 = texture(grain(), uv.mul(0.209))
@@ -203,6 +220,7 @@ export function asphaltMaterial() {
 }
 export function earthMaterial() {
   const material = new T.MeshLambertNodeMaterial({ side: T.DoubleSide })
+  coastalHaze(material)
   const n = texture(grain(), positionWorld.xz.mul(0.077)),
     n2 = texture(grain(), positionWorld.xz.mul(0.023))
   const p = positionWorld.xz

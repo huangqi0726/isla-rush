@@ -1,4 +1,6 @@
 import { crater } from '../core/outer-islands'
+import { addDetail } from './botany'
+import { palmTrunk } from './botany-palms'
 import * as T from 'three/webgpu'
 import {
   attribute,
@@ -193,23 +195,7 @@ function observatory(lit: Kit) {
 function emberPalm() {
   const k = new Kit(),
     r = randomSeed(158)
-  const trunk = (u: number): V3 => [0.76 * Math.sin(u * 2.86), -0.28 + u * 7.46, u * 0.217]
-  for (let i = 0; i < 12; i++) {
-    const p = trunk(i / 12),
-      q = trunk((i + 1) / 12)
-    const size = 0.368 - i * 0.013
-    k.tube(
-      i % 3 ? '#975337' : '#b86b39',
-      [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, p[2]],
-      size * 0.91,
-      size * 1.056,
-      0.716,
-      7,
-      [0.027, 0, Math.atan2(p[0] - q[0], q[1] - p[1])],
-      0.21
-    )
-  }
-  const [x, y, z] = trunk(1)
+  const [x, y, z] = palmTrunk(k, addDetail(k), 'volcano')
   // Pleat and split each fan into individual leaf tips.
   for (let i = 0; i < 13; i++) {
     const a = i * 2.4,

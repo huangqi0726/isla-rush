@@ -16,6 +16,7 @@ import {
   neon,
   windStrength,
   cloudShade,
+  terrainFog,
 } from './surfaces'
 import {
   atan,
@@ -121,7 +122,7 @@ export class Sky {
     const skyColor = mix(
       grad,
       panorama.rgb.mul(this.skyTint),
-      this.skyMix.mul(smoothstep(0.32, 0.56, skyHeight).oneMinus()).mul(smoothstep(-0.093, 0.006, skyHeight))
+      this.skyMix.mul(smoothstep(0.295, 0.432, skyHeight).oneMinus()).mul(smoothstep(-0.093, 0.006, skyHeight))
     )
     // Tint high cloud tops toward the light while retaining the painted
     // shadows. A soft horizon and a small solar core keep the road legible.
@@ -228,8 +229,8 @@ export class Sky {
     sea.colorNode = mix(
       sea.colorNode,
       uniform(this.mist.color),
-      smoothstep(158, 503, distance(cameraPosition, positionWorld).mul(vistaDistance.mul(0.412).oneMinus())).mul(
-        0.914
+      smoothstep(182, 542, distance(cameraPosition, positionWorld).mul(vistaDistance.mul(0.412).oneMinus())).mul(
+        this.cloudiness.mul(0.31).add(0.61)
       )
     )
     this.water = new T.Mesh(new T.PlaneGeometry(4300, 4300, 128, 128), sea)
@@ -275,7 +276,7 @@ export class Sky {
     const towardSun = max(0, dot(normalize(positionWorld.sub(cameraPosition)), this.dir))
     const tint = mix(this.ridge.mul(cliff.b), p[8], cliff.g.mul(light).mul(0.326))
     const veil = cliff.r.add(this.cloudiness.mul(0.193)).add(pow(towardSun, 6).mul(this.halo).mul(0.178))
-    const spray = smoothstep(-2, 28, positionWorld.y).oneMinus().mul(0.53)
+    const spray = smoothstep(-4, 53, positionWorld.y).oneMinus().mul(0.66)
     mountainsMat.colorNode = mix(tint, airLight, veil.add(spray).clamp(0, 0.971))
     const mountains = new T.Mesh(distantIslands(), mountainsMat)
     mountains.renderOrder = 93
@@ -372,6 +373,7 @@ export class Sky {
     this.light()
     this.weather.update(camera, center, y, this.t.value, this.climate, this.mist, this.sun)
     airLight.value.copy(this.mist.color)
+    terrainFog.value = this.mist.density
     this.dome.position.copy(camera.position)
     this.stars.position.copy(camera.position)
     this.far.position.set(camera.position.x * horizonParallax, 0, camera.position.z * horizonParallax)
