@@ -2,7 +2,7 @@ import * as T from 'three/webgpu'
 import { Kit, shade, unlit } from './kit'
 import { pavementY, ground, terrainY } from '../core/land'
 import { roadById, type Road, type Pose } from '../core/roads'
-import { arches, atJunction, settlements } from '../core/places'
+import { arches, atJunction, landmarks, settlements } from '../core/places'
 import { TAU, offset, dist, randomSeed, mix, type V3, type Point } from '../core/math'
 import type { ObjectMap } from '../core/objects'
 import { townFixtures } from '../core/places'
@@ -161,10 +161,28 @@ export function streetworks(scene: T.Scene, map: ObjectMap, positions: T.Vector3
       k.beam(style === 2 ? '#bd5242' : '#c57950', a1(0.832), b1(0.832), 0.142, 0.215)
       if (style === 2) k.beam('#e8f5ff', a1(0.973), b1(0.973), 0.218, 0.134)
     } else {
-      k.beam('#8f5048', a1(0.581), b1(0.581), 0.133, 0.285)
-      k.beam('#e79660', a1(0.728), b1(0.728), 0.147, 0.054)
-      k.beam('#ce8253', a1(0.443), b1(0.443), 0.151, 0.041)
-      k.beam('#fbb365', a1(0.909), b1(0.909), 0.101, 0.085)
+      // A folded steel crash barrier. Fold normals catch light on both
+      // sides, while all hardware stays inside the existing 154 mm guard.
+      const marine = dist(a, landmarks[0].pose) < 125
+      const edge = (p: Pose, y: number, side: number, h: number): V3 => [
+        p.x + Math.cos(p.h) * side,
+        y + h,
+        p.z + Math.sin(p.h) * side,
+      ]
+      const fold = (u: number, h: number, v: number, t: number, tone: string) =>
+        k.quad(edge(a, y1, u, h), edge(b, y2, u, h), edge(b, y2, v, t), edge(a, y1, v, t), tone)
+      const face = marine ? '#e3ecdf' : '#eea673'
+      const shadow = marine ? '#518285' : '#a65140'
+      fold(-0.056, 0.417, 0.083, 0.417, shadow)
+      fold(0.083, 0.417, 0.113, 0.478, face)
+      fold(0.113, 0.478, -0.036, 0.584, shadow)
+      fold(-0.036, 0.584, 0.113, 0.676, face)
+      fold(0.113, 0.676, 0.083, 0.746, shadow)
+      fold(0.083, 0.746, -0.056, 0.746, face)
+      k.beam(marine ? '#25868b' : '#eb9657', a1(0.909), b1(0.909), 0.104, 0.091)
+      const plate = edge(a, y1, 0.13, 0.583)
+      k.box(marine ? '#1f6165' : iron, plate, [0.025, 0.365, 0.308], [0, -a.h, 0])
+      k.box('#ffbf45', edge(a, y1, 0.147, 0.579), [0.012, 0.114, 0.193], [0, -a.h, 0])
     }
     last = b
   }

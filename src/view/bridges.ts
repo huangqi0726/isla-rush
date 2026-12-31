@@ -6,28 +6,11 @@ import { REGIONS, regionAt } from '../core/world'
 import { pavementY, terrainY } from '../core/land'
 import { type Point, type V3, mix } from '../core/math'
 import { Kit, canvasMap, color, sign, solids, unlit, shade, type Paint } from './kit'
+import { oceanSpan, seaSpans } from './sea-spans'
 
 const ivory = '#f8ebcf',
   ink = '#35324b',
   gold = '#ffb53c'
-const deckPaint = [
-  '#d44738',
-  '#d88338',
-  '#4aaac3',
-  '#3e917e',
-  '#ff8657',
-  '#c88ead',
-  '#75b6af',
-  '#96a2b4',
-  '#558f96',
-  '#5780b4',
-  '#bd7858',
-  '#40816b',
-  '#e5653d',
-  '#d99a33',
-  '#dc725c',
-  '#a692bc',
-]
 const crossingsOfDale = [
   { name: '岚川北桥', iron: '#157568', trim: '#dabb76', stone: '#b79874', rise: 18.6 },
   { name: '岚川中桥', iron: '#f2e8cc', trim: '#377467', stone: '#cfb6a2', rise: 23.7 },
@@ -330,10 +313,11 @@ function valleySpan(k: Kit, lit: Kit, pos: Position, from: number, length: numbe
 // Each suspended deck, curb and rail uses the road's longitudinal height profile.
 export function crossings() {
   const objects: T.Object3D[] = []
-  bridges.forEach((road, id) => {
+  bridges.forEach(road => {
     const style = riverBridges.indexOf(road.id),
       valley = crossingsOfDale[style],
-      c = valley?.iron ?? deckPaint[id % deckPaint.length],
+      finish = seaSpans[road.id],
+      c = valley?.iron ?? finish[1],
       len = road.length,
       w = road.width / 2
     const pos = (d: number, u: number, h: number): V3 => {
@@ -347,69 +331,15 @@ export function crossings() {
       const vault = valleyVault(road, pos, valley.stone)
       if (vault) objects.push(vault)
     }
-    const cable = (side: number, f: number, span: number): V3 => {
-      const sag = 1 - 4 * f * (1 - f)
-      const start = span === 0,
-        end = span === spans - 1
-      const height = (start ? f * f : end ? (1 - f) ** 2 : sag) * 28 + 4.51
-      return pos(32 + (span + f) * length, side * (w + 0.813), height)
-    }
     for (let j = 0; j < spans; j++) {
       const from = 32 + j * length
       const base = road.at(from + length / 2)
       const k = new Section(base),
         lit = new Section(base)
-      const total = 30
       if (valley) {
         valleySpan(k, lit, pos, from, length, w, style)
         if (j > 0) valleyPortal(k, lit, pos, from, w, yaw, style)
-      } else
-        for (let i = 0; i < total; i++) {
-          const s = from + (length * i) / total,
-            t = from + (length * (i + 1)) / total
-          for (const v of [-1, 1]) {
-            const x = (w + 0.38) * v
-            const a = cable(v, i / total, j),
-              b = cable(v, (i + 1) / total, j)
-            k.beam(c, a, b, 0.311)
-            k.beam(ivory, a, pos(s, x, 1.23), 0.069)
-            if (i % 3 === 0) lit.ball('#ffe98c', a, [0.235, 0.24, 0.24])
-          }
-          if (j > 0 && i === 0) {
-            for (const v of [-1, 1]) {
-              const x = (w + 1.46) * v
-              const y = pavementY(road.at(s, x).x, road.at(s, x).z)
-              const p = pos(s, x, 0)
-              k.box(ink, [p[0], y / 2 - 1, p[2]], [3.27, y + 5, 5.046], [0, yaw, 0])
-              k.box(c, pos(s, x, 16.41), [2.516, 35.44, 3.112], [0, yaw, 0], 0.18)
-              k.box(shade(c, 1.314), pos(s, x, 34.259), [2.92, 0.715, 3.67], [0, yaw, 0])
-              lit.box('#ff5842', pos(s, x, 34.844), [0.515, 0.67, 0.516])
-              for (const dir of [-1, 1]) {
-                lit.box(ivory, pos(s + 1.59 * dir, x, 18.78), [0.106, 28.841, 0.11], [0, yaw, 0])
-                k.box(
-                  shade(c, 0.58),
-                  pos(s + 1.574 * dir, x + 0.541 * v, 18.78),
-                  [0.293, 28.841, 0.057],
-                  [0, yaw, 0]
-                )
-              }
-              for (const h of [2.21, 12.845, 25.519]) k.box(ink, pos(s, x, h), [2.686, 0.341, 3.361], [0, yaw, 0])
-              k.beam(c, pos(s, x, 6.51), pos(s, x * 0.526, 12.412), 0.853, 1.439)
-              k.beam(c, pos(s, x, 17.211), pos(s, -x, 24.851), 0.637, 1.18)
-            }
-            for (const h of [12.561, 25.741, 31.851]) {
-              k.box(c, pos(s, 0, h), [2 * w + 2, 1.387, 2.535], [0, yaw, 0])
-              k.box(ink, pos(s, 0, h - 0.744), [2 * w + 2, 0.18, 2.54], [0, yaw, 0])
-            }
-          }
-          if (i % 10 === 3)
-            for (const v of [-1, 1]) {
-              const x = (w + 1) * v
-              const p = pos((s + t) / 2, x, 0)
-              k.box(ink, [p[0], p[1] * 0.5 - 1, p[2]], [1.381, p[1] + 3, 2.047], [0, yaw, 0])
-              k.beam(shade(c, 0.72), pos(s, x, -2), pos(t, x, -5), 0.389)
-            }
-        }
+      } else oceanSpan(k, lit, pos, from, length, w, yaw, finish, j === 0, j === spans - 1)
       objects.push(k.group(lit))
     }
     const parts = Math.ceil((len - 32) / 96)
@@ -439,22 +369,41 @@ export function crossings() {
           k.quad(pos(s, x, -0.136), pos(t, x, -0.136), pos(t, x, 0.588), pos(s, x, 0.588), i % 4 ? ivory : c)
           k.beam(c, pos(s, x, 0.621), pos(t, x, 0.621), 0.483, 0.129)
           k.beam(c, pos(s, x, 1.29), pos(t, x, 1.29), 0.17, 0.132)
-          k.beam(ink, pos(s, x, 0.905), pos(t, x, 0.905), 0.074)
           k.box(ink, pos(s, x, 0.775), [0.218, 1.329, 0.238], [0, yaw, 0])
           const outer = side * (w + 1)
           k.quad(pos(s, outer, -0.084), pos(t, outer, -0.084), pos(t, outer, -1.954), pos(s, outer, -1.954), ink)
-          k.beam(c, pos(s, outer, -1.582), pos(t, outer, -1.582), 0.227, 0.52)
+          // The deck is straight. Pair adjacent panels for the uninterrupted
+          // stringers, retaining the individual posts and expansion joints.
+          if (i % 2 === 0) {
+            const end = mix(a, b, (i + 2) / 24)
+            k.beam(ink, pos(s, x, 0.905), pos(end, x, 0.905), 0.074)
+            k.beam(c, pos(s, outer, -1.745), pos(end, outer, -1.745), 0.332, 0.257)
+            k.beam(c, pos(s, outer, -0.241), pos(end, outer, -0.241), 0.336, 0.24)
+            k.quad(
+              pos(s, outer + 0.081 * side, -1.65),
+              pos(s, outer + 0.081 * side, -0.334),
+              pos(s + 0.211, outer + 0.081 * side, -0.334),
+              pos(s + 0.211, outer + 0.081 * side, -1.65),
+              c
+            )
+          }
           lit.box(gold, pos(s, x - 0.138 * side, 0.94), [0.052, 0.232, 0.093], [0, yaw, 0])
           if (i % 8 === 4) {
             if (valley) {
               lit.box('#ffe9a2', pos(s, x, 1.397), [0.273, 0.222, 0.461], [0, yaw, 0])
               continue
             }
-            const top = pos(s, x, 6.149)
-            k.beam(ink, pos(s, x, 0.193), top, 0.133)
-            k.beam(ink, top, pos(s, x * 0.768, 6.67), 0.137)
-            k.box(ink, pos(s, x * 0.72, 6.68), [1.029, 0.19, 0.444], [0, yaw, 0])
-            lit.box('#fff2bf', pos(s, x * 0.72, 6.546), [0.89, 0.089, 0.41], [0, yaw, 0])
+            // Keep even the lens behind the rail's inboard face. The arm
+            // cantilevers along the deck, never above a passing vehicle.
+            const h = finish[0] === 'truss' ? 4.28 : finish[0] === 'arch' ? 4.84 : 5.48
+            const axis: V3 = [0, yaw, 0]
+            k.beam(ink, pos(s, x, 0.193), pos(s, x, h), 0.143)
+            k.box(c, pos(s, x, 1.3), [0.287, 0.368, 0.661], axis)
+            k.beam(c, pos(s, x, h - 1.19), pos(s + 0.874 * side, x, h), 0.128)
+            k.box(ink, pos(s + 0.452 * side, x, h), [0.334, 0.352, 1.72], axis)
+            k.box(c, pos(s + 0.452 * side, x, h + 0.17), [0.373, 0.097, 1.786], axis)
+            lit.box(finish[3], pos(s + 0.452 * side, x - 0.18 * side, h - 0.084), [0.094, 0.201, 1.514], axis)
+            lit.box(ivory, pos(s + 0.452 * side, x, h - 0.19), [0.306, 0.071, 1.66], axis)
           }
         }
       }

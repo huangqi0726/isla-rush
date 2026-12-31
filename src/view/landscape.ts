@@ -8,6 +8,7 @@ import { regionAt, waterfront, basinRadius } from '../core/world'
 import { roadNear, roads, type Road } from '../core/roads'
 import { angle, type V3, type Point, randomSeed, smooth, mix } from '../core/math'
 import { color, type Paint } from './kit'
+import { dash, expansionJoints } from './road-markings'
 
 // Tiles are built synchronously. Reuse the temporary colour palette and
 // vertex arrays, copying only the finished Float32 ranges into each mesh.
@@ -321,6 +322,7 @@ export class Landscape {
         kit.quad(a, b, e, d, c)
       }
       const tiles = Math.ceil(r.length / 117)
+      const joints = r.bridge ? expansionJoints(r.length) : undefined
       for (let tile = 0; tile < tiles; tile++) {
         const s0 = (r.length / tiles) * tile,
           s1 = (r.length / tiles) * (tile + 1),
@@ -523,8 +525,36 @@ export class Landscape {
                   )
                 if (!r.dirt) {
                   mark(k, a, b, outer - side * 0.62, outer - side * 0.45, '#fff4d8')
-                  if (Math.floor(a / 11.9) !== Math.floor(b / 11.9)) {
-                    mark(k, mid - 0.075, mid + 0.075, outer - side * 0.307, outer - side * 0.154, '#f8c374', 0.031)
+                  const reflector = dash(a, b, 11.9, 0.168)
+                  if (reflector) {
+                    mark(
+                      k,
+                      reflector[0],
+                      reflector[1],
+                      outer - side * 0.307,
+                      outer - side * 0.154,
+                      '#f8c374',
+                      0.031
+                    )
+                  }
+                  if (r.id === 'AB' && mid > 32 && mid < 217) {
+                    // A narrow sea-green shoulder and ivory approach bars echo
+                    // the marine paint on the pier, outside the travel lanes.
+                    const band = (s: number, offset: number) =>
+                      vert(r, s, outer + offset * side, mix(priority, -0.028, offset / 0.78) + 0.012)
+                    k.quad(
+                      band(a, 0.039),
+                      band(b, 0.039),
+                      band(b, 0.719),
+                      band(a, 0.719),
+                      '#498c8a',
+                      '#498c8a',
+                      '#306266',
+                      '#306266'
+                    )
+                    const stripe = dash(a, b, 5.6, 0.36)
+                    if (stripe)
+                      mark(k, stripe[0], stripe[1], outer - side * 0.045, outer - side * 0.349, '#ffedbe', 0.022)
                   }
                   if (curb && r.region !== 1 && r.region !== 3) {
                     mark(k, a, a + 0.041, outer + 0.019 * side, outer + 0.712 * side, '#b66556', 0.016)
@@ -572,19 +602,31 @@ export class Landscape {
                 }
               }
               if (joint(p)) continue
+              if (joints) {
+                for (const s of joints) {
+                  if (s < a || s >= b) continue
+                  mark(k, s - 0.129, s + 0.129, -w, w, '#272838', 0.032)
+                  for (const d of [-0.095, 0.095]) mark(k, s + d - 0.027, s + d + 0.027, -w, w, '#a6abb0', 0.038)
+                }
+              }
               if (r.region === 3 && !r.bridge && r.width < 17) {
                 if (!alley(r)) mark(k, a, b, -0.093, 0.093, '#ffab28')
               } else if (r.region === 3 || r.bridge) {
+                const lane = dash(a, b, 8.6, 4.3)
                 for (const f of [-1, 1]) {
                   mark(k, a, b, 0.089 * f, 0.199 * f, r.region === 3 ? '#f6eacb' : '#ffbe50')
-                  if (Math.floor(mid / 4.3) % 2 === 0) mark(k, a, b, f * w * 0.497, f * w * 0.511, '#efecdc')
+                  if (lane) mark(k, lane[0], lane[1], f * w * 0.495, f * w * 0.512, '#efecdc')
                 }
                 if (r.region === 3 && (Math.abs(mid - 17) < 1.98 || Math.abs(r.length - mid - 17) < 1.98)) {
                   for (let dx = -w + 0.94; dx < w - 0.76; dx += 1.26)
                     mark(k, a, b, dx, dx + 0.638, '#ece8d9', 0.036)
                 }
-              } else if (!r.dirt && Math.floor(mid / 2.14) % 5 < 2) mark(k, a, b, -0.091, 0.091, '#ffdb8b')
-              for (let i = 0; i < (r.dirt ? 9 : 3); i++) {
+              } else if (!r.dirt) {
+                const center = dash(a, b, 10.7, 4.28)
+                if (center) mark(k, center[0], center[1], -0.091, 0.091, '#ffdb8b')
+              }
+              if (!r.dirt) continue
+              for (let i = 0; i < 9; i++) {
                 const s = a + rng() * (b - a),
                   v = (rng() - 0.5) * w * 1.94
                 const size = rng() * 0.093
@@ -594,15 +636,7 @@ export class Landscape {
                   s + size * (1.2 + 3 * rng()),
                   v,
                   v + size,
-                  r.dirt
-                    ? r.region === 1
-                      ? '#d9e7fb'
-                      : i % 2
-                        ? '#de915e'
-                        : '#b6654a'
-                    : i % 2
-                      ? '#726479'
-                      : '#473f5a',
+                  r.region === 1 ? '#d9e7fb' : i % 2 ? '#de915e' : '#b6654a',
                   0.013
                 )
               }
