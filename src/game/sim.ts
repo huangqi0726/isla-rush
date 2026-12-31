@@ -706,16 +706,17 @@ export class Simulation {
   private saveSnapshot() {
     if (this.recordStep++ % 5 !== 0) return
     const run = this.run
-    const locals = this.inEvent ? undefined : new Float32Array(this.locals.length * 5)
+    const locals = this.inEvent ? undefined : new Float32Array(this.locals.length * 6)
     if (locals)
       for (let j = 0; j < this.locals.length; j++) {
         const a = this.locals[j],
-          i = 5 * j
+          i = 6 * j
         locals[i] = trafficProgress(a)
         locals[i + 1] = a.lane
         locals[i + 2] = a.h
         locals[i + 3] = a.avoid
         locals[i + 4] = a.impulse ?? 0
+        locals[i + 5] = a.speed ?? a.v
       }
     this.history.push({
       propTime: this.propTime,
@@ -776,13 +777,17 @@ export class Simulation {
       if (last.locals) {
         for (let j = 0; j < this.locals.length; j++) {
           const a = this.locals[j],
-            i = 5 * j
+            i = 6 * j
           a.s = last.locals[i]
           a.lane = last.locals[i + 1]
           a.h = last.locals[i + 2]
           a.avoid = last.locals[i + 3]
           a.impulse = last.locals[i + 4]
+          a.speed = last.locals[i + 5]
+          a.braking = a.speed < 0.2
+          a.indicator = 0
           const q = a.path.at(a.s, a.lane)
+          a.turn = a.h - q.h - (a.direction < 0 ? Math.PI : 0)
           a.x = q.x
           a.z = q.z
         }
@@ -886,7 +891,7 @@ export class Simulation {
       this.replayLaunch = undefined
     }
     if (!this.inEvent && !this.tour) {
-      const near = liveTraffic(this.locals, d, this.elapsed, dt, this.save.model)
+      const near = liveTraffic(this.locals, d, this.elapsed, dt, this.save.model, this.propTime)
       if (near) this.skillPoints(near * 110, '贴身超车')
     }
     if (run && race) raceStep(race, run, d, prev, dt, this.save.prefs.difficulty, this.save.model)

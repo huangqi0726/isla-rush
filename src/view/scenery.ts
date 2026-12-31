@@ -32,6 +32,8 @@ import { Batch, solids, contact, sign, type Cone } from './kit'
 import { templates } from './models'
 import { arch, boat, lighthouse, balloon, windmill } from './landmarks'
 import { livingModels, livingMotion, livingLights, livingShadows } from './living'
+import { panorama } from './panorama'
+import { cragMaterial, botanicalDetail } from './botany'
 
 export class Scenery {
   batches = new Map<string, Batch>()
@@ -55,7 +57,9 @@ export class Scenery {
   dioramas: ReturnType<typeof vintages>
   trails: ReturnType<typeof camps>
   living: ReturnType<typeof livingMotion>
+  panorama: ReturnType<typeof panorama>
   t = 0
+  signalClock = 0
   lanterns: T.Vector3[] = []
   private lastNight = -1
   private signs: { color: T.Color; base: number; gain: number }[] = []
@@ -74,6 +78,7 @@ export class Scenery {
     this.objects.push(...this.commuter.objects)
     this.trails = camps(map)
     this.living = livingMotion(scene, map)
+    this.panorama = panorama(scene)
     this.objects.push(...this.trails.objects)
     scene.add(this.trails.flicker)
     this.dioramas = vintages(map)
@@ -121,6 +126,7 @@ export class Scenery {
       emberLodge: 336,
       emberPalm: 221,
     }
+    const cliffs = cragMaterial(scene)
     for (const [name, kit] of Object.entries(meshes)) {
       const grass = name.endsWith('rass'),
         small = ['flower', 'bush', 'yucca', 'marker', 'cone'].includes(name)
@@ -155,12 +161,14 @@ export class Scenery {
                                 : 271
       const b = new Batch(
         kit.geometry(),
-        grass ? foliage : solids,
+        grass ? foliage : /^(peak|spire|granite)\d+$/.test(name) ? cliffs : solids,
         viewRanges[name] ?? (name.startsWith('living') ? 172 : range),
         !grass && name !== 'daleFlowers' && (!marketKinds.has(name) || parked(name) || name === 'parasolSet'),
         true
       )
       this.batches.set(name, b)
+      const detail = botanicalDetail(kit)
+      if (detail) this.batches.set(name + '-detail', new Batch(detail.geometry(), solids, 52, false, true))
     }
     const litMaterial = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })
     this.signs.push({ color: litMaterial.color, base: 0.832, gain: 1.011 })
@@ -251,6 +259,8 @@ export class Scenery {
       )
       const lit = this.batches.get(p.kind + '-lit')
       if (lit) lit.add([p.x, p.y, p.z], -p.h, [p.s, p.s * (p.vertical ?? 1), p.s], 0, 0, p.looseId)
+      const detail = this.batches.get(p.kind + '-detail')
+      if (detail) detail.add([p.x, p.y, p.z], -p.h, [p.s, p.s * (p.vertical ?? 1), p.s], 0, 0, p.looseId)
       const size = shadowSizes[p.kind] * p.s
       if (size) {
         const pitch = terrainY(p.x, p.z - 0.5) - terrainY(p.x, p.z + 0.5),
@@ -362,12 +372,13 @@ export class Scenery {
   animate(dt: number, p: Point, night: number) {
     this.animateMarkers()
     this.metro.update(this.t, p)
-    this.commuter.update(this.t)
+    this.commuter.update(this.signalClock)
     this.lifts.update(this.t, p)
     this.waterSites.update(this.t, p)
     this.dioramas.update(p, this.t, windStrength.value)
     this.trails.update(p, this.t)
     this.living.update(this.t, p, night)
+    this.panorama.update(p, this.t, night)
     this.windmills.update(this.t, p)
     this.volcano.update(this.t, p)
     this.geothermal.update(this.t, p)

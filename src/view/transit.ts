@@ -5,6 +5,7 @@ import { dist, offset, type V3 } from '../core/math'
 import { pavementY } from '../core/land'
 import type { ObjectMap } from '../core/objects'
 import { crossingSpot, signalPoints, alley } from '../core/city'
+import { signalPhase } from '../game/commute'
 import { roads } from '../core/roads'
 const metal = '#475161',
   green = '#3d7469',
@@ -196,7 +197,8 @@ function stationSquare() {
 }
 function signals() {
   const list: T.Group[] = [],
-    lights: T.Mesh[][] = [[], []]
+    lights: T.Mesh[][] = [[], [], []],
+    sideLights: T.Mesh[][] = [[], [], []]
   const labels = ['北  口', '中央駅前', '桜通り', '南  口']
   const textures = labels.map((name, i) =>
     canvasMap(512, 116, c => {
@@ -221,13 +223,20 @@ function signals() {
     k.beam(metal, [0, 6.822, 0], [arm * 0.446, 6.071, 0], 0.094)
     k.box(ink, [arm, 5.952, 0], [2.251, 0.926, 0.49])
     k.box(white, [arm, 6.45, 0], [2.251, 0.137, 0.556])
+    const branch = 4.75
+    k.beam(metal, [0, 6.075, 0], [0, 6.075, branch], 0.158)
+    k.beam(metal, [0, 6.822, 0], [0, 6.075, branch * 0.57], 0.085)
+    k.box(ink, [0, 5.952, branch], [0.51, 0.81, 2.071])
+    k.box(white, [0, 6.41, branch], [0.57, 0.105, 2.071])
+    for (let j = -1; j <= 1; j++)
+      k.tube('#322e33', [a * 0.235, 5.94, branch + j * 0.619], 0.285, 0.285, 0.242, 12, [0, 0, 1.57])
     for (let j = -1; j <= 1; j++)
       k.tube('#322e33', [arm + 0.673 * j, 5.93, 0.217], 0.305, 0.305, 0.262, 11, [1.57, 0, 0])
-    for (let n = 0; n < 2; n++) {
+    for (let n = 0; n < 3; n++) {
       const m = new Kit()
         .tube(
-          n ? '#f92c47' : '#52ffd6',
-          [arm + (n ? 0.671 : -0.671), 5.936, 0.378],
+          ['#52ffd6', '#f92c47', '#ffbb3e'][n],
+          [arm + [-0.671, 0.671, 0][n], 5.936, 0.378],
           0.261,
           0.261,
           0.081,
@@ -237,6 +246,19 @@ function signals() {
         .mesh(unlit, false)
       lights[n].push(m)
       g.add(m)
+      const lens = new Kit()
+        .tube(
+          ['#52ffd6', '#f92c47', '#ffbb3e'][n],
+          [a * 0.375, 5.94, branch - a * [-0.619, 0.619, 0][n]],
+          0.234,
+          0.234,
+          0.067,
+          12,
+          [0, 0, 1.57]
+        )
+        .mesh(unlit, false)
+      sideLights[n].push(lens)
+      g.add(lens)
     }
     k.box('#d2d8d7', [a * 2.314, 5.574, 0], [3.811, 0.876, 0.167])
     g.add(sign(textures[p.i], [a * 2.314, 5.574, 0.098], 3.773, 0.855))
@@ -250,8 +272,11 @@ function signals() {
   return {
     list,
     update(t: number) {
-      const phase = Math.floor(t / 9) % 2
-      for (let i = 0; i < 2; i++) for (const [j, m] of lights[i].entries()) m.visible = ((j >> 2) + phase) % 2 === i
+      for (let i = 0; i < 3; i++)
+        for (const [j, m] of lights[i].entries()) {
+          m.visible = signalPhase(j >> 2, t) === i
+          sideLights[i][j].visible = signalPhase(j >> 2, t, true) === i
+        }
     },
   }
 }

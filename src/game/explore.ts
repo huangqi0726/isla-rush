@@ -5,6 +5,8 @@ import { coastPath, following, Path, type Pose } from '../core/roads'
 import { neutral, toLocal, type Driver, carContact } from './drive'
 
 import { carPair, hulls } from '../core/collision'
+import { extraCircuits, schedule, limitAt } from './commute'
+import { markJunctions, RightOfWay } from './junctions'
 export const ring = coastPath
 export const inner = following('IJKLPI')
 export const tours = REGIONS.map((area, id) => (id ? following(area.route) : ring))
@@ -33,24 +35,29 @@ const circuits: [Path, number][] = [
   [inner, 10],
   ...tours.slice(1, 5).map((p, i): [Path, number] => [p, i === 2 ? 46 : 26]),
   [following('aijklmha'), 23],
-  [following('nwxryzvun'), 18],
+  [following('nwxyzvn'), 18],
   [following('甲乙丙丁冬杉月日星辰松春甲'), 34],
-  [following('北丙秋枫日南星柏夏乙岸北'), 52],
-  [following('αικλμνιθα'), 21],
+  [following('北丙秋枫日南星柏夏乙甲岸北'), 52],
+  [following('ιξκλμνι'), 21],
   [following('北丙秋枫日南港西岸北'), 58],
-  [following('西松柏枫杉东冬秋夏春西'), 54],
-  [following('松柏枫杉东湾月日星辰松'), 42],
+  [following('西松柏枫杉东冬秋夏春甲岸西'), 54],
+  [following('松柏枫杉月日星辰松'), 42],
   [tours[5], 37],
   [tours[6], 36],
-  [following('风丘林桥涧井坪风'), 12],
-  [following('帆弧炉曜烬泷洞炽帆'), 15],
+  [following('井林桥岚虹谷花坪井'), 12],
+  [following('汀帆弧炉曜烬泷洞礁汀'), 15],
+  ...extraCircuits.map(([ids, n]): [Path, number] => [following(ids), n]),
 ]
 const loops = circuits.map(([p, n]): [Path, number] => [rounded(p), n])
+for (const [path] of loops) {
+  schedule(path)
+  markJunctions(path)
+}
 const obstacles = loops
   .map(([path]) => path)
   .map(path => [path, ramps.map(([p]) => path.closest(p)).filter(hit => hit.error < 9)] as const)
 const trafficRamps = new Map(obstacles)
-export const cityBus = (id: number) => id >= 300 && id < 459 && id % 12 === 7
+export const cityBus = (id: number) => ((id >= 300 && id < 459) || (id >= 559 && id < 579)) && id % 12 === 7
 const busHull = { width: 1.314, length: 4.364, height: 3.06 }
 const civilHulls = Array.from({ length: 6 }, (_, i) => ({
   width: 1.165,
@@ -72,6 +79,9 @@ export interface LocalCar extends Pose {
   hand: number
   wide: number
   impulse?: number
+  speed?: number
+  braking?: boolean
+  indicator?: number
   clock?: TrafficClock
   updatedAt?: number
 }
@@ -91,7 +101,9 @@ export function traffic() {
         z: p.z,
         h: p.h + (dir < 0 ? Math.PI : 0),
         id: pool.length,
-        v: (wide ? 9.431 : 12.19) + rand() * 4.931,
+        v:
+          (wide ? 9.431 : hand < 0 && index >= 18 ? 8.36 : index >= circuits.length - 5 ? 16.93 : 12.19) +
+          rand() * 4.931,
         turn: 0,
         direction: dir,
         hand,
@@ -110,6 +122,7 @@ export function traffic() {
   return pool
 }
 type Fleet = {
+  junctions: RightOfWay
   clock: TrafficClock
   active: LocalCar[]
   size: number
@@ -164,6 +177,10 @@ export function clearTraffic(pool: LocalCar[], point: Pose, corridor?: Path) {
     syncPose(car)
     car.avoid = 0
     car.impulse = 0
+    car.speed = car.v
+    car.turn = 0
+    car.braking = false
+    car.indicator = 0
   }
   invalidateTraffic(pool)
   for (const car of pool) {
@@ -196,12 +213,17 @@ function syncPose(car: LocalCar) {
   car.x = q.x + Math.cos(q.h) * car.lane
   car.z = q.z + Math.sin(q.h) * car.lane
   car.h = q.h + (car.direction < 0 ? Math.PI : 0)
+  car.speed = car.v
+  car.turn = 0
+  car.braking = false
+  car.indicator = 0
   car.updatedAt = car.clock?.elapsed
 }
 function selectTraffic(pool: LocalCar[], d: Driver, dt: number) {
   let f = fleets.get(pool)
   if (!f || f.size !== pool.length) {
     f = {
+      junctions: new RightOfWay(),
       clock: { elapsed: 0, invalid: false },
       active: [],
       size: pool.length,
@@ -265,11 +287,19 @@ function crowded(a: LocalCar, others: LocalCar[]) {
   return false
 }
 const aligned = Math.cos(0.8)
-export function liveTraffic(vehicles: LocalCar[], d: Driver, time: number, dt: number, model = 2) {
+export function liveTraffic(
+  vehicles: LocalCar[],
+  d: Driver,
+  time: number,
+  dt: number,
+  model = 2,
+  signalClock = time
+) {
   if (!vehicles.length || dt <= 0) return 0
   let close = 0
-  const { active, heads, next, observers } = selectTraffic(vehicles, d, dt)
+  const { active, heads, next, observers, junctions } = selectTraffic(vehicles, d, dt)
   if (!active.length) return 0
+  junctions.plan(active, dt)
   heads.fill(0)
   for (let i = active.length - 1; i >= 0; i--) {
     const a = active[i]
@@ -277,21 +307,34 @@ export function liveTraffic(vehicles: LocalCar[], d: Driver, time: number, dt: n
     next[i] = heads[key]
     heads[key] = i + 1
   }
-  const steer = 1 - Math.exp(-dt * 18)
+  const steer = 1 - Math.exp(-dt * 12)
   const decay = Math.exp(-1.91 * dt)
   for (const a of active) {
     const dx = a.x - d.x,
       dz = a.z - d.z
     const distance2 = dx * dx + dz * dz
-    const local = distance2 < 36 ** 2 && d.air < 1.338 ? toLocal(a, d) : null
+    const local = distance2 < 36 ** 2 && d.air < 1.338 ? toLocal({ x: a.x, z: a.z, h: a.h - a.turn }, d) : null
     const base = laneCentre(a.wide, a) * a.hand
     const momentum = a.v + (a.impulse ?? 0)
-    let pace = Math.max(0, momentum)
+    const priorSpeed = a.speed ?? a.v
+    const body = civilHull(a.id)
+    let pace = a.impulse ? Math.max(0, momentum) : limitAt(a.path, a.s, a.direction, signalClock, body.length, a.v)
+    if (!a.impulse) pace = Math.min(pace, junctions.speed(a, body.length))
+    let emergency = Infinity
     let yielding = false,
       rolling = false
     if (local && local.along > -29 && local.along < 29) {
-      const travel = d.speed * Math.cos(d.vel - a.h)
-      const shape = civilHull(a.id)
+      // Measure a stopped obstacle on the road centreline. Projecting it
+      // from the bonnet would put it in a different lane through each bend.
+      if (Math.abs(d.speed) < 4 && a.s > 37 && a.s < a.path.length - 37) {
+        const closest = a.path.closest(d, a.s - 36, a.s + 36)
+        if (closest.error < 10) {
+          local.side = (closest.side - a.lane) * a.direction
+          local.along = (closest.s - a.s) * a.direction
+        }
+      }
+      const travel = d.speed * Math.cos(d.vel - a.h + a.turn)
+      const shape = body
       const width = shape.width + hulls[model].width
       const clearance = width + 0.39
       const ahead = local.along > 0 && travel < pace + 0.05
@@ -300,7 +343,7 @@ export function liveTraffic(vehicles: LocalCar[], d: Driver, time: number, dt: n
         local.along < shape.length + hulls[model].length + 1 &&
         ((a.impulse ?? 0) > 0 || Math.abs(a.avoid) > 0.12)
       const playerLane = a.lane * a.direction + local.side
-      const limit = Math.max(4.34, Math.abs(base) + 0.86)
+      const limit = Math.max(4.76, Math.abs(base) + 0.86)
       if ((ahead || passing) && Math.abs(local.side) < clearance + 0.44) {
         // On a direct approach leave room for both hulls. When the kerb
         // blocks the nearest side, use the other side before drawing level.
@@ -316,7 +359,7 @@ export function liveTraffic(vehicles: LocalCar[], d: Driver, time: number, dt: n
       } else if (Math.abs(d.speed) < 3 && playerLane * a.hand < -1.3) {
         // A stopped car in the oncoming lane needs a passing corridor. Leave
         // enough room for the long bus to clear the obstruction as well.
-        const room = width + 2 * busHull.width + 0.65 + playerLane * a.hand
+        const room = width + 2 * busHull.width + 1.28 + playerLane * a.hand
         a.avoid = a.hand * clamp(room - Math.abs(base), 0, limit - Math.abs(base))
         yielding = true
       }
@@ -347,14 +390,25 @@ export function liveTraffic(vehicles: LocalCar[], d: Driver, time: number, dt: n
           if (along < 0.25 || along > 24) continue
           const side = u * cs + v * sn
           const inside = Math.abs(side) < 2.69
+          if (junctions.directs(a, b) && Math.cos(a.h - b.h) < 0.92) continue
           if (inside && Math.cos(b.h - a.h) > aligned) {
-            const gap = cityBus(a.id) || cityBus(b.id) ? 9.56 : 5.56
-            const leading = Math.max(0, b.v + Math.min(0, b.impulse ?? 0))
-            pace = Math.min(pace, leading + (along - 10) * 2.715, (along - gap) * 2.74)
+            const leading = Math.max(0, b.speed ?? b.v + Math.min(0, b.impulse ?? 0))
+            const gap = along - body.length - civilHull(b.id).length - 1.59
+            // Match the actual pace of the queue, including a red light.
+            // Use time headway in motion, body lengths at a standstill.
+            pace = Math.min(
+              pace,
+              Math.sqrt(leading ** 2 + 8.6 * Math.max(0, gap)),
+              leading + (gap - priorSpeed * 0.81) * 1.14
+            )
+            emergency = Math.min(emergency, Math.max(0, gap + 0.75) * 3 + leading)
           } else if (along < 18 && Math.abs(side) < 14) {
             const cross = Math.sin(b.h - a.h)
-            if (Math.abs(cross) > 0.5 && (inside || (side * cross < 0 && b.id < a.id)))
-              pace = Math.min(pace, (along - 6.7) * 2.8)
+            if (Math.abs(cross) > 0.5 && (inside || (side * cross < 0 && b.id < a.id && (b.speed ?? b.v) > 1.2))) {
+              const room = along - body.length - civilHull(b.id).width - 1.91
+              pace = Math.min(pace, Math.sqrt(10.8 * Math.max(0, room)))
+              emergency = Math.min(emergency, Math.max(0, room + 0.84) * 3)
+            }
           }
         }
       }
@@ -366,6 +420,10 @@ export function liveTraffic(vehicles: LocalCar[], d: Driver, time: number, dt: n
     // Only a transferred impulse can roll the car back. Following-distance
     // limits can bring it to rest, but must not reverse a queue.
     pace = momentum < 0 ? momentum : Math.max(0, pace)
+    if (!a.impulse) {
+      const response = cityBus(a.id) ? 2.08 : 2.99 + (a.id % 7) * 0.143
+      pace = Math.min(emergency, Math.max(0, priorSpeed + clamp(pace - priorSpeed, -6.25 * dt, response * dt)))
+    }
     a.s = advance(a.s + dt * pace * a.direction, a.path.length)
     let lane = clamp(base + a.avoid, -8.31, 8.31) * a.direction
     const ramps = trafficRamps.get(a.path)
@@ -377,7 +435,9 @@ export function liveTraffic(vehicles: LocalCar[], d: Driver, time: number, dt: n
           (obstacle.side * a.direction * a.hand > 0 ? Math.abs(obstacle.side) - 3.98 : 3.962) * a.direction * a.hand
         lane += clamp((40 - delta) / 21) * (target - lane)
       }
-    a.lane += (lane - a.lane) * dt * 3.72
+    const difference = lane - a.lane
+    const sideLimit = dt * Math.min(cityBus(a.id) ? 3.18 : 3.87, 0.78 + Math.abs(pace) * 0.5)
+    a.lane += clamp(difference * dt * 3.26, -sideLimit, sideLimit)
     let q = a.path.at(a.s, a.lane)
     // Sharp turns magnify centreline speed on wide outside lanes. Limit the
     // offset path's actual displacement while leaving straight roads alone.
@@ -390,11 +450,20 @@ export function liveTraffic(vehicles: LocalCar[], d: Driver, time: number, dt: n
     a.x = q.x
     a.z = q.z
     const yaw = q.h + (a.direction < 0 ? Math.PI : 0)
-    a.h += angle(yaw - a.h) * steer
+    const course = pace > 0.33 ? Math.atan2(a.x - priorX, priorZ - a.z) : yaw
+    const yawLimit = cityBus(a.id) ? 0.161 : 0.346
+    const slip = clamp(angle(course - yaw), -yawLimit, yawLimit)
+    a.h += clamp(angle(yaw + slip - a.h) * steer, -dt * 2.36, dt * 2.36)
+    a.turn = angle(a.h - yaw)
+    a.indicator = Math.abs(difference) > 0.37 ? Math.sign(difference * a.direction) : junctions.indicator(a)
     if (crowded(a, observers)) {
       a.x = priorX
       a.z = priorZ
-      a.h = priorH
+      const tangent = a.path.at(priorS).h + (a.direction < 0 ? Math.PI : 0)
+      a.h = priorH + angle(tangent - priorH) * steer
+      if (crowded(a, observers)) a.h = priorH
+      a.turn = angle(a.h - tangent)
+      a.indicator = 0
       a.lane = priorLane
       a.s = priorS
       pace = 0
@@ -406,6 +475,8 @@ export function liveTraffic(vehicles: LocalCar[], d: Driver, time: number, dt: n
         }
       }
     }
+    a.speed = pace
+    a.braking = pace < 0.15 || priorSpeed - pace > dt * 1.98
     if (!local || distance2 > 8.62 ** 2) continue
     if (
       Math.abs(local.side) > 2.374 &&

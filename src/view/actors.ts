@@ -377,6 +377,7 @@ export class Actors {
     let active = false
     const shade = scenery.batches.get('shade')
     scenery.animateMarkers = () => {
+      scenery.signalClock = sim.propTime
       if (active || sim.knocked.size) animateLoose(scenery.dynamic, shade, sim.knocked, sim.propTime)
       active = sim.knocked.size > 0
       scenery.metro.lead = sim.journey?.id === 3 ? leadTrain(sim.journey) : null
