@@ -417,7 +417,12 @@ export class AudioEngine {
       fast = clamp(speed / 68)
     const panel = d.surface === 'road' && !d.flight ? bridgePanel(d) : 0
     if (!reset && !d.flight && speed > 7) {
-      if (this.gear > 0 && Math.abs(d.gear - this.gear) === 1 && t - this.lastShift > 0.32) {
+      if (
+        !motors[model].electric &&
+        this.gear > 0 &&
+        Math.abs(d.gear - this.gear) === 1 &&
+        t - this.lastShift > 0.32
+      ) {
         const up = d.gear > this.gear
         this.hiss(up && model === 1 ? 1830 : 790, 150, up ? 0.149 : 0.091, up ? 0.29 : 0.21, true)
         this.beep(up ? 101 : 71, up ? 56 : 119, 0.111, 0.072, 'triangle', true)

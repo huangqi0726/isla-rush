@@ -80,7 +80,7 @@ export class CameraRig {
     this.hood = selected === 3 && !orbit && start > 0.988 && !ctrl.lookBack
     if (this.hood) {
       const p = offset(d, d.h, 0, 1.075)
-      const bonnetY = d.y + (sim.save.model === 2 ? 2.275 : sim.save.model === 1 ? 1.78 : 1.571) + this.pitch * 1.06
+      const bonnetY = d.y + sim.spec.bonnet + this.pitch * 1.06
       // The nose can overlap the next terrain triangle on a cliff. Preserve
       // the mount and heading, raising the lens only when the ground requires it.
       c.position.set(p.x, Math.max(bonnetY, ground(p.x, p.z) + 0.42), p.z)
@@ -99,7 +99,7 @@ export class CameraRig {
     let ahead = toy ? 3.86 + speed * 3.556 : low ? 2.317 + speed * 2.087 : 4.123 + speed * 1.823
     let fov = (toy ? 38 : low ? 55 : 52) + speed * (toy ? 3 : 8) + this.boost * 5.3
     let h = this.yaw
-    const truck = sim.save.model === 2
+    const truck = sim.spec.clearance >= 0.25
     let focus = truck ? 1.032 : 0.857
     let side = 0
     if (start < 1) {
@@ -124,7 +124,7 @@ export class CameraRig {
       height = isPhoto ? 5.96 : isGarage ? 5.75 : 6.523
       focus = truck ? 1.161 : 0.877
       side = isGarage && c.aspect > 0.96 ? -2.05 : 0
-      if (isGarage && c.aspect <= 0.96) focus -= 1.954
+      if (isGarage && c.aspect <= 0.96) focus -= 1.954 + smooth(0.72, 0.56, c.aspect) * 0.316
       ahead = 0
       fov = isGarage ? 29.04 : 32.58
       if (isPhoto) {

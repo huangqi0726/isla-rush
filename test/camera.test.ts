@@ -5,6 +5,7 @@ import { angle } from '../src/core/math'
 import { ground } from '../src/core/land'
 import { roadById } from '../src/core/roads'
 import { neutral } from '../src/game/drive'
+import { carSpecs } from '../src/game/data'
 import type { Controls } from '../src/game/input'
 import { Simulation } from '../src/game/sim'
 import { CameraRig } from '../src/view/camera'
@@ -85,7 +86,7 @@ test('releasing a manual rear view on a steep climb restores the forward boom im
 
 test('the hood camera stays clear of terrain when reversing down the tidal escarpment', () => {
   sim.save.prefs.weather = 1
-  for (let model = 0; model < 4; model++) {
+  for (const model of carSpecs.keys()) {
     sim.save.model = model
     const { lens, measure } = view(3)
     sim.teleport({ x: 3080, z: 3375, h: 0 })

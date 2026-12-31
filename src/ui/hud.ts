@@ -222,7 +222,7 @@ export class Hud {
       this.speed = speed
       e.speed.innerHTML = '<em>' + (speed < 10 ? '00' : speed < 100 ? '0' : '') + '</em>' + speed
     }
-    put(e.gear, d.gear < 0 ? 'R' : d.gear ? String(d.gear) : 'N')
+    put(e.gear, d.gear < 0 ? 'R' : !d.gear ? 'N' : carSpecs[save.model].directDrive ? 'D' : String(d.gear))
     e.gear.classList.toggle('redline', d.rpm > 0.931)
     e.nitro.style.transform = 'scaleX(' + d.nitro + ')'
     const active = Math.ceil(d.rpm * 22)

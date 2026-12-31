@@ -207,8 +207,7 @@ function supportHeight(d: Driver, model: number, groundY: number, pitch: number,
     height = Math.max(height, y - above)
   }
   for (const end of [-1, 1]) {
-    // The pickup's bumpers sit higher than the splitters on the road cars.
-    const clearance = model === 2 ? 0.25 : 0.075
+    const clearance = carSpecs[model].clearance
     probe(end * length, 0, clearance)
     for (const side of [-1, 1]) {
       probe(end * length * 0.59, side * (width - 0.3), 0)
@@ -441,6 +440,12 @@ export function drive(
   const rate = clamp((d.speed - before) / dt, -24, 14)
   d.dive = damp(d.dive, air ? 0 : rate * 0.00295, 9.2, dt)
   d.lean = damp(d.lean, clamp(d.yaw * d.speed * 0.00237, -0.092, 0.092), 7.8, dt)
+  if (car.directDrive) {
+    d.gear = d.speed < -0.24 ? -1 : Math.abs(d.speed) < 0.23 ? 0 : 1
+    d.shift = 0
+    d.rpm = damp(d.rpm, 0.128 + 0.872 * clamp(Math.abs(d.speed) / (car.speed + 16)), 17, dt)
+    return
+  }
   const bands = [0, 13.8, 24.2, 34.7, 44.3, 54.9, 65.8, 88]
   let gear = 1
   while (gear < 7 && a > bands[gear]) gear++

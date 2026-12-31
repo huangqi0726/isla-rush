@@ -18,7 +18,7 @@ import {
   waterside,
 } from '../src/game/ambience'
 
-test('The four engines differ in firing rate and harmonics and unload on overrun or shifts', () => {
+test('Every powertrain has a distinct tone; combustion engines unload on overrun or shifts', () => {
   const idle = driver(spawn)
   const run = { ...idle, gear: 3, rpm: 0.74, speed: 29, dive: 0.029 }
   assert.equal(motors.length, carSpecs.length)
@@ -26,11 +26,21 @@ test('The four engines differ in firing rate and harmonics and unload on overrun
   const pitches = motors.map((_, i) => powertrain(run, i, 0).firing)
   assert.equal(new Set(pitches).size, carSpecs.length)
   assert.equal(pitches[2], Math.min(...pitches))
-  assert.equal(pitches[3], Math.max(...pitches))
+  assert.equal(pitches[3], Math.max(...pitches.filter((_, i) => !motors[i].electric)))
   for (const i of motors.keys()) {
     const open = powertrain(run, i, 1)
     const coast = powertrain({ ...run, dive: -0.008 }, i, 1)
     const shift = powertrain({ ...run, shift: 0.09 }, i, 1)
+    assert.equal(!!motors[i].electric, !!carSpecs[i].directDrive)
+    if (motors[i].electric) {
+      assert.equal(powertrain(idle, i, 1).gain, 0)
+      assert.equal(shift.gain, open.gain)
+      assert.equal(open.intake, 0)
+      assert.equal(coast.firing, open.firing)
+      assert.ok(open.gain > coast.gain)
+      assert.ok(powertrain({ ...run, speed: 40 }, i, 1).firing > open.firing)
+      continue
+    }
     assert.ok(coast.gain < open.gain && shift.gain < coast.gain)
     assert.ok(coast.cutoff < open.cutoff)
     assert.ok(powertrain(idle, i, 1).gain < coast.gain)

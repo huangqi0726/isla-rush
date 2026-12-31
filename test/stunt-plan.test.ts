@@ -117,7 +117,7 @@ function attempt(plan: StuntPlan, model: number) {
 }
 
 for (const group of ['ramps', 'traps', 'drifts'] as const) {
-  test('All four cars can score on every supported approach for ' + group, () => {
+  test('All cars can score on every supported approach for ' + group, () => {
     for (const stunt of stunts.filter(t => t.group === group))
       for (const direction of group === 'ramps' ? ([1] as const) : directions)
         for (const model of carSpecs.keys()) attempt(planStunt(stunt, direction), model)

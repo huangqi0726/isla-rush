@@ -6,6 +6,10 @@ export const paints = ['#ffad09', '#ff4b27', '#42ebc6', '#2b85ff', '#ee53aa', '#
 export const carSpecs = [
   {
     id: 'gt',
+    bonnet: 1.571,
+    mountY: 1.559,
+    mountZ: 0.083,
+    clearance: 0.075,
     name: '彗星 GT',
     title: 'COMET GT',
     tag: '公路跑车',
@@ -19,6 +23,10 @@ export const carSpecs = [
   },
   {
     id: 'rally',
+    bonnet: 1.78,
+    mountY: 1.807,
+    mountZ: 0.19,
+    clearance: 0.075,
     name: '疾风 RS',
     title: 'ZEPHYR RS',
     tag: '拉力掀背',
@@ -32,6 +40,10 @@ export const carSpecs = [
   },
   {
     id: 'trail',
+    bonnet: 2.275,
+    mountY: 2.353,
+    mountZ: 0.071,
+    clearance: 0.25,
     name: '赤狐 R4',
     title: 'FOX R4',
     tag: '越野皮卡',
@@ -45,6 +57,10 @@ export const carSpecs = [
   },
   {
     id: 'x',
+    bonnet: 1.571,
+    mountY: 1.417,
+    mountZ: 0.16,
+    clearance: 0.075,
     name: '凌光 X',
     title: 'LUMEN X',
     tag: '超级跑车',
@@ -58,6 +74,10 @@ export const carSpecs = [
   },
   {
     id: 'iron',
+    bonnet: 1.665,
+    mountY: 1.561,
+    mountZ: 0.21,
+    clearance: 0.075,
     name: '铁骑 V8',
     title: 'IRON V8',
     tag: '复古肌肉',
@@ -71,6 +91,10 @@ export const carSpecs = [
   },
   {
     id: 'kestrel',
+    bonnet: 2.23,
+    mountY: 1.902,
+    mountZ: 0.05,
+    clearance: 0.25,
     name: '岩隼 RX',
     title: 'KESTREL RX',
     tag: '管架越野',
@@ -84,6 +108,10 @@ export const carSpecs = [
   },
   {
     id: 'voyage',
+    bonnet: 1.962,
+    mountY: 1.893,
+    mountZ: 0.22,
+    clearance: 0.129,
     name: '星旅 S6',
     title: 'VOYAGE S6',
     tag: '四驱旅行',
@@ -97,6 +125,11 @@ export const carSpecs = [
   },
   {
     id: 'pulse',
+    bonnet: 1.49,
+    mountY: 1.298,
+    mountZ: 0.1,
+    clearance: 0.075,
+    directDrive: true,
     name: '脉冲 EP',
     title: 'PULSE EP',
     tag: '电动原型',

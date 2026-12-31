@@ -7,7 +7,7 @@ import { landmarks } from '../src/core/places'
 import { angle, dist, offset, randomSeed } from '../src/core/math'
 import { ground, pavementY, terrainY } from '../src/core/land'
 import { navigate, nearestRoad, roads, roadById, spawn } from '../src/core/roads'
-import { boards, ramps, races, traps, paints } from '../src/game/data'
+import { boards, ramps, races, traps, paints, carSpecs } from '../src/game/data'
 import { neutral, carContact, type Input } from '../src/game/drive'
 import { Simulation } from '../src/game/sim'
 import { defaultSave, parseSave, unlocked } from '../src/game/save'
@@ -206,7 +206,7 @@ test('fast travel aims at the ramp and gives each vehicle a clear run-up', () =>
   const s = fresh()
   s.locals = []
   for (const t of stunts.filter(t => t.group === 'ramps'))
-    for (const model of [0, 1, 2, 3]) {
+    for (const model of carSpecs.keys()) {
       s.save.model = model
       s.teleport(approach(t))
       let distance = 0

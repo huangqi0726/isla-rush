@@ -50,6 +50,47 @@ export const motors = [
     harmonics: [0, 1, 0.48, 0.36, 0.18, 0.16, 0.09, 0.045],
     crank: [0, 0.32, 1, 0.12, 0.13, 0.18, 0.46, 0.25, 0.12],
   },
+  {
+    // Iron, cross-plane V8 with an uneven exhaust beat.
+    idle: 680,
+    limit: 6280,
+    pulses: 4,
+    cutoff: 1020,
+    body: 0.94,
+    harmonics: [0, 1, 0.76, 0.58, 0.32, 0.16, 0.11, 0.08, 0.06],
+    crank: [0, 0.32, 1, 0.75, 0.42, 0.12, 0.55, 0.1, 0.28, 0.09],
+  },
+  {
+    // Kestrel, short exhaust and an exposed four-cylinder intake.
+    idle: 1270,
+    limit: 8380,
+    pulses: 2,
+    cutoff: 2140,
+    body: 0.49,
+    harmonics: [0, 0.75, 1, 0.59, 0.24, 0.61, 0.13, 0.255, 0.14],
+    crank: [0, 0.11, 1, 0.42, 0.36, 0.57, 0.11, 0.24],
+  },
+  {
+    // Voyage, smooth straight six.
+    idle: 840,
+    limit: 6740,
+    pulses: 3,
+    cutoff: 1530,
+    body: 0.58,
+    harmonics: [0, 1, 0.34, 0.56, 0.12, 0.11, 0.19, 0.054],
+    crank: [0, 0.22, 0.81, 0.16, 0.67, 0.084, 0.12],
+  },
+  {
+    // Pulse uses the rotor and inverter instead of combustion and exhaust.
+    idle: 0,
+    limit: 15100,
+    pulses: 5,
+    cutoff: 2540,
+    body: 0.36,
+    harmonics: [0, 1, 0.18, 0.024, 0, 0.013],
+    crank: [0, 1, 0.12, 0.033, 0.032, 0.015],
+    electric: true,
+  },
 ]
 
 export function powertrain(car: Driver, model: number, t: number) {
@@ -60,6 +101,17 @@ export function powertrain(car: Driver, model: number, t: number) {
   // so coasting downhill doesn't sound like opening the throttle.
   const effort = (car.dive / 0.00295 + (speed > 1.66 ? Math.sin(car.pitch) * 9.81 : 0)) * Math.sign(car.speed)
   const load = car.braking ? 0 : car.boosting ? 1 : car.gear === 0 ? rev : smooth(-1.6, 7.6, effort)
+  if (voice.electric) {
+    // A single reduction gear: pitch follows the wheels even when coasting.
+    const rotor = (voice.limit / 60) * clamp(speed / 85)
+    return {
+      crank: rotor,
+      firing: rotor * voice.pulses,
+      cutoff: 450 + voice.cutoff * (0.32 + load * 0.68),
+      gain: smooth(0, 4, speed) * (0.032 + load * 0.047 + (car.braking ? 0.012 : 0)),
+      intake: 0,
+    }
+  }
   const idle = 1 - smooth(0, 0.14, rev)
   const flutter = (Math.sin(t * 5.13) + 0.48 * Math.sin(t * 13.73)) * (0.002 + 0.013 * idle)
   const crank = (mix(voice.idle, voice.limit, rev) * (1 + flutter)) / 60
@@ -69,7 +121,7 @@ export function powertrain(car: Driver, model: number, t: number) {
     firing: crank * voice.pulses,
     cutoff: 203 + voice.cutoff * (0.22 + 0.78 * rev) * (0.59 + 0.49 * load) * torque,
     gain: (0.048 + 0.072 * (1 - idle) + 0.05 * rev + 0.121 * load) * torque,
-    intake: (0.052 + load * (model === 1 ? 0.58 : 0.31)) * torque,
+    intake: (0.052 + load * (model === 1 || model === 5 ? 0.58 : 0.31)) * torque,
   }
 }
 

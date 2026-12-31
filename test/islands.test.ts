@@ -11,7 +11,7 @@ import { wildPlaces, wildRoutes, routeAcrossTerrain } from '../src/core/backcoun
 import { REGIONS, straits } from '../src/core/world'
 import { dist, offset, bearing } from '../src/core/math'
 import { ground, terrainY, pavementY } from '../src/core/land'
-import { gateways, races, ramps } from '../src/game/data'
+import { gateways, races, ramps, carSpecs } from '../src/game/data'
 import { civilHull, liveTraffic } from '../src/game/explore'
 import { fieldDrive } from './wild-driver'
 import { tryAdventure } from './tour-driver'
@@ -177,7 +177,7 @@ test('All 32 off-road approaches work in both directions with every car, dry and
   for (const weather of [1, 7])
     for (const [i, p] of wildRoutes.entries())
       for (const reverse of [false, true])
-        for (let model = 0; model < 4; model++) {
+        for (const model of carSpecs.keys()) {
           s.save.model = model
           s.save.prefs.weather = weather
           const run = fieldDrive(s, p, reverse)
@@ -231,11 +231,11 @@ test('Timer equality on the last simulation tick honours each adventure medal bo
         assert.equal(journeyStars(id, j.time), i + 1 - (delta > 0 ? 1 : 0))
       }
 })
-test('Four vehicles can earn every passport stamp and unlock persistent keepsakes', () => {
+test('Every vehicle can earn every passport stamp and unlock persistent keepsakes', () => {
   const s = sim()
   for (const weather of [0, 7])
     for (const a of adventures)
-      for (let model = 0; model < 4; model++) {
+      for (const model of carSpecs.keys()) {
         s.save.prefs.weather = weather
         const r = tryAdventure(s, a.id, model)
         assert.ok(r.stars > 0 && r.resets === 0, JSON.stringify(r))

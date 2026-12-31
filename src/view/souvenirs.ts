@@ -2,6 +2,7 @@ import * as T from 'three/webgpu'
 import { TAU } from '../core/math'
 import { Kit, unlit, solids } from './kit'
 import type { Vehicle } from './car'
+import { carSpecs } from '../game/data'
 const ink = '#272039',
   cream = '#fff2c8',
   sky = '#78e9fa',
@@ -188,8 +189,8 @@ export class Keepsakes {
       car.body.add(item)
     }
     if (item) {
-      const y = [1.559, 1.807, 2.353, 1.417][car.model]
-      item.position.set(0, y, [0.083, 0.19, 0.071, 0.16][car.model])
+      const { mountY, mountZ } = carSpecs[car.model]
+      item.position.set(0, mountY, mountZ)
       item.scale.setScalar(car.model === 2 ? 0.928 : 0.814)
       item.rotation.z = id === 1 ? 0 : Math.sin(t * 4.173) * 0.019
       if (id === 7) this.rotor.rotation.z = -t * 2.28 + 0.186 * Math.sin(t * 1.76)
