@@ -112,23 +112,45 @@ function gaze(face: Cut, eyes: Cut, side: number) {
   }
 }
 
-function smile(mouth: Cut) {
+function smile(mouth: Cut, pose = -1) {
   // Local Y is scaled about the mouth centre for quiet speech.
   const top = (x: number) => 0.0059 + 0.0028 * Math.sin(Math.abs(x) * 6.1)
   const section = (x: number, v: number) => {
-    const y = 0.00498 * x * x - 0.00174 * x + v * (1 - x * x)
-    const p = surface(x * 0.027, -0.078 + y, 0.00287 + 0.0036 * (1 - x * x))
+    const lift = pose === 1 ? 0.012 : pose === 0 ? 0.009 : 0.00498
+    const y = lift * x * x - 0.00174 * x + v * (1 - x * x)
+    const p = surface(
+      x * (pose === 1 ? 0.032 : pose === 0 ? 0.029 : 0.027),
+      -0.078 + y,
+      0.00287 + 0.0036 * (1 - x * x)
+    )
     return [p[0], y, p[2]] as V3
   }
   mouth.grid(
     mouth.low ? 7 : 19,
-    5,
+    pose === 1 ? 10 : 5,
     (u, v) => {
       const x = u * 1.982 - 0.991
-      return section(x, mix(-0.0082, top(x), v))
+      return section(x, mix(pose === 1 ? -0.011 : -0.0082, top(x), v))
     },
-    (_u, v) => (v < 0.2 ? '#c05b53' : v < 0.4 ? '#dd7467' : v < 0.6 ? '#652a2c' : v < 0.8 ? '#ae3941' : '#b94748')
+    (u, v) =>
+      pose === 1 && u > 0.124 && u < 0.876 && v >= 0.481 && v < 0.731
+        ? '#ffebda'
+        : v < 0.2
+          ? '#c05b53'
+          : v < 0.4
+            ? '#dd7467'
+            : v < 0.6
+              ? '#652a2c'
+              : v < 0.8
+                ? '#ae3941'
+                : '#b94748'
   )
+}
+
+export function portraitSmile(pose: number) {
+  const k = new Cut()
+  smile(k, pose)
+  return k
 }
 
 function locks(k: Cut) {

@@ -3,7 +3,9 @@ import { buildJiYao, type JiYaoRig } from './jiyao-rig'
 import { JiYaoMotion } from './jiyao-motion'
 
 export type JiYaoPose = {
-  action: 'idle' | 'walk' | 'run' | 'jump' | 'talk' | 'photo' | 'drive' | 'fish'
+  action: 'idle' | 'walk' | 'run' | 'jump' | 'talk' | 'photo' | 'portrait' | 'drive' | 'fish'
+  /** 0 hand on hip, 1 friendly wave, 2 holding the rangefinder. */
+  portrait?: number
   /** Seconds, world metres per second and accumulated ground distance. */
   time: number
   speed?: number

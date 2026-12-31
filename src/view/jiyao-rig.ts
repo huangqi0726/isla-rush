@@ -2,8 +2,8 @@ import * as T from 'three/webgpu'
 import { attribute } from 'three/tsl'
 import { nightLight } from './surfaces'
 import { type Kit } from './kit'
-import { arm, boot, glove, leg, lensFront, rangefinder } from './jiyao-body'
-import { jiYaoHead, ponytail } from './jiyao-portrait'
+import { arm, boot, glove, leg, lensFront, rangefinder, rangefinderStrap } from './jiyao-body'
+import { jiYaoHead, ponytail, portraitSmile } from './jiyao-portrait'
 import { belt, racingJacket, scarfEnd } from './jiyao-jacket'
 import { eyeLevel } from './jiyao-shape'
 
@@ -45,11 +45,15 @@ export function buildJiYao(root: T.Group, driver: boolean) {
   head.position.set(0, eyeLevel, -0.011)
   piece(chest, 'racing-jacket', racingJacket(driver))
   const { face, eyes, mouth, lens } = jiYaoHead(driver)
+  const lips = driver ? undefined : piece(head, 'mouth', mouth)
   const expression = driver
     ? undefined
     : {
         eyes: piece(head, 'eyes', eyes),
-        mouth: piece(head, 'mouth', mouth),
+        mouth: lips!,
+        neutral: lips!.geometry,
+        smiles: [geometry(portraitSmile(0)), geometry(portraitSmile(1))],
+        strap: piece(chest, 'rangefinder-strap', rangefinderStrap()),
         glass: piece(head, 'goggles', lens, true),
         hair: joint(head, 'ponytail'),
         scarf: joint(chest, 'scarf'),
@@ -87,6 +91,7 @@ export function buildJiYao(root: T.Group, driver: boolean) {
     const gloveMesh = piece(hand, name + '-glove', glove(f, driver, true))
     const closed = gloveMesh.geometry
     const open = driver ? closed : geometry(glove(f, false, false))
+    const wave = driver || f < 0 ? open : geometry(glove(f, false, false, true))
     const pants = driver ? undefined : leg(f)
     return {
       f,
@@ -95,6 +100,7 @@ export function buildJiYao(root: T.Group, driver: boolean) {
       glove: gloveMesh,
       open,
       closed,
+      wave,
       upper: piece(root, name + '-sleeve', upper),
       lower: piece(root, name + '-cuff', lower),
       leg: pants

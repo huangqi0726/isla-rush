@@ -121,3 +121,55 @@ test('the camera moves from belt to eye, the fishing grip remains in world space
   assert.ok(v.x > 0 && v.y > 1 && v.z < -0.26)
   person.dispose()
 })
+
+test('all three portraits hold an open-eyed expression and a planted stance at shutter time', () => {
+  const actor = new JiYao()
+  const ground = (x: number, z: number) => 0.087 * x - 0.129 * z
+  const snapshot = () => {
+    actor.root.updateMatrixWorld(true)
+    const matrices: number[] = []
+    actor.root.traverseVisible(o => matrices.push(...o.matrixWorld.elements))
+    assert.ok(matrices.every(Number.isFinite))
+    return matrices
+  }
+  const expressions = new Set<T.BufferGeometry>()
+  for (const portrait of [0, 1, 2]) {
+    const frame: JiYaoPose = { action: 'portrait', portrait, ground, time: 0.669 }
+    // .669 s is a closed eye in ordinary idle. The still image must not
+    // inherit that blink or a raised heel from the last running step.
+    actor.update({ action: 'run', speed: 6.12, stride: 1.437, time: 0.669 }, 0)
+    actor.update(frame, 0)
+    const first = snapshot()
+    assert.equal(mesh(actor, 'eyes').scale.y, 1)
+    expressions.add(mesh(actor, 'mouth').geometry)
+    for (const side of ['left', 'right']) {
+      const boot = mesh(actor, side + '-boot'),
+        pts = boot.geometry.attributes.position
+      let min = Infinity
+      for (let j = 0; j < pts.count; j++) {
+        v.fromBufferAttribute(pts, j).applyMatrix4(boot.matrixWorld)
+        min = Math.min(min, v.y - ground(v.x, v.z))
+      }
+      assert.ok(Math.abs(min) < 0.0001)
+      assert.ok(Math.abs(mesh(actor, side + '-cuff').scale.y - 1) < 0.001)
+    }
+    const y = actor.rightHand.getWorldPosition(v).y
+    if (portrait === 0) assert.ok(y > 0.9 && y < 1.15)
+    if (portrait === 1) assert.ok(y > 1.54)
+    if (portrait === 2) {
+      assert.ok(mesh(actor, 'rangefinder-strap').visible)
+      const camera = mesh(actor, 'rangefinder').getWorldPosition(new T.Vector3())
+      assert.ok(camera.y > 1.01 && camera.y < 1.33)
+      for (const id of ['left-grip', 'right-grip'])
+        assert.ok(mesh(actor, id).getWorldPosition(v).distanceTo(camera) < 0.084)
+    }
+    actor.update({ action: 'photo', time: 6.17 }, 0)
+    actor.update({ ...frame, time: 21.7 }, 0)
+    assert.deepEqual(snapshot(), first)
+  }
+  assert.equal(expressions.size, 3)
+  actor.update({ action: 'idle', time: 0.669 }, 0)
+  assert.ok(!mesh(actor, 'rangefinder-strap').visible)
+  assert.ok(mesh(actor, 'eyes').scale.y < 0.1)
+  actor.dispose()
+})

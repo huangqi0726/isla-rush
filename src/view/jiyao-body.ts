@@ -338,7 +338,7 @@ export function arm(f: number, low: boolean) {
 
 /** Hand pivot is the wrist, fingers along -Y. Keep a compact curl around
  * the camera grip or wheel rim, with separate padded knuckles and thumb. */
-export function glove(f: number, low: boolean, closed: boolean) {
+export function glove(f: number, low: boolean, closed: boolean, spread = false) {
   const k = new Cut(low)
   k.profile(
     (_u, v) => (v < 0.6 ? carbon : night),
@@ -358,13 +358,21 @@ export function glove(f: number, low: boolean, closed: boolean) {
     const middle: V3 = [x * 1.027, -0.087 - l * 0.472, l * (closed ? 0.326 : 0.172)]
     const end: V3 = [x * 1.018, -0.093 - l * (closed ? 0.472 : 0.819), l * (closed ? 0.738 : 0.371)]
     const tip: V3 = [x * 0.981, -0.093 - l * (closed ? 0.108 : 0.962), l * (closed ? 0.836 : 0.54)]
+    if (spread) {
+      middle[0] = x * 1.266
+      end[0] = x * 1.538
+      tip[0] = x * 1.711
+      middle[2] = l * 0.047
+      end[2] = l * 0.106
+      tip[2] = l * 0.163
+    }
     k.sweep(night, [start, middle, end, tip], [0.0122, 0.0117, 0.0107, 0.0087], 0.975, low ? 5 : 7, low ? 1 : 2)
     k.ball(night, tip, [0.0089, 0.01, 0.009])
     if (low) continue
     k.ball('#424959', [x, -0.095, -0.008], [0.009, 0.016, 0.008], [0.09, 0, 0])
     k.beam('#8e775b', [x - 0.006, -0.092, -0.016], [x + 0.006, -0.092, -0.016], 0.0019)
   }
-  const thumb: V3 = [-f * (closed ? 0.026 : 0.051), -0.087, closed ? 0.058 : 0.041]
+  const thumb: V3 = [-f * (closed ? 0.026 : spread ? 0.082 : 0.051), -0.087, closed ? 0.058 : 0.041]
   k.sweep(
     carbon,
     [[-f * 0.024, -0.027, 0], [-f * 0.045, -0.044, 0.017], [-f * 0.049, -0.062, 0.034], thumb],
@@ -387,6 +395,22 @@ export function glove(f: number, low: boolean, closed: boolean) {
       12,
       false
     )
+  }
+  return k
+}
+
+export function rangefinderStrap() {
+  const k = new Cut()
+  for (const f of [-1, 1]) {
+    const path: V3[] = [
+      [0.127 * f, 0.475, -0.03],
+      [0.134 * f, 0.426, -0.109],
+      [0.109 * f, 0.366, -0.137],
+      [0.088 * f, 0.299, -0.188],
+      [0.081 * f - 0.021, 0.249, -0.222],
+    ]
+    k.sweep(leather, path, 0.009, 0.377, 5, 3)
+    k.box(brass, [0.093 * f, 0.317, -0.17], [0.025, 0.021, 0.014], [0.57, 0, 0])
   }
   return k
 }
