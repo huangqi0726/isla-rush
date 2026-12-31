@@ -1,5 +1,7 @@
 import { enamel, glazed } from './enamel'
 import { fox, tyreLetters } from './fox'
+import { buildFleetBody, fleetShapes } from './fleet'
+import type { BodySpec } from './fleet-kit'
 import * as T from 'three/webgpu'
 import { Kit, blend, canvasMap, contact, glow, shade, sign, unlit, solids, type Paint } from './kit'
 import { type V3, TAU } from '../core/math'
@@ -119,18 +121,6 @@ function decal(n: number) {
 }
 const plates: T.Texture[] = []
 const decals: T.Texture[] = []
-type BodySpec = {
-  width: number
-  length: number
-  wheelZ: number
-  radius: number
-  roof: number
-  deck: number
-  rearPillar: number
-  rearRoof: number
-  frontRoof: number
-  frontPillar: number
-}
 const shapes: BodySpec[] = [
   {
     width: 1.085,
@@ -546,11 +536,35 @@ export class Vehicle {
     const k = new Kit(),
       lights = new Kit(),
       brakes = new Kit()
-    this.shape = shapes[model]
+    const style = fleetShapes[model - shapes.length]
+    this.shape = style ?? shapes[model]
     const { length: l, width: w, wheelZ: z, radius: r } = this.shape
     const windows = new Kit()
-    const wheel = model === 2 ? fox(k, windows, lights, brakes, this.body, paint, low) : tyre(r, model, low)
-    if (model !== 2) shell(k, windows, lights, brakes, this.body, model, paint, low)
+    let wheel: T.BufferGeometry
+    if (style) wheel = buildFleetBody(style, { body: k, glass: windows, headlights: lights, brakes, paint, low })
+    else if (model === 2) wheel = fox(k, windows, lights, brakes, this.body, paint, low)
+    else {
+      wheel = tyre(r, model, low)
+      shell(k, windows, lights, brakes, this.body, model, paint, low)
+    }
+    if (style && !low) {
+      const {
+        badge: [x, y, zz, size],
+        plate: [py, pz],
+        front,
+        rear,
+      } = style
+      const number = carSpecs[model].number
+      this.body.add(sign((plates[model] ??= rearPlate(number)), [0, py, pz], 0.547, 0.16))
+      for (const s of [-1, 1]) {
+        const mark = sign((decals[model] ??= decal(number)), [x * s, y, zz], size, size, s * Math.PI * 0.5)
+        const head = glow(style.glow, 0.91, 0.5)
+        const tail = glow('#ff2636', 0.89, 0.55)
+        head.position.set(s * front[0], front[1], front[2])
+        tail.position.set(s * rear[0], rear[1], rear[2])
+        this.body.add(mark, head, tail)
+      }
+    }
     const paintMat = low
       ? new T.MeshPhongMaterial({
           vertexColors: true,
@@ -583,7 +597,8 @@ export class Vehicle {
       }
     for (const s of [-1, 1]) {
       const flame = new T.Group()
-      flame.position.set(s * w * 0.65, [0.315, 0.358, 0.584, 0.256][model], l + (model === 2 ? 0.043 : 0.239))
+      if (style) flame.position.set(s * style.outletX, style.outletY, style.outletZ)
+      else flame.position.set(s * w * 0.65, [0.315, 0.358, 0.584, 0.256][model], l + (model === 2 ? 0.043 : 0.239))
       const jet = new Kit()
         .tube('#2bbfff', [0, 0, 0.42], 0.01, 0.087, 0.84, 7, longitudinal)
         .tube('#e1fffb', [0, 0, 0.225], 0.015, 0.065, 0.45, 7, longitudinal)
