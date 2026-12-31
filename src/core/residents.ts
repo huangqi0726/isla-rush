@@ -1,4 +1,4 @@
-import { angle, bearing } from './math'
+import { angle, bearing, offset } from './math'
 import { roadById, spawn, type Pose } from './roads'
 
 export type Citizen = {
@@ -47,3 +47,13 @@ export const citizens: Citizen[] = [
   roadside(5, '陶穗', '养蜂师', '桥涧', 90, 1),
   roadside(6, '周岩', '地质工程师', '瞭熔', 440, 1),
 ]
+
+// Stand on the open side, away from the workbench. Only the portrait rig
+// uses this mark. The player's parked car and walking pose stay untouched.
+export function groupPortrait(host: Citizen) {
+  const p = host.pose,
+    side = host.region === 0 ? 0.822 : 0.872
+  const position = offset(p, p.h, side, 0.062)
+  const center = offset(p, p.h, side / 2)
+  return { host, position, center }
+}

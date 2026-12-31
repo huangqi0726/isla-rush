@@ -162,6 +162,22 @@ export class CameraRig {
       return
     }
     this.hood = selected === 3 && !orbit && start > 0.988 && !ctrl.lookBack
+    if (isPhoto && sim.together) {
+      const { center, host, y } = sim.together
+      const h = host.pose.h + 0.033 + ctrl.orbit
+      const length = Math.max(3.94, 3.37 / c.aspect) * ctrl.zoom
+      const tilt = 0.093 + ctrl.elevation
+      const p = offset(center, h, 0, length * Math.cos(tilt))
+      const focusY = y + 1.151 + clamp((1 - ctrl.zoom) * 0.92)
+      const eyeY = Math.max(ground(p.x, p.z) + 0.49, focusY + length * Math.sin(tilt))
+      const clearance = sim.map.sightline(center, focusY, p, eyeY, 0.19, sim.knocked)
+      c.position.set(p.x, eyeY, p.z)
+      c.lookAt(center.x, focusY, center.z)
+      c.near = clamp(Math.max(length * (1 - clearance), length - 1.63), 0.071, length - 0.86)
+      c.fov = 35.5
+      c.updateProjectionMatrix()
+      return
+    }
     if (isPhoto && sim.photoPortrait && sim.walker) {
       portraitCamera(c, sim, ctrl.orbit, ctrl.elevation, ctrl.zoom)
       return

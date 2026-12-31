@@ -335,7 +335,8 @@ export class Sidewalk {
       const reach = Math.hypot(d.x - q.x, d.z - q.z)
       if (reach < (walking ? 0.4 : 3.41)) continue
       const host = citizens[3].pose
-      if ((host.x - q.x) ** 2 + (host.z - q.z) ** 2 < (sim.panel === 'chat' ? 3.91 : 0.81) ** 2) continue
+      if ((host.x - q.x) ** 2 + (host.z - q.z) ** 2 < (sim.panel === 'chat' || sim.together ? 3.91 : 0.81) ** 2)
+        continue
       const s =
         w.scale *
         (walking ? smooth(0.4, 0.68, reach) : smooth(3.41, 4.23, reach)) *

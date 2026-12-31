@@ -125,7 +125,10 @@ export class Session {
           this.act('back')
           return true
         }
-        if ((sim.panel === 'diary' && key === 'KeyN') || (sim.panel === 'photo' && sim.walker && key === 'KeyC')) {
+        if (
+          (sim.panel === 'diary' && key === 'KeyN') ||
+          (sim.panel === 'photo' && (sim.walker || sim.together) && key === 'KeyC')
+        ) {
           this.key(key)
           return true
         }
@@ -255,13 +258,13 @@ export class Session {
       this.act('tour')
       return
     }
-    if (code === 'KeyF' && (pan === null || pan === 'photo')) {
-      this.act(pan ? 'back' : 'photo')
+    if (code === 'KeyF' && (pan === null || pan === 'photo' || pan === 'chat')) {
+      this.act(pan === 'photo' ? 'back' : 'photo')
       return
     }
     if (pan) {
-      if (pan === 'photo' && code === 'KeyC' && s.walker) {
-        this.act('portrait')
+      if (pan === 'photo' && code === 'KeyC' && (s.walker || s.together)) {
+        this.act(s.together ? 'pose' : 'portrait')
         return
       }
       if (pan === 'photo' && code === 'KeyE' && s.photoPortrait) {
@@ -350,6 +353,7 @@ export class Session {
       pan = this.panels
     const [k, value] = action.split('-')
     const n = Number(value)
+    const preview = sim.preview
     if (k !== 'horn' && k !== 'fish') this.audio.cue('click')
     switch (k) {
       case 'walk':
@@ -515,7 +519,7 @@ export class Session {
         }
         break
       case 'portrait':
-        if (sim.panel === 'photo' && sim.walker) {
+        if (sim.panel === 'photo' && sim.walker && !sim.together) {
           sim.photoPortrait = !sim.photoPortrait
           this.controls.resetOrbit()
           pan.photo()
@@ -548,14 +552,15 @@ export class Session {
         this.capture = true
         break
       case 'time':
-        if (sim.exposure) sim.exposure.light = (sim.exposure.light + 1) % timeNames.length
+        if (sim.together) sim.together.studioTime = true
+        if (preview) preview.light = (preview.light + 1) % timeNames.length
         else if (sim.journey) sim.journey.light = (sim.journey.light + 1) % timeNames.length
         else p.light = (p.light + 1) % timeNames.length
         sim.refreshClimate()
         pan.photo()
         break
       case 'weather':
-        if (sim.exposure) sim.exposure.weather = (sim.exposure.weather + 1) % weatherNames.length
+        if (preview) preview.weather = (preview.weather + 1) % weatherNames.length
         else p.weather = (p.weather + 1) % weatherNames.length
         sim.refreshClimate()
         pan.photo()
@@ -753,7 +758,7 @@ export class Session {
     this.view.scenicPhoto = (!!sim.exposure && !sim.photoPortrait) || sim.panel === 'fishing'
     this.view.cockpit = this.camera.cockpitActive
     this.view.rush = this.view.portrait ? 0 : clamp((Math.abs(sim.car.speed) - 45) / 53 + this.camera.boost * 0.547)
-    this.view.draw(frame.car, frame.car.y, motion)
+    this.view.draw(frame.together?.center ?? frame.car, frame.together?.y ?? frame.car.y, motion)
     if (sim.panel === 'photo' && sim.exposure) this.panels.frameHint(inFrame(this.view.camera, sim.exposure.view))
     if (this.capture) {
       this.capture = false

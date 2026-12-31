@@ -4,7 +4,7 @@ import { Climate } from './climate'
 import { dist, bearing, km, type Point } from '../core/math'
 import { displace, type Knock } from './knock'
 import { nearPanorama, awardPhoto, liveries } from './gallery'
-import { citizens } from '../core/residents'
+import { citizens, groupPortrait } from '../core/residents'
 import { activeStage, currentStage, errandGoal, hostAt, workProgress } from './errands'
 import type { FishCatch } from './fishing'
 import type { Panorama } from '../core/panorama'
@@ -268,7 +268,7 @@ export class Simulation {
     this.persist()
   }
   errandSignal(kind: 'horn' | 'photo') {
-    if (this.nearbyTask?.action === kind) this.advanceErrand()
+    if (!this.together && this.nearbyTask?.action === kind) this.advanceErrand()
   }
   private advanceErrand() {
     const task = this.save.errand,
@@ -347,11 +347,22 @@ export class Simulation {
   // The light in a scenic photo is a preview. It must not advance the clock,
   // change the tide, or leave a storm in the player's normal driving preset.
   exposure?: { light: number; weather: number; before: Climate; view: Panorama }
+  together?: ReturnType<typeof groupPortrait> & {
+    light: number
+    weather: number
+    before: Climate
+    y: number
+    studioTime: boolean
+  }
+  get preview() {
+    return this.exposure ?? this.together
+  }
   get scenicSpot() {
     return this.inEvent || this.intro || this.tour || this.car.air > 1.4 ? undefined : nearPanorama(this.car)
   }
   recordView(view: Panorama) {
-    if (this.panel !== 'photo' || this.scenicSpot !== view || !awardPhoto(this.save, view)) return false
+    if (this.panel !== 'photo' || this.together || this.scenicSpot !== view || !awardPhoto(this.save, view))
+      return false
     this.notify(
       '解锁涂装 · ' + liveries[view.region].name,
       pageReward(this.save, view.region) ||
@@ -363,12 +374,13 @@ export class Simulation {
   }
   private climateCut = -1
   refreshClimate(dt = 0) {
-    if (this.exposure) {
+    const preview = this.preview
+    if (preview) {
       this.climate.sync(
         this.car,
-        { flow: 0, light: this.exposure.light, weather: this.exposure.weather },
+        { flow: 0, light: preview.light, weather: preview.weather },
         0,
-        this.exposure.light
+        this.together && !this.together.studioTime ? undefined : preview.light
       )
       return
     }
@@ -446,16 +458,30 @@ export class Simulation {
     this.toast = { title, detail, time }
   }
   open(panel: Panel | null, from: Panel | null = null) {
-    if (this.exposure && panel !== 'photo' && !(panel === 'postcard' && from === 'photo')) {
-      Object.assign(this.climate, this.exposure.before)
-      this.exposure = undefined
+    if (this.preview && panel !== 'photo' && !(panel === 'postcard' && from === 'photo')) {
+      Object.assign(this.climate, this.preview.before)
+      this.exposure = this.together = undefined
     }
-    if (panel === 'photo' && !this.exposure) {
+    if (panel === 'photo' && this.panel === 'chat' && from === 'chat' && citizens[this.speaker]) {
+      const group = groupPortrait(citizens[this.speaker])
+      this.together = {
+        ...group,
+        studioTime: false,
+        light: this.daylight,
+        weather: this.save.prefs.weather,
+        before: this.climate.snapshot(),
+        y: ground(group.position.x, group.position.z),
+      }
+    }
+    if (panel === 'photo' && !this.preview) {
       const view = this.scenicSpot
       if (view) this.exposure = { view, before: this.climate.snapshot(), light: view.camera.light, weather: 1 }
     }
     if (panel === 'photo') {
-      if (from !== 'postcard' && this.panel !== 'postcard') this.photoPortrait = !!this.walker && !this.exposure
+      if (this.together) {
+        this.photoPortrait = true
+        from = 'chat'
+      } else if (this.panel !== 'postcard') this.photoPortrait = !!this.walker && !this.exposure
     } else if (panel !== 'postcard') this.photoPortrait = false
     this.prevPanel = from
     this.panel = panel

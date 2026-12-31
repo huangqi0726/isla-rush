@@ -60,18 +60,29 @@ export function makePostcard(source: HTMLCanvasElement, sim: Simulation, id: num
   const c = canvas.getContext('2d')!
   c.fillStyle = '#fff3d7'
   c.fillRect(0, 0, canvas.width, canvas.height)
-  c.drawImage(source, margin, margin, w, h)
+  // A tall phone or an ultrawide monitor may not have the card's aspect
+  // ratio. Trim the excess evenly instead of stretching faces and wheels.
+  const scale = Math.max(w / source.width, h / source.height)
+  const sw = w / scale,
+    sh = h / scale
+  c.drawImage(source, (source.width - sw) / 2, (source.height - sh) / 2, sw, sh, margin, margin, w, h)
   const y = h + margin + foot * 0.54
   c.fillStyle = '#2e203a'
   c.font = '900 49px "Noto SC", sans-serif'
   c.textBaseline = 'middle'
   const site = landmarks.find(q => dist(q.pose, sim.car) < 82)
-  const name = sim.exposure?.view.name ?? site?.name ?? region.name
+  const name = sim.together
+    ? '季遥与' + sim.together.host.name
+    : (sim.exposure?.view.name ?? site?.name ?? region.name)
   c.fillText(name, margin + 8, y - 14)
   c.fillStyle = '#7b5151'
   c.font = 'bold 23px "Noto SC", sans-serif'
   c.fillText(
-    region.en + '   /   ' + carSpecs[sim.save.model].name + '   ·   ' + new Date().toLocaleDateString('zh-CN'),
+    region.en +
+      '   /   ' +
+      (sim.together ? region.name : carSpecs[sim.save.model].name) +
+      '   ·   ' +
+      new Date().toLocaleDateString('zh-CN'),
     margin + 9,
     y + 32
   )

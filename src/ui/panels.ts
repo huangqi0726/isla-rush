@@ -743,7 +743,7 @@ export class Panels {
     this.el.innerHTML = `<div class="card manual">${title('驾驶指南', 'FIELD GUIDE')}
     <div class="manual-keys">${hints.map(([key, label]) => '<div><kbd>' + key + '</kbd><span>' + label + '</span></div>').join('')}</div>
     <div class="instructions">
-      <p>按 N 翻阅季遥的手记。停车按 Y 下车，WASD 移动，Shift 跑步，空格跳跃。按 L 后移动鼠标转动视线。靠近自己的车按 Y 上车，按 R 直接回到车里。到码头找阿岚，或在地图的“探访”中选择当地居民，按 E 交谈。</p>
+      <p>按 N 翻阅季遥的手记。停车按 Y 下车，WASD 移动，Shift 跑步，空格跳跃。按 L 后移动鼠标转动视线。靠近自己的车按 Y 上车，按 R 直接回到车里。到码头找阿岚，或在地图的“探访”中选择当地居民，按 E 交谈。交谈时按 F 合影。</p>
       <p>驾驶时单击画面或按 L，移动鼠标就能环视。转弯、倒车时视线会保持原方向。再按 L 或 Esc 回到跟车视角。车库和拍照时用鼠标拖动，滚轮缩放。</p>
       <p>按 M 选择“探访”，橙色菱形是附近尚未到过的地点。开启“本岛巡游”后，自己驾驶到站就会自动指引下一站。首次到访可补满氮气，撞开小路桩、花箱和草捆也能补充少量氮气。顶住硬物时，给油或倒车并打方向就能转出。</p>
     <p>主菜单点“快速比赛”或按 E 直接参加落日海岸，手柄按 RB。按 B 翻开公路护照。完成七座岛的挑战，收集车顶纪念品。集齐最初五岛的印章可获得金冠。按 F 可以拍一张明信片，放进对应地区的相册。下车拍照时按 C 切换人物照与环境照，按 E 换姿势。触屏可单指环视，双指缩放。</p>
@@ -783,10 +783,12 @@ export class Panels {
     const info = v
       ? `<div class="lens-guide"><div><b>${v.name}</b><small class="lens-state"></small></div>${ctl('compose', 'reset', '恢复推荐取景')}</div>`
       : ''
-    const switchLens = s.walker
-      ? `<div class="portrait-trigger">${btn('portrait', s.photoPortrait ? 'camera' : 'portrait', s.photoPortrait ? '环境照' : '人物照', 'action night')}${s.photoPortrait ? btn('pose', 'walk', '换姿势 ' + (s.photoPose + 1) + '/3', 'action night') : ''}</div>`
-      : ''
-    this.el.innerHTML = `${switchLens}<div class="photo-tools">${ctl('back', 'close', '退出拍照模式')}${s.trial ? '' : btn('time', 'clock', s.climate.clock, 'action night') + btn('weather', 'cloud', weatherNames[s.exposure?.weather ?? s.save.prefs.weather], 'action night')}${btn('postcard', 'book', getCard(regionAt(s.car.x, s.car.z)) ? '更新明信片' : '存入护照', 'action night')}${btn('save-photo', 'save', '保存照片', 'action primary')}</div>${info}<div class="orbit-hint"><span class="hint-desktop">拖动环视 · 滚轮缩放 · ${s.photoPortrait ? 'E 换姿势' : '护照每岛保留一张明信片'}</span><span class="hint-touch">单指环视 · 双指缩放</span></div>`
+    const switchLens = s.together
+      ? `<div class="portrait-trigger">${btn('pose', 'portrait', '换姿势 ' + (s.photoPose + 1) + '/3', 'action night')}</div>`
+      : s.walker
+        ? `<div class="portrait-trigger">${btn('portrait', s.photoPortrait ? 'camera' : 'portrait', s.photoPortrait ? '环境照' : '人物照', 'action night')}${s.photoPortrait ? btn('pose', 'walk', '换姿势 ' + (s.photoPose + 1) + '/3', 'action night') : ''}</div>`
+        : ''
+    this.el.innerHTML = `${switchLens}<div class="photo-tools">${ctl('back', 'close', '退出拍照模式')}${s.trial ? '' : btn('time', 'clock', s.climate.clock, 'action night') + btn('weather', 'cloud', weatherNames[s.preview?.weather ?? s.save.prefs.weather], 'action night')}${btn('postcard', 'book', getCard(regionAt(s.car.x, s.car.z)) ? '更新明信片' : '存入护照', 'action night')}${btn('save-photo', 'save', '保存照片', 'action primary')}</div>${info}<div class="orbit-hint"><span class="hint-desktop">拖动环视 · 滚轮缩放 · ${s.photoPortrait ? 'E 换姿势' : '护照每岛保留一张明信片'}</span><span class="hint-touch">单指环视 · 双指缩放</span></div>`
   }
   frameHint(framed: boolean) {
     const v = this.sim.exposure?.view

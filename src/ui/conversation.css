@@ -279,3 +279,40 @@
 .chat-bookmark .i:last-child {
   margin-left: auto;
 }
+
+.chat-photo {
+  margin-left: auto;
+  gap: 0.38rem;
+  padding: 0.48rem 0.63rem;
+  border-radius: 0.59rem;
+  background: #fff5cf14;
+  color: #ffedc9;
+  font-size: 0.874rem;
+  letter-spacing: 0;
+}
+.chat-photo:hover {
+  background: #fff3cd33;
+}
+.chat-photo .i {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.chat-photo kbd {
+  font-size: 0.7rem;
+}
+.touch .chat-photo kbd {
+  display: none;
+}
+@media (max-width: 800px) {
+  .chat-photo kbd {
+    display: none;
+  }
+  .chat-photo {
+    padding: 0.39rem 0.48rem;
+  }
+  .chat-scene .chat-meta {
+    gap: 0.34rem;
+    letter-spacing: 0.018em;
+    font-size: 0.79rem;
+  }
+}

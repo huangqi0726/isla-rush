@@ -109,7 +109,8 @@ export function residents(scene: T.Scene) {
       rod.hide()
       for (const { c, root, figure, gear, neck, eyes, mouth, held, arms } of people) {
         const { region: i, pose } = c
-        const talking = sim.panel === 'chat' && sim.speaker === i
+        const posing = sim.together?.host === c
+        const talking = posing || (sim.panel === 'chat' && sim.speaker === i)
         const playing = i === 0 && sim.panel === 'fishing'
         const range = dist(car, pose)
         if (!talking && !playing && range >= 87) {
@@ -117,7 +118,7 @@ export function residents(scene: T.Scene) {
           continue
         }
         root.visible = true
-        const time = t + i * 2.716
+        const time = posing ? 1.08 + i * 0.78 : t + i * 2.716
         const awake = talking || playing
         fill.value = (awake ? 0.074 : 0.031) + sim.climate.night * (awake ? 0.349 : 0.194)
         const near = awake ? 1 : smooth(21, 6, range)
@@ -126,8 +127,13 @@ export function residents(scene: T.Scene) {
         const friend = sim.save.favors[i]
         const beat = time % 7.43
         const greeting = smooth(0.29, 0.71, beat) * smooth(2.74, 2.19, beat)
-        const wave = awake ? 0 : near * greeting * (returning || friend ? 1 : 0.86)
-        const gesture = talking ? 0.5 + 0.5 * Math.sin(time * 3.12) : 0
+        const wave =
+          posing && (i === 0 || i === 1 || i === 3 || i === 6)
+            ? 1
+            : awake
+              ? 0
+              : near * greeting * (returning || friend ? 1 : 0.86)
+        const gesture = posing ? 0 : talking ? 0.5 + 0.5 * Math.sin(time * 3.12) : 0
         const inspect = awake ? 0 : smooth(0.11, 0.79, Math.sin(time * 0.83)) * (1 - wave)
         const nod = Math.sin(time * (talking ? 4.63 : 1.426))
         const turn = clamp(angle(bearing(pose, car) - pose.h), -0.903, 0.903) * near
@@ -150,9 +156,19 @@ export function residents(scene: T.Scene) {
         const close = awake || range < 34
         eyes.visible = mouth.visible = close
         const blink = (time * 1.061) % 4.336
-        eyes.scale.y = 0.07 + 0.93 * smooth(0, 0.096, Math.abs(blink - 0.159))
-        mouth.scale.y = talking ? 1.017 + 1.02 * Math.abs(Math.sin(t * 12.071) * Math.cos(t * 4.991)) : 0.803
-        const look = talking ? 0.142 : i === 0 ? 0.19 + 0.26 * wave : turn * 0.646 + 0.166 * Math.sin(time * 0.924)
+        eyes.scale.y = posing ? 1 : 0.07 + 0.93 * smooth(0, 0.096, Math.abs(blink - 0.159))
+        mouth.scale.y = posing
+          ? 1.152
+          : talking
+            ? 1.017 + 1.02 * Math.abs(Math.sin(t * 12.071) * Math.cos(t * 4.991))
+            : 0.803
+        const look = posing
+          ? 0.114
+          : talking
+            ? 0.142
+            : i === 0
+              ? 0.19 + 0.26 * wave
+              : turn * 0.646 + 0.166 * Math.sin(time * 0.924)
         neck.rotation.set(
           (talking ? -0.014 : -0.066) + 0.049 * nod - inspect * 0.141,
           -look,
@@ -209,7 +225,7 @@ export function residents(scene: T.Scene) {
         if (wave > 0) {
           free.lerp(handWorld.set(0.347 + 0.092 * Math.sin(time * 10.83), 1.695 + 0.024 * nod, -0.192), wave)
         }
-        if (talking) free.lerp(handWorld.set(0.351, 1.221 + 0.116 * nod, -0.36), gesture)
+        if (talking && !posing) free.lerp(handWorld.set(0.351, 1.221 + 0.116 * nod, -0.36), gesture)
         solve(arms[0], grip, -1)
         solve(arms[1], free, 1)
         for (const { top, lower } of arms) {

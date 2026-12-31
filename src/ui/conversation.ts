@@ -61,7 +61,7 @@ export function conversation(sim: Simulation) {
   }
   return `<section class="chat-scene" style="--island:${area.color}" aria-label="与${host.name}交谈">
  <div class="chat-script">
-  <div class="chat-meta">${icon('pin')}${area.name} <i></i> ${host.job}</div>
+  <div class="chat-meta">${icon('pin')}${area.name} <i></i> ${host.job}<button type="button" class="chat-photo" data-act="photo" aria-label="与${host.name}合影 F">${icon('camera')} 合影 <kbd>F</kbd></button></div>
   <header><h2>${host.name}</h2><small>${label}</small></header>
   <p aria-live="polite">${words}</p>
   ${detail}

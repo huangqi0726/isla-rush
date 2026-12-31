@@ -50,6 +50,7 @@ export class Traveller {
   }
   update(sim: Simulation, car: Vehicle, dt: number) {
     this.time += dt
+    const group = sim.together
     const active = sim.walker
     const d = sim.car
     const panel = sim.panel,
@@ -60,7 +61,7 @@ export class Traveller {
     this.shadow.visible = false
     if (this.person) this.person.root.visible = false
     if (this.driver) this.driver.root.visible = false
-    if (!fishing && !profile && !walking && !home) {
+    if (!group && !fishing && !profile && !walking && !home) {
       if (
         !sim.intro &&
         !sim.parked &&
@@ -77,21 +78,23 @@ export class Traveller {
     const root = actor.root
     if (!root.parent) this.scene.add(root)
     root.visible = true
-    const p = profile ? d : fishing ? atPier : home ? offset(d, d.h, -0.86, 3.316) : d
-    const y = profile ? d.y : fishing ? 4.484 : home ? ground(p.x, p.z) : d.y
+    const p = group ? group.position : profile ? d : fishing ? atPier : home ? offset(d, d.h, -0.86, 3.316) : d
+    const y = group ? group.y : profile ? d.y : fishing ? 4.484 : home ? ground(p.x, p.z) : d.y
     const onPhoto = walking && panel === 'photo'
-    const posing = onPhoto && sim.photoPortrait
-    const h = profile
-      ? portraitDirection(sim, true)
-      : posing
-        ? portraitDirection(sim) - 0.172
-        : fishing
-          ? bearing(atPier, fishingSpot.float)
-          : home
-            ? d.h + 0.85
-            : onPhoto && sim.exposure
-              ? bearing(d, sim.exposure.view.center)
-              : d.h
+    const posing = !!group || (onPhoto && sim.photoPortrait)
+    const h = group
+      ? group.host.pose.h - 0.272
+      : profile
+        ? portraitDirection(sim, true)
+        : posing
+          ? portraitDirection(sim) - 0.172
+          : fishing
+            ? bearing(atPier, fishingSpot.float)
+            : home
+              ? d.h + 0.85
+              : onPhoto && sim.exposure
+                ? bearing(d, sim.exposure.view.center)
+                : d.h
     root.position.set(p.x, y + 0.012, p.z)
     root.rotation.y = -h
     const action: JiYaoPose['action'] = posing
@@ -140,7 +143,10 @@ export class Traveller {
                 ? this.attention
                 : 0,
         lookPitch: home ? 0.18 : profile ? -0.032 : fishing ? -0.19 : 0,
-        ground: fishing ? () => 0 : (x, z) => ground(p.x + x * cs - z * sn, p.z + x * sn + z * cs) - y,
+        ground:
+          fishing || group?.host.region === 0
+            ? () => 0
+            : (x, z) => ground(p.x + x * cs - z * sn, p.z + x * sn + z * cs) - y,
       },
       dt
     )
@@ -152,6 +158,7 @@ export class Traveller {
 
 export function showCar(sim: Simulation) {
   return (
+    !sim.together &&
     sim.panel !== 'chat' &&
     sim.panel !== 'diary' &&
     sim.panel !== 'fishing' &&

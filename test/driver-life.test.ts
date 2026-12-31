@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Vector3 } from 'three/webgpu'
 import { dist, offset } from '../src/core/math'
+import { ground } from '../src/core/land'
 import { citizens } from '../src/core/residents'
 import { panoramas } from '../src/core/panorama'
 import { roadById, spawn } from '../src/core/roads'
@@ -231,4 +232,68 @@ test('portrait composition keeps the face framed and never steers the player', (
     assert.equal(s.car.h, heading)
     assert.equal(dist(position, s.car), 0)
   }
+})
+
+test('all seven hosts can pose with the driver from the car or the path, without advancing jobs or moving the clock', () => {
+  const s = setup()
+  const { camera, rig } = lens()
+  for (const c of citizens)
+    for (const foot of [true, false]) {
+      s.teleport(c.stop)
+      s.refreshClimate(53)
+      if (foot) assert.ok(s.toggleWalk())
+      s.talk()
+      s.dialogue = 'story'
+      const time = s.climate.hour,
+        weather = s.climate.condition,
+        prefs = { ...s.save.prefs }
+      const d = { ...s.car }
+      const parked = s.parked
+      s.open('photo', 'chat')
+      const group = s.together!
+      assert.equal(group.host, c)
+      assert.equal(s.climate.hour, time)
+      assert.ok(s.photoPortrait)
+      assert.equal(s.exposure, undefined)
+      assert.ok(dist(c.pose, group.position) > 0.78)
+      assert.ok(Math.abs(group.y - ground(c.pose.x, c.pose.z)) < 0.1)
+      if (!c.region) assert.equal(group.y, 4.484)
+      for (const aspect of [16 / 9, 1, 390 / 844, 568 / 320]) {
+        camera.aspect = aspect
+        rig.update(s, STEP)
+        camera.updateMatrixWorld()
+        assert.equal(s.map.sightline(group.center, group.y + 1.16, camera.position, camera.position.y, 0.19), 1)
+        for (const p of [group.position, c.pose]) {
+          for (const h of [0.13, 1.63, 1.996]) {
+            const v = new Vector3(p.x, ground(p.x, p.z) + h, p.z).project(camera)
+            assert.ok(
+              Math.abs(v.x) < 0.91 && Math.abs(v.y) < 0.93 && Math.abs(v.z) < 1,
+              c.name + ' at ' + aspect + ' height ' + h
+            )
+          }
+        }
+      }
+      group.light = 3
+      group.studioTime = true
+      group.weather = 7
+      s.refreshClimate()
+      assert.equal(s.climate.condition, 7)
+      s.open('postcard', 'photo')
+      s.back()
+      assert.equal(s.together, group)
+      assert.equal(s.panel, 'photo')
+      s.back()
+      assert.equal(s.panel, 'chat')
+      assert.equal(s.dialogue, 'story')
+      assert.equal(s.speaker, c.region)
+      assert.equal(s.together, undefined)
+      assert.equal(s.photoPortrait, false)
+      assert.deepEqual(s.car, d)
+      assert.equal(s.parked, parked)
+      assert.equal(s.climate.hour, time)
+      assert.equal(s.climate.condition, weather)
+      assert.deepEqual(s.save.prefs, prefs)
+      assert.ok(!s.save.favors.some(Boolean))
+      assert.ok(!s.save.photos.some(Boolean))
+    }
 })
