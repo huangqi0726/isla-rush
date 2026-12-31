@@ -41,6 +41,7 @@ export class Motion {
   private before = {} as Driver
   private renderCar = {} as Driver
   private stride = 0
+  private steps = 0
   private cut = -1
   private opponents: Track<Rival>[] = []
   private traffic: Track<LocalCar>[] = []
@@ -58,6 +59,13 @@ export class Motion {
     this.source = d
     this.cut = sim.cameraCut
     this.stride = sim.walker?.stride ?? 0
+    if (sim.walker) {
+      this.steps = sim.walker.steps ?? 0
+      this.before.speed = d.speed
+      this.before.vy = d.vy
+      this.before.landing = d.landing
+      this.before.yaw = d.yaw
+    }
     this.before.x = d.x
     this.before.z = d.z
     this.before.h = d.h
@@ -85,7 +93,16 @@ export class Motion {
     blendPose(car, this.before, d, f)
     for (const key of smoothFields) car[key] = mix(this.before[key], d[key], f)
     display.car = car
-    if (sim.walker && display.walker) display.walker.stride = mix(this.stride, sim.walker.stride, f)
+    if (sim.walker && display.walker) {
+      display.walker.stride = mix(this.stride, sim.walker.stride, f)
+      if (sim.walker.steps !== undefined) display.walker.steps = mix(this.steps, sim.walker.steps, f)
+      display.walker.speed = mix(this.before.speed, d.speed, f)
+      display.walker.yaw = mix(this.before.yaw, d.yaw, f)
+      display.walker.vy = mix(this.before.vy, d.vy, f)
+      // Touchdown starts at phase one. Never interpolate the value upwards
+      // from zero or we would play the landing compression twice.
+      if (d.landing <= this.before.landing) display.walker.landing = mix(this.before.landing, d.landing, f)
+    }
     display.run = null
     display.locals = this.displayed
     this.displayed.length = this.count

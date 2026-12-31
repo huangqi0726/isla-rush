@@ -166,7 +166,6 @@ export class Simulation {
     if (this.nav?.plan) this.nav = null
     this.clearMoment(true)
     this.navCooldown = 0
-    this.notify('步行 · 季遥', '移动探索  ·  靠近车辆可上车', 2.16)
     this.open(null)
     return true
   }

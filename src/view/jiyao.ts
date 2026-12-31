@@ -1,5 +1,6 @@
 import * as T from 'three/webgpu'
 import { buildJiYao, type JiYaoRig } from './jiyao-rig'
+import type { DoorPose } from './boarding'
 import { JiYaoMotion } from './jiyao-motion'
 
 export type JiYaoPose = {
@@ -10,6 +11,9 @@ export type JiYaoPose = {
   time: number
   speed?: number
   stride?: number
+  /** Continuous count of steps. Use the simulation's phase through changes in pace. */
+  steps?: number
+  passage?: DoorPose
   /** Vertical velocity while airborne, in metres per second. */
   vy?: number
   landing?: number

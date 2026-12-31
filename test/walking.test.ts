@@ -102,10 +102,14 @@ test('the parked vehicle remains solid while turning into it and sliding round i
     const p = driver(deck.at(286)),
       d = stepOut(p, model, map)!
     const fixed = { ...p }
-    for (let i = 0; i < 160; i++) {
+    const start = toLocal(p, d).along
+    // Starting 89 cm aft of the previous station adds 21 steps along the
+    // diagonal. Check the same early progress and both absolute clearances.
+    for (let i = 0; i < 181; i++) {
       walk(d, run, i < 50 ? Math.PI / 2 : Math.PI / 4, p, model, map, dt)
       assert.ok(range(p, model, d) >= 0.31999)
-      if (i === 107) assert.ok(toLocal(p, d).along > 1.91)
+      if (i === 107) assert.ok(toLocal(p, d).along - start > 1.6)
+      if (i === 128) assert.ok(toLocal(p, d).along > 1.91)
     }
     assert.ok(toLocal(p, d).along > hulls[model].length + 1)
     assert.deepEqual(p, fixed)

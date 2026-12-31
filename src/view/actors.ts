@@ -17,6 +17,7 @@ import { animateLoose } from './knock'
 import { paintFor } from '../game/gallery'
 import type { Knock } from '../game/knock'
 import type { Scenery } from './scenery'
+import type { Boarding } from './boarding'
 import { Traveller, showCar } from './traveller'
 
 type Shape = 'mist' | 'flake' | 'spark' | 'chip'
@@ -419,7 +420,7 @@ export class Actors {
     this.ghost.root.position.set(p.x, p.y + 0.048, p.z)
     this.ghost.root.rotation.set(p.pitch, -p.h, p.roll, 'YXZ')
   }
-  update(sim: Simulation, dt: number, inside = false) {
+  update(sim: Simulation, dt: number, inside = false, boarding?: Boarding) {
     this.updateBest(sim)
     const d = sim.parked ?? sim.car,
       s = sim.save,
@@ -488,7 +489,7 @@ export class Actors {
       other.root.rotation.set(slope.pitch, -bot.h, slope.roll, 'YXZ')
       other.tick(bot.speed * dt, turn.steer, 0, turn.roll, false, !!bot.braking)
     }
-    const grip = this.traveller.update(sim, car, dt)
+    const grip = this.traveller.update(sim, car, dt, boarding)
     this.people.update(sim, this.pose, grip)
     this.traffic.update(sim)
     this.fx.update(sim, dt)

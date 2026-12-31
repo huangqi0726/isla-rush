@@ -215,7 +215,8 @@ export function stepOut(
   const first = host && toLocal(parked, host.pose).side > 0 ? 1 : -1
   // The jetty opening is just behind the driver's door. Align with that
   // opening rather than spawning opposite the closed part of the fence.
-  const seats = host?.region === 0 ? [-1.189, -0.72, 0.31, 1.281] : [0.31, -0.72, 1.281, -1.608]
+  // Let the trailing foot land behind the swinging edge of a side door.
+  const seats = host?.region === 0 ? [-1.189, -0.72, 0.31, 1.281] : [-0.584, 0.31, 1.281, -1.608]
   for (const side of [first, -first]) {
     for (const z of seats) {
       const d = tryDoor(body.width * side, z, side * 0.61, 0)

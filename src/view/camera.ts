@@ -37,6 +37,8 @@ export class CameraRig {
   private lookAnchor: number | null = null
   private clearDistance = 1
   private dip = 0
+  private footHeight = 0
+  private clearance = 0
   constructor(
     public camera: T.PerspectiveCamera,
     public input: Controls
@@ -120,7 +122,11 @@ export class CameraRig {
       const tilt = sim.walkTilt
       const length = (4.54 + Math.max(0, 1 - c.aspect) * 1.98) * (1 + this.boost * 0.045)
       const p = offset(d, h, 0.48, -length * Math.cos(tilt))
-      const ay = d.y + 1.32
+      // Follow the ground, not the bob of the skeleton. Reduce the vertical
+      // gain for a jump and absorb single kerb-sized changes in floor height.
+      const base = d.y - 0.379 * d.air
+      this.footHeight = resetBoom ? base : clamp(damp(this.footHeight, base, 14.8, dt), base - 0.26, base + 0.26)
+      const ay = this.footHeight + 1.32
       const y = Math.max(ground(p.x, p.z) + 0.53, ay + Math.sin(tilt) * length)
       const f = sim.map.sightline(d, ay, p, y, 0.21, sim.knocked)
       // Keep the lens outside the character in tight alleys. When a stall
@@ -136,7 +142,9 @@ export class CameraRig {
       const parked = sim.parked
       const clearance = parked ? smooth(4.4, 2.7, Math.hypot(x - parked.x, z - parked.z)) : 0
       const high = parked ? Math.max(footY, parked.y + sim.spec.bonnet + 0.65) : footY
-      c.position.set(x, mix(footY, high, clearance), z)
+      const lift = (high - footY) * clearance
+      this.clearance = resetBoom ? lift : damp(this.clearance, lift, lift > this.clearance ? 16 : 9.4, dt)
+      c.position.set(x, footY + this.clearance, z)
       c.lookAt(aim.x, ay - 0.19 - Math.sin(tilt) * 0.67, aim.z)
       // Clip close street furniture even if its geometry is decorative.
       // Keep the subject visible when a solid wall retracts the camera.

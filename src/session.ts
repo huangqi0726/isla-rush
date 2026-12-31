@@ -1,3 +1,5 @@
+import { DoorApproach } from './game/approach-door'
+import { Boarding } from './view/boarding'
 import { Motion } from './view/motion'
 import { captureTrip, availableTrip, resumeTrip } from './game/resume'
 import type { View } from './view/renderer'
@@ -41,6 +43,8 @@ export class Session {
   elapsed = 0
   accumulator = 0
   private motion = new Motion()
+  private boarding?: Boarding
+  private approaching?: DoorApproach
   last = 0
   lastPaint = 0
   lastSave = 0
@@ -79,16 +83,18 @@ export class Session {
     }
     let onFoot = !!sim.walker
     sim.onChange = () => {
+      this.approaching = undefined
+      if (sim.panel || this.boarding?.cut !== sim.cameraCut) this.boarding = undefined
       if (onFoot !== !!sim.walker) {
         onFoot = !!sim.walker
-        c.changeVehicleMode()
+        c.changeVehicleMode(onFoot)
       }
       if (sim.panel !== 'fishing' && this.angling) {
         this.fishing.hide()
         this.angling.hide()
         this.angling = undefined
       }
-      this.hud.update(sim, performance.now(), c.mode)
+      this.hud.update(sim, performance.now(), c.mode, c.runLatched)
       this.panels.draw()
       if (sim.panel === 'fishing') this.angling ??= makeFishingUI(this.hud.overlay)
       c.resetOrbit()
@@ -347,6 +353,15 @@ export class Session {
       if (action) this.act(action)
     }
   }
+  private changeSeat() {
+    const sim = this.sim
+    const previous = sim.walker,
+      active = this.boarding
+    if (sim.toggleWalk()) {
+      const outside = previous ?? sim.walker!
+      this.boarding = new Boarding(sim, !previous, outside, this.view.camera, active)
+    }
+  }
   act(action: string) {
     const sim = this.sim,
       p = sim.save.prefs,
@@ -354,11 +369,18 @@ export class Session {
     const [k, value] = action.split('-')
     const n = Number(value)
     const preview = sim.preview
-    if (k !== 'horn' && k !== 'fish') this.audio.cue('click')
+    if (k !== 'horn' && k !== 'fish' && k !== 'walk') this.audio.cue('click')
     switch (k) {
-      case 'walk':
-        sim.toggleWalk()
+      case 'walk': {
+        if (this.approaching) {
+          this.approaching = undefined
+          break
+        }
+        this.approaching = this.boarding ? undefined : DoorApproach.plan(sim)
+        if (this.approaching) this.controls.changeVehicleMode(false)
+        else this.changeSeat()
         break
+      }
       case 'diary':
         if (!sim.inEvent) pan.diaryPage()
         break
@@ -730,7 +752,15 @@ export class Session {
     this.accumulator += dt
     while (this.accumulator >= STEP) {
       if (this.accumulator < STEP * 2) this.motion.capture(sim)
-      sim.tick(input)
+      let movement = input
+      if (this.approaching) {
+        const instruction = this.approaching.control(sim, input, STEP)
+        if (typeof instruction === 'string') {
+          this.approaching = undefined
+          if (instruction === 'ready') this.changeSeat()
+        } else movement = instruction
+      }
+      sim.tick(movement)
       this.accumulator -= STEP
     }
     this.elapsed += dt
@@ -742,16 +772,28 @@ export class Session {
     this.view.frameBudget(dt, sim.driving && !sim.rewind && !this.capture)
     const frame = this.motion.sample(sim, this.accumulator / STEP)
     this.camera.update(frame, dt)
+    if (this.boarding) {
+      if (this.boarding.advance(dt, input, sim, (kind, cue) => this.audio.door(kind, cue))) {
+        this.camera.cockpitActive = this.boarding.camera(this.view.camera, frame, this.camera.cockpitActive)
+      } else this.boarding = undefined
+    }
     if (sim.panel === 'fishing') {
       const caught = this.fishing.update(dt, sim)
       if (caught) sim.landFish(caught)
       this.angling?.update(this.fishing.game, controls.mode)
     }
-    this.actors.update(frame, motion, this.camera.cockpitActive)
-    this.cabin.update(frame, motion, this.camera.cockpitActive, this.camera.cockpitYaw, this.camera.cockpitPitch)
+    this.actors.update(frame, motion, this.camera.cockpitActive, this.boarding)
+    this.cabin.update(
+      frame,
+      motion,
+      this.camera.cockpitActive,
+      this.camera.cockpitYaw,
+      this.camera.cockpitPitch,
+      this.boarding?.cabinOffset
+    )
     this.course.update(frame)
     this.lights.update(this.view.camera, frame, motion)
-    this.hud.update(sim, now, controls.mode)
+    this.hud.update(sim, now, controls.mode, controls.runLatched)
     this.audio.update(sim, this.view.scenery.metro.trains, this.view.camera.quaternion)
     this.view.portrait =
       sim.intro || panel === 'garage' || panel === 'photo' || panel === 'results' || panel === 'report'

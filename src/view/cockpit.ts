@@ -58,7 +58,7 @@ export function cockpit(scene: T.Scene, camera: T.PerspectiveCamera) {
     rig = undefined
   }
   return {
-    update(sim: Simulation, dt: number, enabled: boolean, lookYaw = 0, lookPitch = 0) {
+    update(sim: Simulation, dt: number, enabled: boolean, lookYaw = 0, lookPitch = 0, doorway = 0) {
       if (!enabled) {
         if (rig) rig.root.visible = false
         return
@@ -77,6 +77,10 @@ export function cockpit(scene: T.Scene, camera: T.PerspectiveCamera) {
       root.quaternion.copy(camera.quaternion)
       root.rotateX(-pitchLimit(lookPitch))
       root.rotateY(yawLimit(lookYaw))
+      if (doorway) {
+        root.translateX(doorway * 2.27)
+        root.translateY(-Math.abs(doorway) * 0.442)
+      }
       rig.animate(sim, dt, camera.aspect)
     },
     dispose,
