@@ -29,6 +29,15 @@ import {
   type SpotSound,
 } from './ambience'
 import type { Cue, Simulation } from './sim'
+import {
+  doorRate,
+  doorSound,
+  doorSounds,
+  renderDoor,
+  type DoorCue,
+  type DoorKind,
+  type DoorSound,
+} from './door-sound'
 
 const hitLength = 0.296
 /** A fixed set of audio-rate sources. Motion controls just smooth their parameters. */
@@ -135,6 +144,7 @@ function createMix(ac: AudioContext) {
     outdoors,
     vehicle,
     spots: new Map<SpotSound, AudioBuffer>(),
+    doors: new Map<DoorSound, AudioBuffer>(),
     leaves: band(distant, 741, 0.68, foliage),
     leafPan: foliage.pan,
     passing: band(terrain, 383, 0.78, traffic),
@@ -181,6 +191,7 @@ export class AudioEngine {
   private fieldCut = -1
   private nextCall = 0
   private lastReel = -1
+  private lastDoor: Record<DoorCue, number> = { release: -1, plant: -1, close: -1 }
   private random = randomSeed(32488)
   private halted = false
   private live = false
@@ -246,6 +257,7 @@ export class AudioEngine {
     this.live = false
     this.field = undefined
     this.lastReel = -1
+    this.lastDoor.release = this.lastDoor.plant = this.lastDoor.close = -1
     if (!this.ctx) return
     const t = this.ctx.currentTime
     for (const node of [this.mix?.master, this.mix?.world, this.mix?.outdoors]) {
@@ -276,21 +288,27 @@ export class AudioEngine {
     length: number,
     peak: number,
     filter?: BiquadFilterNode,
-    moving: boolean | 'impact' | StereoPannerNode = false
+    moving: boolean | 'impact' | 'door' | StereoPannerNode = false
   ) {
     if (!this.ctx || !this.mix || this.voices.size >= 24) return
     const level = this.ctx.createGain()
     const spot = typeof moving === 'object' ? moving : undefined
-    if (spot || moving === 'impact') level.gain.setValueAtTime(peak, t)
+    if (spot || moving === 'impact' || moving === 'door') level.gain.setValueAtTime(peak, t)
     else {
       level.gain.setValueAtTime(0.0001, t)
       level.gain.exponentialRampToValueAtTime(peak, t + (filter ? 0.016 : 0.008))
       level.gain.exponentialRampToValueAtTime(0.0001, t + length)
     }
     const out = filter ? source.connect(filter) : source
-    out
-      .connect(level)
-      .connect(spot ?? (moving === 'impact' ? this.mix.contact : moving ? this.mix.vehicle : this.mix.master))
+    const bus =
+      moving === 'impact'
+        ? this.mix.contact
+        : moving === 'door'
+          ? this.mix.world
+          : moving
+            ? this.mix.vehicle
+            : this.mix.master
+    out.connect(level).connect(spot ?? bus)
     if (spot) this.details.add(source)
     const release = () => {
       source.onended = null
@@ -307,6 +325,36 @@ export class AudioEngine {
     source.onended = release
     source.start(t)
     source.stop(t + length + 0.011)
+  }
+  // Boarding changes the vehicle and walking buses. Let a real door tail
+  // finish across that change while still respecting the world mute.
+  door(kind: DoorKind, cue: DoorCue) {
+    const ac = this.ctx,
+      m = this.mix
+    if (
+      !this.enabled ||
+      this.halted ||
+      !m ||
+      !ac ||
+      ac.state !== 'running' ||
+      document.hidden ||
+      this.voices.size >= 24
+    )
+      return
+    const sound = doorSound(kind, cue)
+    const t = ac.currentTime
+    if (!sound || t - this.lastDoor[cue] < 0.165) return
+    const { seconds, gain } = doorSounds[sound]
+    let buffer = m.doors.get(sound)
+    if (!buffer) {
+      buffer = ac.createBuffer(1, Math.round(seconds * doorRate), doorRate)
+      renderDoor(sound, buffer.getChannelData(0))
+      m.doors.set(sound, buffer)
+    }
+    this.lastDoor[cue] = t
+    const source = ac.createBufferSource()
+    source.buffer = buffer
+    this.play(source, t, seconds, gain, undefined, 'door')
   }
   private spot(kind: SpotSound, pan: number, volume: number) {
     const ac = this.ctx,
