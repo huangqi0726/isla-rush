@@ -210,3 +210,34 @@ test('menus, blur, hidden pages and delayed grants cannot strand or renew a lock
   assert.equal(state.requests, 4)
   assert.equal(doc.pointerLockElement, doc)
 })
+
+test('photo pinch zoom has no yaw impulse on either finger lift and is never enabled during driving', t => {
+  const { c, canvas, win } = setup(t)
+  const touch = (event: string, id: number, x: number) =>
+    emit(event === 'pointerup' ? win : canvas, event, {
+      pointerType: 'touch',
+      pointerId: id,
+      clientX: x,
+      clientY: 35,
+    })
+  c.onZoom = () => true
+  for (const release of [1, 2]) {
+    c.resetOrbit()
+    touch('pointerdown', 1, 100)
+    touch('pointerdown', 2, 200)
+    touch('pointermove', 2, 250)
+    assert.equal(c.zoom, 2 / 3)
+    assert.equal(c.orbit, 0)
+    touch('pointerup', release, release === 1 ? 100 : 250)
+    touch('pointermove', 3 - release, release === 1 ? 251 : 101)
+    assert.equal(c.orbit, -0.00591)
+    touch('pointerup', 3 - release, 101)
+    assert.equal(c.drag, null)
+  }
+  c.resetOrbit()
+  c.onZoom = () => false
+  touch('pointerdown', 1, 50)
+  touch('pointerdown', 2, 75)
+  touch('pointermove', 2, 108)
+  assert.equal(c.zoom, 1)
+})

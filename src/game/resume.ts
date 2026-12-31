@@ -94,7 +94,9 @@ function safeStop(sim: Simulation, path: Path, s: number, direction: Direction) 
 }
 
 export function captureTrip(sim: Simulation): string | null {
-  const { nav, car } = sim
+  const { nav } = sim
+  // Continue a drive from the parked car, even after a lengthy detour on foot.
+  const car = sim.parked ?? sim.car
   if (!nav || nav.plan || sim.intro || sim.inEvent || sim.tour || sim.rewind) return null
   if (![car.x, car.z, car.h, nav.point.x, nav.point.z].every(Number.isFinite)) return null
   const { point, section } = nav

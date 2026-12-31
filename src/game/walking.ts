@@ -121,7 +121,17 @@ function contacts(p: Point, y: number, parked: Driver, model: number, map: Objec
   }
   map.around(p.x, p.z, o => {
     if (o.looseId !== undefined || o.top <= y + 0.015 || o.from >= y + height) return
-    if (separate(p, o)) moved = true
+    // The projecting shop window, ledge and door handles sit outside the
+    // plinth used by driving physics. Keep the walker on the street side.
+    const b = o.box
+    if (
+      b &&
+      (o.kind.startsWith('shoten') || o.kind.startsWith('izakaya')) &&
+      (p.x - o.x) * b.sn - (p.z - o.z) * b.cs < 0
+    ) {
+      const margin = o.kind.startsWith('shoten') ? b.l * 0.062 : 0.42
+      if (separate(p, { ...o, box: { ...b, l: b.l + margin } })) moved = true
+    } else if (separate(p, o)) moved = true
   })
   const loose = map.loose.near(p)
   if (loose)

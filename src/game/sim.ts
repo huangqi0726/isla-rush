@@ -44,6 +44,8 @@ import { boards, carSpecs, eventRating, races, gateways, segmentPose, traps, typ
 import { driver, drive, resolveObstacles, toLocal, type Driver, type Input } from './drive'
 import { createRace, raceStep, resetPose, type RaceStatus } from './race'
 import { defaultSave, unlocked, type SaveData } from './save'
+import { pageReward } from './letters'
+import { canBoard, stepOut, walk, type Walker } from './walking'
 
 export const STEP = 1 / 100
 export type Panel =
@@ -59,6 +61,7 @@ export type Panel =
   | 'postcard'
   | 'chat'
   | 'fishing'
+  | 'diary'
 export type Cue =
   | 'floatSplash'
   | 'fishBite'
@@ -122,6 +125,61 @@ export class Simulation {
   }
   map: ObjectMap
   car: Driver
+  parked: Driver | null = null
+  photoPortrait = false
+  photoPose = 0
+  walkYaw = 0
+  walkTilt = 0.18
+  // The camera, weather, navigation and map read the active pose. While
+  // walking the original vehicle stays in the world at its own fixed pose.
+  get walker() {
+    return this.parked ? (this.car as Walker) : undefined
+  }
+  get atCar() {
+    return !!this.parked && canBoard(this.walker!, this.parked, this.save.model)
+  }
+  get walkOptions() {
+    return { traffic: this.locals, knocked: this.knocked, hour: this.climate.hour }
+  }
+  toggleWalk() {
+    if (!this.driving || this.inEvent || this.rewind || this.tour) return false
+    if (this.parked) {
+      if (!this.atCar) {
+        this.notify('走到车旁再上车', '距车 ' + km(dist(this.parked, this.car)) + ' · 按复位键直接返回')
+        return false
+      }
+      this.board()
+      return true
+    }
+    const player = stepOut(this.car, this.save.model, this.map, this.walkOptions)
+    if (!player) {
+      this.notify(Math.abs(this.car.speed) > 1.25 ? '停车后才能下车' : '车门旁没有落脚处', '停在平缓的路肩再试')
+      return false
+    }
+    const car = (this.parked = this.car)
+    car.speed = car.steer = car.yaw = car.lean = car.dive = car.slip = car.gear = 0
+    car.braking = car.boosting = car.drift = false
+    car.vel = car.h
+    this.walkYaw = car.h
+    this.walkTilt = 0.18
+    this.car = player
+    if (this.nav?.plan) this.nav = null
+    this.clearMoment(true)
+    this.navCooldown = 0
+    this.notify('步行 · 季遥', '移动探索  ·  靠近车辆可上车', 2.16)
+    this.open(null)
+    return true
+  }
+  board() {
+    if (!this.parked) return
+    this.car = this.parked
+    this.parked = null
+    this.clearMoment(true)
+    clearTraffic(this.locals, this.car)
+    this.navCooldown = 0
+    this.open(null)
+    this.notify('已回到车上', this.spec.name, 1.36)
+  }
   locals = traffic()
   zone: DriftRun | null = null
   tour: Tour | null = null
@@ -143,7 +201,8 @@ export class Simulation {
   }
   get nearbyTask() {
     if (!this.save.errand || this.inEvent || this.tour || this.intro || this.rewind) return
-    return activeStage(this.save, this.car)
+    const stage = activeStage(this.save, this.car)
+    return this.parked && stage?.action !== 'photo' ? undefined : stage
   }
   talk() {
     const host = this.nearbyHost
@@ -151,6 +210,7 @@ export class Simulation {
     this.speaker = host.region
     this.dialogue = 'hello'
     this.car.speed = 0
+    if (this.walker) this.walker.vx = this.walker.vz = 0
     this.car.yaw = this.car.steer = this.car.slip = 0
     this.car.vel = this.car.h
     this.car.boosting = false
@@ -161,8 +221,7 @@ export class Simulation {
       this.dialogue = 'completed'
       this.save.errand = null
       if (!this.save.favors[host.region]) {
-        this.save.favors[host.region] = true
-        this.addXP(600)
+        this.rewardNeighbor(host.region)
       }
       this.fx('win', host.pose)
     }
@@ -172,10 +231,13 @@ export class Simulation {
     if (this.panel !== 'fishing' || this.speaker !== 0) return
     this.fishCatch = caught
     this.dialogue = 'caught'
-    if (!this.save.favors[0]) {
-      this.save.favors[0] = true
-      this.addXP(600)
-    }
+    if (!this.save.favors[0]) this.rewardNeighbor(0)
+  }
+  private rewardNeighbor(id: number) {
+    this.save.favors[id] = true
+    const unlocked = this.addXP(600)
+    const progress = pageReward(this.save, id)
+    if (progress && !unlocked) this.notify(progress, '季遥的手记  ·  +600 XP', 4)
   }
   acceptErrand() {
     if (this.panel !== 'chat' || this.speaker <= 0 || !citizens[this.speaker]) return
@@ -194,7 +256,12 @@ export class Simulation {
     if (!target || this.inEvent) return
     this.setWaypoint(target.point, target.name)
     const stage = currentStage(this.save)
-    this.notify(target.name, stage?.tip ?? '停车后与委托人交谈')
+    this.notify(
+      target.name,
+      this.parked && stage && stage.action !== 'photo'
+        ? '按复位键回到车上，再驾车前往'
+        : (stage?.tip ?? '与委托人交谈')
+    )
     this.persist()
   }
   errandSignal(kind: 'horn' | 'photo') {
@@ -219,7 +286,7 @@ export class Simulation {
   private followErrand(dt: number) {
     const stage = this.nearbyTask
     if (!stage) this.taskProgress = 0
-    if (this.save.errand?.region === 5 && this.save.errand.leg === 1 && this.car.impact > 11) {
+    if (!this.parked && this.save.errand?.region === 5 && this.save.errand.leg === 1 && this.car.impact > 11) {
       this.taskProgress = 0
       this.save.errand.leg = 0
       const goal = errandGoal(this.save)!
@@ -284,7 +351,8 @@ export class Simulation {
     if (this.panel !== 'photo' || this.scenicSpot !== view || !awardPhoto(this.save, view)) return false
     this.notify(
       '解锁涂装 · ' + liveries[view.region].name,
-      'G 车库  ·  七岛取景 ' + this.save.photos.filter(Boolean).length + ' / ' + this.save.photos.length,
+      pageReward(this.save, view.region) ||
+        'G 车库  ·  七岛取景 ' + this.save.photos.filter(Boolean).length + ' / ' + this.save.photos.length,
       4
     )
     this.persist()
@@ -383,6 +451,9 @@ export class Simulation {
       const view = this.scenicSpot
       if (view) this.exposure = { view, before: this.climate.snapshot(), light: view.camera.light, weather: 1 }
     }
+    if (panel === 'photo') {
+      if (from !== 'postcard' && this.panel !== 'postcard') this.photoPortrait = !!this.walker && !this.exposure
+    } else if (panel !== 'postcard') this.photoPortrait = false
     this.prevPanel = from
     this.panel = panel
     this.refreshClimate()
@@ -395,10 +466,12 @@ export class Simulation {
     else if (!this.intro) this.open('pause')
     else this.open('settings')
   }
-  private clearMoment() {
+  private clearMoment(keepScene = false) {
     this.taskProgress = 0
-    this.knocked.clear()
-    this.propTime = 0
+    if (!keepScene) {
+      this.knocked.clear()
+      this.propTime = 0
+    }
     this.attempt = null
     this.arrived = null
     this.safer = null
@@ -439,6 +512,7 @@ export class Simulation {
   startJourney(id: number) {
     const spec = adventures[id]
     if (!spec) return
+    this.parked = null
     this.exitTrial()
     this.clearMoment()
     this.journey = beginJourney(id)
@@ -464,6 +538,7 @@ export class Simulation {
   }
   startRace(i: number, timeTrial = false) {
     if (!races[i]) return
+    this.parked = null
     this.exitTrial()
     this.clearMoment()
     this.tour = null
@@ -488,6 +563,10 @@ export class Simulation {
     this.fx('tick')
   }
   finishFree() {
+    if (this.parked) {
+      this.car = this.parked
+      this.parked = null
+    }
     const resumeWeather = this.trial?.climate.region === regionAt(this.car.x, this.car.z)
     this.exitTrial()
     this.journey = this.report = null
@@ -572,7 +651,8 @@ export class Simulation {
     const { count, total } = stopProgress(stop.region, seen)
     const complete = count === total
     const xp = complete ? 500 : 100
-    d.nitro = 1
+    const car = this.parked ?? d
+    car.nitro = 1
     this.notify(
       complete ? REGIONS[stop.region].name + ' · 全部探访' : '探访 ' + stop.name,
       (complete ? stop.name : '本岛 ' + count + ' / ' + total) + '  ·  氮气补满  ·  +' + xp + ' XP',
@@ -599,6 +679,7 @@ export class Simulation {
     this.notify(dist(end, point) > 3.5 ? '已选附近可达位置' : '已规划路线', label + ' · ' + km(route.length))
   }
   stuntRoute(stunt: Stunt, direction: 1 | -1 = 1, quick = false) {
+    if (this.parked) this.board()
     const plan = planStunt(stunt, direction)
     this.arrived = null
     this.attempt = null
@@ -641,6 +722,10 @@ export class Simulation {
     return { best, stars }
   }
   reset(flood = false) {
+    if (this.parked) {
+      this.board()
+      return
+    }
     this.tour = null
     const d = this.car
     let p: Pose,
@@ -695,6 +780,7 @@ export class Simulation {
     } else this.notify('已回到赛道', '', 1.1)
   }
   swapCar(model: number) {
+    if (this.parked) this.board()
     if (model === this.save.model || !unlocked(this.save, model)) return false
     this.save.model = model
     this.car = driver(this.car)
@@ -787,7 +873,7 @@ export class Simulation {
     }
     if (this.race) return
     this.discoverStop()
-    if (!this.zone) {
+    if (!this.zone && !this.walker) {
       this.zone = enterDrift(d, prev)
       if (this.zone) this.toast.time = 0
     }
@@ -819,14 +905,14 @@ export class Simulation {
         this.fx('xp')
       }
     }
-    for (let i = 0; i < boards.length; i++) {
+    for (let i = 0; !this.walker && i < boards.length; i++) {
       if (this.save.boards[i] || dist(d, boards[i]) > 2.72 || d.air > 2.5) continue
       this.save.boards[i] = true
       this.fx('board', boards[i])
       this.notify('奖励牌  +500 XP', this.save.boards.filter(Boolean).length + ' / ' + boards.length + ' 块')
       this.addXP(500)
     }
-    for (let i = 0; i < traps.length; i++) {
+    for (let i = 0; !this.walker && i < traps.length; i++) {
       const t = traps[i]
       const distance = dist(d, t.pose)
       if (distance > 30) this.traps[i] = 0
@@ -965,6 +1051,17 @@ export class Simulation {
     this.elapsed += dt
     if (this.attempt && this.elapsed > this.attempt.until) this.attempt = null
     this.toast.time = Math.max(0, this.toast.time - dt)
+    if (this.parked) {
+      const d = this.walker!,
+        prev = { x: d.x, z: d.z }
+      this.refreshClimate(dt)
+      liveTraffic(this.locals, this.parked, this.elapsed, dt, this.save.model, this.propTime, d)
+      walk(d, input, this.walkYaw, this.parked, this.save.model, this.map, dt, this.walkOptions)
+      this.propTime += dt
+      this.checkDiscoveries(prev, dt)
+      if (this.save.errand) this.followErrand(dt)
+      return
+    }
     const race = this.race,
       run = this.run
     const journey = this.journey

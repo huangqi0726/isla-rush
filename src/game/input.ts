@@ -21,9 +21,14 @@ export function drivingAction(sim: Simulation) {
     return 'chat'
   if (sim.nearbyTask?.action === 'horn') return 'horn'
   if (sim.nearbyTask?.action === 'photo') return 'photo'
-  const scene=sim.scenicSpot
-  if (Math.abs(sim.car.speed) < 4 && scene && sim.toast.time<.1 && (!sim.nav || sim.nav.point === scene.pose)
-    && (Math.hypot(sim.car.x-scene.pose.x,sim.car.z-scene.pose.z)<18 || (sim.near<0&&sim.nearPost<0)))
+  const scene = sim.scenicSpot
+  if (
+    Math.abs(sim.car.speed) < 4 &&
+    scene &&
+    sim.toast.time < 0.1 &&
+    (!sim.nav || sim.nav.point === scene.pose) &&
+    (Math.hypot(sim.car.x - scene.pose.x, sim.car.z - scene.pose.z) < 18 || (sim.near < 0 && sim.nearPost < 0))
+  )
     return 'photo'
   if (
     !sim.attempt &&
@@ -67,8 +72,8 @@ const padKeys = [
   '',
   'KeyM',
   'Escape',
-  '',
-  '',
+  'KeyY',
+  'KeyN',
   'ArrowUp',
   'ArrowDown',
   'ArrowLeft',
@@ -80,7 +85,12 @@ export class Controls {
   private pad = new Set<string>()
   private consumed = new Set<string>()
   private pointerLocked = false
+  private heldThrottle = false
+  private heldBrake = false
+  private heldStick = false
+  private transitions = 0
   touch = new Map<number, string>()
+  private fingers = new Map<number, { x: number; y: number }>()
   private coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches
   mode: ControlMode = this.coarse ? 'touch' : 'keyboard'
   orbit = 0
@@ -97,6 +107,7 @@ export class Controls {
   onOrbit: () => void = () => {}
   onBlur: () => void = () => {}
   onZoom: () => boolean = () => false
+  onFoot: () => boolean = () => false
   constructor(private canvas: HTMLCanvasElement) {
     const add = (key: string) => {
       if (!this.down.has(key)) this.onAction(key)
@@ -183,6 +194,13 @@ export class Controls {
       click = false,
       lockedTravel = 0
     const up = (e: PointerEvent) => {
+      if (this.fingers.delete(e.pointerId) && this.fingers.size) {
+        const [id, point] = this.fingers.entries().next().value!
+        this.drag = id
+        lastX = point.x
+        lastY = point.y
+        click = false
+      }
       if (this.drag === e.pointerId) {
         this.drag = null
         if (
@@ -200,6 +218,10 @@ export class Controls {
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', up)
     canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch' && this.onZoom()) {
+        if (this.fingers.size === 2) return
+        this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      }
       this.drag = e.pointerId
       click = e.pointerType === 'mouse' && e.button === 0 && this.canFreeLook()
       lockedTravel = 0
@@ -209,6 +231,19 @@ export class Controls {
       lastY = e.clientY
     })
     canvas.addEventListener('pointermove', e => {
+      const touch = this.fingers.get(e.pointerId)
+      if (touch) {
+        const other =
+          this.fingers.size === 2 ? [...this.fingers.values()].find(point => point !== touch) : undefined
+        if (other) {
+          const before = Math.hypot(touch.x - other.x, touch.y - other.y)
+          const after = Math.hypot(e.clientX - other.x, e.clientY - other.y)
+          if (before > 9 && after > 9 && this.onZoom()) this.zoom = clamp((this.zoom * before) / after, 0.53, 2.45)
+        }
+        touch.x = e.clientX
+        touch.y = e.clientY
+        if (other) return
+      }
       if (this.drag !== e.pointerId) return
       if (click && Math.hypot(e.clientX - lastX, e.clientY - lastY) >= 4) click = false
       if (click || (this.freeLook && e.pointerType === 'mouse')) return
@@ -274,6 +309,7 @@ export class Controls {
     } catch {}
   }
   resetOrbit() {
+    this.fingers.clear()
     this.orbit = 0
     this.elevation = 0
     this.zoom = 1
@@ -289,11 +325,22 @@ export class Controls {
     if (this.freeLook) this.resetOrbit()
     this.down.clear()
     this.touch.clear()
+    this.fingers.clear()
     // Do not turn a held boost / handbrake into a new confirm / back press
     // when the finish opens the results screen. Wait for physical release.
     for (const key of this.pad) this.consumed.add(key)
     document.querySelectorAll('.held').forEach(e => e.classList.remove('held'))
     this.drag = null
+  }
+  // Actions held across the driver door must not power the next mode.
+  // Wait for individually held controls, allowing all other inputs.
+  changeVehicleMode() {
+    this.transitions++
+    this.clear()
+    const pad = this.gamepad()
+    this.heldThrottle = (pad?.buttons[7]?.value ?? 0) > 0.12
+    this.heldBrake = (pad?.buttons[6]?.value ?? 0) > 0.12
+    this.heldStick = Math.hypot(pad?.axes[0] ?? 0, pad?.axes[1] ?? 0) > 0.18
   }
   private gamepad() {
     try {
@@ -302,8 +349,9 @@ export class Controls {
       return undefined
     }
   }
-  poll(): Input {
+  poll(dt = 1 / 60): Input {
     if (this.freeLook && !this.canFreeLook()) this.resetOrbit()
+    const transition = this.transitions
     const btns = new Set<string>([...this.down, ...this.touch.values()])
     const g = this.gamepad()
     let axis = 0,
@@ -327,28 +375,49 @@ export class Controls {
         }
         if (!this.consumed.has(key)) btns.add(key)
       })
-      const x = g.axes[0] || 0
+      if (button(7) <= 0.12) this.heldThrottle = false
+      if (button(6) <= 0.12) this.heldBrake = false
+      if (Math.hypot(g.axes[0] ?? 0, g.axes[1] ?? 0) <= 0.18) this.heldStick = false
+      const walking = this.onFoot(),
+        y = this.heldStick ? 0 : (g.axes[1] ?? 0)
+      const x = this.heldStick ? 0 : g.axes[0] || 0
       axis = Math.sign(x) * clamp((Math.abs(x) - 0.135) / 0.865)
-      throttle = button(7)
-      brake = button(6)
+      throttle = this.heldThrottle ? 0 : button(7)
+      brake = this.heldBrake ? 0 : button(6)
       if (
         !this.touch.size &&
         this.mode !== 'gamepad' &&
-        (Math.abs(axis) > 0.08 || throttle > 0.1 || brake > 0.1 || Math.abs(g.axes[2]) > 0.21)
+        (Math.abs(axis) > 0.08 ||
+          throttle > 0.1 ||
+          brake > 0.1 ||
+          Math.abs(g.axes[2]) > 0.21 ||
+          (walking && (Math.abs(y) > 0.155 || Math.abs(g.axes[3]) > 0.21)))
       ) {
         this.mode = 'gamepad'
         this.onGesture()
       }
       if (Math.abs(g.axes[2]) > 0.21) {
-        this.orbit -= g.axes[2] * 0.038
+        // The stick reports a rate. Mouse and touch events supply distances.
+        this.orbit += g.axes[2] * 2.28 * dt
         this.onOrbit()
+      }
+      if (walking) {
+        if (Math.abs(y) > 0.155) {
+          const amount = clamp((Math.abs(y) - 0.155) / 0.845)
+          if (y < 0) throttle = Math.max(throttle, amount)
+          else brake = Math.max(brake, amount)
+        }
+        if (Math.abs(g.axes[3]) > 0.21) this.elevation += g.axes[3] * 1.56 * dt
       }
     }
     if (!g) {
+      this.heldStick = this.heldBrake = this.heldThrottle = false
       this.pad.clear()
       this.consumed.clear()
       if (this.mode === 'gamepad') this.mode = this.coarse ? 'touch' : 'keyboard'
     }
+    if (this.transitions !== transition)
+      return { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false, rewind: false }
     const held = (...keys: string[]) => keys.some(k => btns.has(k))
     this.lookBack = held('KeyQ')
     return {

@@ -180,3 +180,65 @@ test('X retries the current stunt and otherwise remains reset; default results a
   assert.equal(resultAction(s), 'retire')
   assert.equal(s.run?.rivals.length, 5)
 })
+
+test('stick rotation takes equal real time at 30 to 144 Hz, and walking uses the full left stick', t => {
+  const { c, pad } = controls(t)
+  c.onFoot = () => true
+  pad.axes = [0, -1, 0, 0]
+  assert.equal(c.poll().throttle, 1)
+  assert.equal(c.mode, 'gamepad')
+  pad.axes = [0, 1, 1, -0.58]
+  for (const hz of [30, 60, 90, 120, 144]) {
+    c.orbit = c.elevation = 0
+    for (let i = 0; i < hz; i++) assert.equal(c.poll(1 / hz).brake, 1)
+    assert.ok(Math.abs(c.orbit - 2.28) < 0.00001)
+    assert.ok(Math.abs(c.elevation + 0.58 * 1.56) < 0.00001)
+  }
+  c.onFoot = () => false
+  assert.equal(c.poll().brake, 0)
+})
+test('stick clicks map to walking and the driver journal only on the down edge', t => {
+  const { c, pad } = controls(t)
+  const edges: string[] = []
+  c.onPadAction = key => {
+    edges.push(key)
+    return true
+  }
+  for (const i of [10, 11]) {
+    pad.buttons[i].value = 1
+    c.poll()
+    c.poll()
+    pad.buttons[i].value = 0
+    c.poll()
+  }
+  assert.deepEqual(edges, ['KeyY', 'KeyN'])
+})
+
+test('returning to the parked car clears running, braking and held analog controls before polling', t => {
+  const { c, pad, win } = controls(t)
+  let walking = true
+  c.onFoot = () => walking
+  c.onPadAction = key => {
+    if (key === 'KeyR') {
+      walking = false
+      c.changeVehicleMode()
+      return true
+    }
+  }
+  win.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyW' }))
+  win.dispatchEvent(Object.assign(new Event('keydown'), { code: 'ShiftLeft' }))
+  pad.axes = [0.5, -0.9, 0, 0]
+  pad.buttons[7].value = 1
+  pad.buttons[0].value = 1
+  assert.equal(c.poll().throttle, 1)
+  pad.buttons[2].value = 1
+  assert.deepEqual(c.poll(), neutral())
+  assert.deepEqual(c.poll(), neutral())
+  pad.buttons[6].value = 0.73
+  assert.equal(c.poll().brake, 0.73)
+  pad.buttons[7].value = pad.buttons[6].value = pad.buttons[0].value = pad.buttons[2].value = 0
+  pad.axes.fill(0)
+  assert.deepEqual(c.poll(), neutral())
+  pad.buttons[7].value = 0.52
+  assert.equal(c.poll().throttle, 0.52)
+})
