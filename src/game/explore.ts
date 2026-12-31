@@ -7,6 +7,7 @@ import { neutral, toLocal, type Driver, carContact } from './drive'
 import { carPair, hulls } from '../core/collision'
 import { extraCircuits, schedule, limitAt } from './commute'
 import { markJunctions, RightOfWay } from './junctions'
+import { pedestrianLimit, type Walker } from './walking'
 export const ring = coastPath
 export const inner = following('IJKLPI')
 export const tours = REGIONS.map((area, id) => (id ? following(area.route) : ring))
@@ -293,11 +294,12 @@ export function liveTraffic(
   time: number,
   dt: number,
   model = 2,
-  signalClock = time
+  signalClock = time,
+  walker?: Walker
 ) {
   if (!vehicles.length || dt <= 0) return 0
   let close = 0
-  const { active, heads, next, observers, junctions } = selectTraffic(vehicles, d, dt)
+  const { active, heads, next, observers, junctions } = selectTraffic(vehicles, walker ?? d, dt)
   if (!active.length) return 0
   junctions.plan(active, dt)
   heads.fill(0)
@@ -321,6 +323,11 @@ export function liveTraffic(
     let pace = a.impulse ? Math.max(0, momentum) : limitAt(a.path, a.s, a.direction, signalClock, body.length, a.v)
     if (!a.impulse) pace = Math.min(pace, junctions.speed(a, body.length))
     let emergency = Infinity
+    if (walker) {
+      const limit = pedestrianLimit(a, walker)
+      pace = Math.min(pace, limit)
+      if (!limit) emergency = 0
+    }
     let yielding = false,
       rolling = false
     if (local && local.along > -29 && local.along < 29) {
@@ -456,19 +463,22 @@ export function liveTraffic(
     a.h += clamp(angle(yaw + slip - a.h) * steer, -dt * 2.36, dt * 2.36)
     a.turn = angle(a.h - yaw)
     a.indicator = Math.abs(difference) > 0.37 ? Math.sign(difference * a.direction) : junctions.indicator(a)
-    if (crowded(a, observers)) {
+    if (crowded(a, observers) || (walker && local && carPair(a, body, d, hulls[model]))) {
       a.x = priorX
       a.z = priorZ
       const tangent = a.path.at(priorS).h + (a.direction < 0 ? Math.PI : 0)
       a.h = priorH + angle(tangent - priorH) * steer
-      if (crowded(a, observers)) a.h = priorH
+      if (crowded(a, observers) || (walker && local && carPair(a, body, d, hulls[model]))) a.h = priorH
       a.turn = angle(a.h - tangent)
       a.indicator = 0
       a.lane = priorLane
       a.s = priorS
       pace = 0
       // All seven possible retreat steps must remain outside the visible ring.
-      if (distance2 > 330 ** 2 && crowded(a, observers)) {
+      if (
+        (walker ? (a.x - walker.x) ** 2 + (a.z - walker.z) ** 2 : distance2) > 330 ** 2 &&
+        crowded(a, observers)
+      ) {
         for (let n = 0; n < 7; n++) {
           retreat(a, 11.928)
           if (!crowded(a, active)) break
@@ -477,7 +487,7 @@ export function liveTraffic(
     }
     a.speed = pace
     a.braking = pace < 0.15 || priorSpeed - pace > dt * 1.98
-    if (!local || distance2 > 8.62 ** 2) continue
+    if (walker || !local || distance2 > 8.62 ** 2) continue
     if (
       Math.abs(local.side) > 2.374 &&
       Math.abs(local.side) < 4.27 &&
