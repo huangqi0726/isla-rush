@@ -9,6 +9,7 @@ import { roadNear, roads, type Road } from '../core/roads'
 import { angle, type V3, type Point, randomSeed, smooth, mix } from '../core/math'
 import { color, type Paint } from './kit'
 import { dash, expansionJoints } from './road-markings'
+import { Ribbon, roadSection } from './surface-ribbon'
 
 // Tiles are built synchronously. Reuse the temporary colour palette and
 // vertex arrays, copying only the finished Float32 ranges into each mesh.
@@ -22,14 +23,18 @@ const shade = (c: Paint, scale: number) => paint(c).multiplyScalar(scale)
 const blend = (a: Paint, b: Paint, f: number) => paint(a).lerp(color(b), f)
 
 class TileBuffer {
+  private ribbon = new Ribbon()
+  private hasRoad = false
   private position = new Float32Array(49152)
   private normal = new Float32Array(49152)
   private tint = new Float32Array(49152)
   private i = 0
   private a = new T.Vector3()
   private b = new T.Vector3()
-  begin() {
+  begin(road = false) {
     cursor = this.i = 0
+    this.hasRoad = road
+    if (road) this.ribbon.reset()
     return this
   }
   private vertex(p: V3, c: Paint) {
@@ -65,11 +70,15 @@ class TileBuffer {
     this.tri(p, q, r, c, d, e)
     this.tri(p, r, s, c, e, f)
   }
+  roadway(left: number, right: number, from: ReturnType<typeof roadSection>, to: ReturnType<typeof roadSection>) {
+    this.ribbon.quad(this.i / 3, left, right, from, to)
+  }
   mesh(material: T.Material) {
     const g = new T.BufferGeometry()
     g.setAttribute('position', new T.BufferAttribute(this.position.slice(0, this.i), 3))
     g.setAttribute('normal', new T.BufferAttribute(this.normal.slice(0, this.i), 3))
     g.setAttribute('color', new T.BufferAttribute(this.tint.slice(0, this.i), 3))
+    if (this.hasRoad) g.setAttribute('ribbon', this.ribbon.attribute(this.i / 3))
     g.computeBoundingSphere()
     const mesh = new T.Mesh(g, material)
     mesh.matrixAutoUpdate = false
@@ -188,7 +197,7 @@ export class Landscape {
     }
   }
   private earth = earthMaterial()
-  private asphalt = asphaltMaterial()
+  private asphalt = asphaltMaterial(true)
   constructor(private scene: T.Scene) {
     buildLand()
     const { edge, step, res, heights, shore, verge } = grid
@@ -334,8 +343,9 @@ export class Landscape {
           r: 78,
           distance: 0,
           make: () => {
-            const k = tileBuffer.begin()
+            const k = tileBuffer.begin(true)
             const rng = randomSeed(2349 + idx * 673 + tile)
+            let from = roadSection(r, s0)
             let previousRow: V3[] | undefined
             for (let j = 0; j < n; j++) {
               const a = mix(s0, s1, j / n),
@@ -367,11 +377,14 @@ export class Landscape {
               const aa = previousRow ?? widths.map(e => vert(r, a, e, priority)),
                 bb = widths.map(e => vert(r, b, e, priority))
               previousRow = bb
+              const to = roadSection(r, b)
               for (let kx = 1; kx < widths.length; kx++) {
                 const c0 = shade(tone, gradient[kx - 1]),
                   c1 = shade(tone, gradient[kx])
+                k.roadway(widths[kx - 1], widths[kx], from, to)
                 k.quad(aa[kx - 1], aa[kx], bb[kx], bb[kx - 1], c0, c1, c1, c0)
               }
+              from = to
               for (const side of [-1, 1]) {
                 const outer = w * side,
                   inJoint = joint(r.at(mid, outer))
@@ -559,45 +572,6 @@ export class Landscape {
                   if (curb && r.region !== 1 && r.region !== 3) {
                     mark(k, a, a + 0.041, outer + 0.019 * side, outer + 0.712 * side, '#b66556', 0.016)
                     mark(k, a, b, outer + side * 0.07, outer + side * 0.103, '#fbedcc', 0.02)
-                  }
-                  if (Math.abs(curve) > 0.16) {
-                    const offset = (s: number) => outer * 0.552 + 0.318 * Math.sin(s * 0.091) + 0.621 * curve
-                    for (const dx of [-0.9, 0.9]) {
-                      const q = offset(a) + dx,
-                        t = offset(b) + dx
-                      k.quad(
-                        vert(r, a, q - 0.135, 0.013 + priority),
-                        vert(r, a, q + 0.135, 0.013 + priority),
-                        vert(r, b, t + 0.135, 0.013 + priority),
-                        vert(r, b, t - 0.135, 0.013 + priority),
-                        shade(tone, 0.887)
-                      )
-                    }
-                  }
-                } else {
-                  const track = (s: number) =>
-                    side * (2.671 + Math.sin(s * 0.13) * 0.251 + Math.cos(s * 0.052) * 0.573)
-                  for (const dx of [-0.921, 0.921]) {
-                    const q = track(a) + dx,
-                      t = track(b) + dx,
-                      c = shade(tone, 0.824 + 0.031 * rng())
-                    k.quad(
-                      vert(r, a, q - 0.239, 0.017 + priority),
-                      vert(r, a, q + 0.239, 0.017 + priority),
-                      vert(r, b, t + 0.241, 0.017 + priority),
-                      vert(r, b, t - 0.241, 0.017 + priority),
-                      c
-                    )
-                    if (rng() > 0.42)
-                      mark(
-                        k,
-                        a + 0.27,
-                        a + 0.731,
-                        q - 0.086,
-                        q + 0.073,
-                        r.region === 1 ? '#92adc8' : '#96553d',
-                        0.029
-                      )
                   }
                 }
               }

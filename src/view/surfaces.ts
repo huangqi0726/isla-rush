@@ -19,12 +19,16 @@ import {
   sin,
   uniform,
   varying,
+  fract,
+  float,
   densityFogFactor,
   fog,
   positionLocal,
   positionGeometry,
 } from 'three/tsl'
 import { mix as lerp, randomSeed, clamp } from '../core/math'
+import { surfacePattern } from './surface-patterns'
+import { crossScale, stationScale } from './surface-ribbon'
 
 // The three channels carry soft weathering, fine aggregate and broad wavelength noise.
 let noiseMap: T.DataTexture
@@ -165,36 +169,85 @@ function roadWear() {
   tex.anisotropy = 6
   return tex
 }
-export function asphaltMaterial() {
+export function asphaltMaterial(road = false) {
   const material = new T.MeshLambertNodeMaterial({ side: T.DoubleSide })
   coastalHaze(material)
   const uv = positionWorld.xz
   const n1 = texture(grain(), uv.mul(0.069))
   const n2 = texture(grain(), uv.mul(0.209))
   const mottling = n1.r.sub(0.5).mul(0.39).add(n2.r.sub(0.5).mul(0.17))
+  const eye = distance(positionWorld, cameraPosition)
+  const fine = smoothstep(9, 41, eye).oneMinus()
   const grit = n1.g.sub(0.5).mul(0.165).add(n2.g.sub(0.5).mul(0.16))
   const worn = smoothstep(0.66, 0.75, n1.r.mul(0.68).add(n2.b.mul(0.32))).mul(0.07)
   const c = attribute('color', 'vec3')
-  const sheen = smoothstep(3, 60, distance(positionWorld, cameraPosition)).mul(
-    smoothstep(0.08, 0.28, c.r).oneMinus()
-  )
+  const sheen = smoothstep(3, 60, eye).mul(smoothstep(0.08, 0.28, c.r).oneMinus())
   const wear = texture(roadWear(), uv.mul(0.0421)).r.sub(0.5)
+  // A separate compile-time path keeps the pier and its paving unchanged.
+  // Lane coordinates interpolate through bends, including tile boundaries.
+  const { scuff, seal, polish, streak, dry } = wheelWear()
+  function wheelWear() {
+    if (!road) return { scuff: float(0), seal: float(0), polish: float(0), streak: float(0), dry: float(0) }
+    const ribbon = attribute('ribbon', 'vec4')
+    const across = ribbon.x.mul(crossScale),
+      along = ribbon.y.mul(stationScale)
+    const dirt = smoothstep(-0.117, 0, ribbon.z).oneMinus()
+    const pitch = abs(ribbon.z).mul(crossScale).max(1)
+    const abrasion = texture(surfacePattern(), vec2(across.mul(0.0416).add(0.483), along.mul(0.0161)))
+    const variation = sin(along.mul(0.064)).mul(0.146).add(n1.b.sub(0.5).mul(0.364))
+    const side = abs(across).add(variation.mul(dirt.mul(1.37).add(1)))
+    const centre = abs(fract(side.div(pitch)).sub(0.5)).mul(pitch)
+    const tyre = abs(centre.sub(0.876).add(n2.r.sub(0.5).mul(0.169)))
+    const band = smoothstep(0.134, 0.724, tyre).oneMinus()
+    const rut = smoothstep(0.092, 0.327, tyre).oneMinus()
+    const draw = ribbon.w.mul(smoothstep(44, 111, eye).oneMinus())
+    const dryZone = dirt.oneMinus().mul(draw)
+    const scratches = abrasion.b.sub(0.502).mul(fine)
+    const polish = band.mul(dryZone).mul(n1.r.mul(0.52).add(0.711))
+    const scuff = band
+      .mul(dirt.mul(-0.072).add(0.158))
+      .add(rut.mul(dirt.mul(0.104).add(0.127)))
+      .mul(draw)
+      .mul(n1.r.mul(1.096).add(n2.b.mul(0.643)).add(0.132))
+      .add(scratches.mul(band).mul(draw).mul(0.497))
+    const seal = abrasion.g.sub(0.502).mul(dryZone).mul(n1.r.add(0.354))
+    // Water settles in hollows. The old wetness term alone saturated the
+    // entire road in rain; retain a thinner film between the wheel paths.
+    const streak = polish.mul(scratches.mul(0.442).add(0.084)).sub(dryZone.mul(wetness).mul(0.197))
+    const dry = dryZone.mul(wetness.oneMinus())
+    return { scuff, seal, polish, streak, dry }
+  }
   const pits = texture(grain(), uv.mul(0.0472)).r
   const water = smoothstep(
     0.437,
     0.62,
-    pits.mul(0.53).add(n2.b.mul(0.216)).add(wetness.mul(0.349)).add(wear.mul(0.126))
+    pits.mul(0.53).add(n2.b.mul(0.216)).add(wetness.mul(0.349)).add(wear.mul(0.126)).add(streak)
   ).mul(wetness)
   const coat = wetness
     .mul(0.283)
     .add(water.mul(0.713))
     .mul(smoothstep(0.028, 0.093, c.b))
   const base = c
-    .mul(mottling.mul(1.39).add(grit).add(worn).add(wear.mul(0.796)).add(1))
+    .mul(
+      mottling
+        .mul(1.39)
+        .add(road ? grit.mul(fine) : grit)
+        .add(worn)
+        .add(wear.mul(0.796))
+        .add(seal.mul(1.047))
+        .sub(scuff)
+        .add(1)
+    )
     .add(vec3(0.045, 0.026, 0.036).mul(sheen))
   material.colorNode = base.mul(coat.mul(0.534).oneMinus()).mul(openSkyLight())
   const incident = normalize(positionWorld.sub(cameraPosition))
-  const micro = n1.g.sub(0.5).mul(0.022).add(n2.r.sub(0.5).mul(0.086)).add(wear.mul(0.086))
+  const micro = n1.g
+    .sub(0.5)
+    .mul(0.022)
+    .add(n2.r.sub(0.5).mul(0.086))
+    .add(wear.mul(0.086))
+    .add(streak.mul(0.122))
+    .sub(seal.mul(0.122))
   const bounce = reflect(incident, normalize(normalWorld.add(vec3(micro, 0, micro.mul(0.66)))))
   const fresnel = pow(abs(dot(incident, normalWorld)).clamp(0, 1).oneMinus(), 2.7)
   const gloss = pow(max(dot(bounce, sunAxisWorld), 0), 56)
@@ -216,6 +269,14 @@ export function asphaltMaterial() {
     .mul(coat)
     .add(gloss.mul(coat).mul(vec3(1, 0.713, 0.482)))
     .add(shop.mul(glints.mul(0.067)))
+    .add(airLight.mul(neon).mul(nightLight).mul(wetness).mul(polish).mul(0.067))
+    .add(env.mul(fresnel).mul(dry).mul(polish.mul(0.017).add(0.006)))
+    .add(
+      gloss
+        .mul(dry)
+        .mul(polish.mul(0.051).add(0.018))
+        .mul(vec3(1, 0.689, 0.439))
+    )
   return material
 }
 export function earthMaterial() {
@@ -223,16 +284,64 @@ export function earthMaterial() {
   coastalHaze(material)
   const n = texture(grain(), positionWorld.xz.mul(0.077)),
     n2 = texture(grain(), positionWorld.xz.mul(0.023))
-  const p = positionWorld.xz
-  const dried = smoothstep(842, 1119, p.x)
-  const ripple = sin(p.x.mul(9.71).add(p.y.mul(6.16)).add(n.r.mul(14)))
-    .mul(0.033)
-    .mul(dried)
-  const textureVariation = n.r.mul(0.391).add(n2.b.mul(0.19)).add(0.712).add(ripple).add(n.g.sub(0.5).mul(0.116))
-  material.colorNode = attribute('color', 'vec3')
-    .mul(textureVariation)
+  const p = positionWorld.xz,
+    c = attribute('color', 'vec3')
+  const eye = distance(positionWorld, cameraPosition)
+  const close = smoothstep(10, 52, eye).oneMinus(),
+    mid = smoothstep(45, 165, eye).oneMinus()
+  // Shear a single stable world-space projection along height. Steep
+  // slopes keep their relief instead of stretching one flat texel upwards.
+  const detail = texture(
+    surfacePattern(),
+    vec2(p.x.add(p.y.mul(0.325)), p.y.sub(p.x.mul(0.325)).add(positionWorld.y.mul(0.841))).mul(0.119)
+  )
+  const snow = smoothstep(0.39, 0.62, c.b)
+    .mul(smoothstep(802, 1023, p.y.negate()))
+    .mul(smoothstep(1042, 1167, abs(p.x)).oneMinus())
+  const sand = smoothstep(842, 1119, p.x).mul(smoothstep(817, 1119, p.y).oneMinus())
+  const incline = abs(normalWorld.y).oneMinus()
+  const rock = smoothstep(0.034, 0.284, incline)
+  const lava = smoothstep(1044, 1130, p.x)
+    .mul(smoothstep(1044, 1130, p.y))
+    .mul(smoothstep(0.258, 0.495, c.g).oneMinus())
+  const meadow = smoothstep(0.021, 0.218, c.g.sub(c.b))
+    .mul(smoothstep(-0.114, 0.084, c.g.sub(c.r.mul(0.562))))
+    .mul(rock.oneMinus())
+  const sun = dot(normalWorld, sunAxisWorld).clamp(0, 1).mul(nightLight.oneMinus()).mul(storm.oneMinus())
+  const ripple = sin(p.x.mul(7.31).add(p.y.mul(5.16)).add(n.r.mul(12)).add(n2.r.mul(8)))
+    .mul(0.061)
+    .mul(sand.add(snow.mul(0.281)))
+    .mul(close)
+  const beds = sin(positionWorld.y.mul(1.592).add(p.x.mul(0.124)).add(p.y.mul(0.155)).add(n.r.mul(5.27)))
+  const mineral = max(rock, lava.mul(0.651))
+    .mul(
+      beds
+        .mul(0.174)
+        .sub(smoothstep(0.761, 0.991, beds).mul(0.108))
+        .add(n2.b.sub(0.5).mul(0.406))
+    )
+    .mul(mid)
+  const cover = mix(detail.a.sub(0.515).mul(0.572), detail.r.sub(0.502).mul(0.596), meadow)
+    .mul(close)
+    .mul(snow.mul(0.588).oneMinus())
+  const grass = meadow.mul(mid).mul(n2.r.sub(0.5).mul(0.469).add(n.b.sub(0.5).mul(0.326)))
+  const pattern = n.r.sub(0.5).mul(0.549).add(n2.b.sub(0.5).mul(0.272)).add(n.g.sub(0.5).mul(0.118).mul(close))
+  const variation = pattern.mul(snow.mul(0.447).oneMinus()).add(cover).add(mineral).add(ripple).add(grass)
+  const sunlit = meadow.mul(sun).mul(mid).mul(n2.r.sub(0.5).mul(1.607).add(0.482))
+  const warmth = vec3(0.199, 0.084, -0.075).mul(sunlit).add(1)
+  // Compress the white end of the snow palette so the ridges and cool
+  // shaded hollows remain readable at noon. Glints die out before aliasing.
+  const ice = mix(vec3(0.719, 0.841, 0.974), vec3(0.941, 0.956, 0.978), sun)
+  material.colorNode = c
+    .mul(variation.add(1))
+    .mul(mix(warmth, ice, snow))
     .mul(wetness.mul(0.185).oneMinus())
     .mul(openSkyLight())
+  material.emissiveNode = vec3(0.531, 0.794, 1)
+    .mul(snow)
+    .mul(sun)
+    .mul(close)
+    .mul(smoothstep(0.748, 0.969, detail.a))
   return material
 }
 export const windTime = uniform(0)
