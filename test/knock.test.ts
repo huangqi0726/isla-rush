@@ -107,6 +107,10 @@ test('falling props use shared ids and preserve static instances, illumination a
   const mid = at(batches[0], 1)
   animateLoose(batches, shade, moved, 6)
   assert.ok(at(batches[0], 1)[13] < y - 3)
+  const version = batches[0].mesh.instanceMatrix.version
+  batches[0].update(p, 1)
+  animateLoose(batches, shade, moved, 7)
+  assert.equal(batches[0].mesh.instanceMatrix.version, version)
   animateLoose(batches, shade, moved, 1.25)
   assert.deepEqual(at(batches[0], 1), mid)
   moved.clear()

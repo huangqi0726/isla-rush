@@ -62,6 +62,9 @@ test('animated roadside props reapply their original transforms even after a sta
   b.add([4, 1, 0], 0, 1, 0, 0, 17)
   b.build(new T.Scene())
   b.update(origin, 1)
+  const version = b.mesh.instanceMatrix.version
+  b.update(origin, 1)
+  assert.equal(b.mesh.instanceMatrix.version, version, 'stationary markers should not dirty the instance buffer')
   b.mesh.setMatrixAt(0, new T.Matrix4().makeTranslation(85, 0, 0))
   b.update(origin, 1)
   assert.deepEqual(positions(b), [4])

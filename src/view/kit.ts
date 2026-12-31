@@ -153,7 +153,7 @@ const shadowClip = new T.Matrix4(),
   caster = new T.Sphere()
 export class Batch {
   mesh: T.InstancedMesh
-  items: { m: T.Matrix4; p: Point; id?: number; slot?: number; displaced?: boolean }[] = []
+  items: { m: T.Matrix4; p: Point; id?: number; slot?: number; displaced?: boolean; settled?: boolean }[] = []
   visible: typeof this.items = []
   private cells = new Map<number, typeof this.items>()
   private slots: typeof this.items = []
@@ -270,9 +270,9 @@ export class Batch {
           it.slot = i
           this.visible.push(it)
         }
-        if (this.slots[i] !== it) {
+        if (this.slots[i] !== it || (it.id !== undefined && !it.displaced && this.changed(i, it.m))) {
           this.slots[i] = it
-          if (it.displaced) it.displaced = false
+          if (it.displaced) it.displaced = it.settled = false
           this.mesh.setMatrixAt(i, it.m)
           if (i < first) first = i
           last = i
@@ -283,6 +283,13 @@ export class Batch {
     this.slots.length = this.mesh.count = i
     this.mesh.visible = i > 0
     this.upload(first, last)
+  }
+  // An animation can leave a transform in an otherwise unchanged slot at
+  // a cut. Compare at GPU precision to avoid re-uploading intact foliage.
+  private changed(i: number, base: T.Matrix4) {
+    const buffer = this.mesh.instanceMatrix.array
+    for (let k = 0; k < 16; k++) if (buffer[i * 16 + k] !== Math.fround(base.elements[k])) return true
+    return false
   }
   upload(first: number, last: number) {
     const stream = this.mesh.instanceMatrix

@@ -79,9 +79,12 @@ export function animateLoose(
     for (const it of batch.visible) {
       const event = knocked.get(it.id!)
       if (!event && !it.displaced) continue
+      const settled = !!event && now - event.at >= settleTime
+      if (settled && it.settled) continue
       const slot = it.slot!
       batch.mesh.setMatrixAt(slot, event ? knockMatrix(event, now - event.at, it.m, batch === shade) : it.m)
       it.displaced = !!event
+      it.settled = settled
       first = Math.min(first, slot)
       last = Math.max(last, slot)
     }
