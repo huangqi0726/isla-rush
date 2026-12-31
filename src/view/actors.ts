@@ -7,10 +7,11 @@ import { TrafficViews } from './traffic'
 import { Vehicle } from './car'
 import { deckHeight, grade, type Driver } from '../game/drive'
 import { collisionMaterial, impactLevel, impactPoint, scrapeLevel, type Material } from '../game/contact-feedback'
-import { angle, dist, offset, clamp, type Point } from '../core/math'
+import { dist, offset, clamp, type Point } from '../core/math'
+import { cornerPose } from './rival-pose'
 import { elevation, ground } from '../core/land'
 import { type Simulation } from '../game/sim'
-import { paints, ramps, rivalPaint, rivalModel } from '../game/data'
+import { paints, ramps, rivalPaint } from '../game/data'
 import { matrix, canvasMap, color, axisZ } from './kit'
 import { animateLoose } from './knock'
 import type { Knock } from '../game/knock'
@@ -373,12 +374,6 @@ export class Actors {
     this.fx = new Effects(scene, camera)
     this.player = new Vehicle(d.model, paints[d.paints[d.model]])
     scene.add(this.player.root)
-    for (let i = 0; i < 5; i++) {
-      const bot = new Vehicle(rivalModel[i], paints[rivalPaint[i]], true)
-      bot.root.visible = false
-      this.rivals.push(bot)
-      scene.add(bot.root)
-    }
     let active = false
     const shade = scenery.batches.get('shade')
     scenery.animateMarkers = () => {
@@ -458,16 +453,29 @@ export class Actors {
       car.shadow.children[i].position.z = 0.007 + shift
     }
     this.last = d.wheel
-    this.rivals.forEach((other, i) => {
+    // Materialise a grid on entry. Reuse it through retries and rewinds.
+    // If the player has the same model and livery, give the rival a gold car.
+    for (let i = 0; i < rivalPaint.length; i++) {
       const bot = sim.run?.rivals[i]
-      other.root.visible = !!bot && dist(bot, d) < 221 && (!bot.finish || sim.run!.time - bot.finish < 0.165)
-      if (!bot || !other.root.visible) return
+      let other = this.rivals[i]
+      if (!bot) {
+        if (other) other.root.visible = false
+        continue
+      }
+      const paint = paints[bot.model === c && s.paints[c] === rivalPaint[i] ? 0 : rivalPaint[i]]
+      if (!other || other.model !== bot.model || other.paint !== paint) {
+        other?.dispose()
+        this.rivals[i] = other = new Vehicle(bot.model, paint, true)
+        this.scene.add(other.root)
+      }
+      other.root.visible = dist(bot, d) < 221 && (!bot.finish || sim.run!.time - bot.finish < 0.165)
+      if (!other.root.visible) continue
       const slope = grade(bot)
       other.root.position.set(bot.x, elevation(bot) + 0.048, bot.z)
-      const turn = angle(-other.root.rotation.y - bot.h)
+      const turn = cornerPose(sim.race!.path, bot.s, bot.speed, other.shape.wheelZ * 2)
       other.root.rotation.set(slope.pitch, -bot.h, slope.roll, 'YXZ')
-      other.tick(bot.speed * dt, -turn * 4, 0, turn * 0.761, false, !!bot.braking)
-    })
+      other.tick(bot.speed * dt, turn.steer, 0, turn.roll, false, !!bot.braking)
+    }
     this.people.update(sim, this.pose)
     this.traffic.update(sim)
     this.fx.update(sim, dt)
