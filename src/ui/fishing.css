@@ -1,0 +1,268 @@
+#overlay.mode-fishing {
+  background: none;
+  backdrop-filter: none;
+}
+.pier-game {
+  position: absolute;
+  inset: 0;
+  color: var(--paper);
+  background: linear-gradient(#151a394d, transparent 21%, transparent 66%, #17142b54);
+}
+.pier-ledger,
+.pier-instrument,
+.pier-exit {
+  position: absolute;
+  background: #171b36ed;
+  border: 1px solid #fffcdf4d;
+  box-shadow: 0 0.24rem 0.9rem #0c183242;
+  border-radius: 1.05rem;
+}
+.pier-ledger {
+  left: var(--edge);
+  top: var(--edge);
+  width: min(15.75rem, 60vw);
+  padding: 0.69rem 0.94rem 0.5rem;
+}
+.pier-heading,
+.pier-fishes,
+.pier-meters,
+.pier-meters label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pier-heading {
+  font-size: 0.949rem;
+  letter-spacing: 0.036em;
+}
+.pier-heading small {
+  color: var(--aqua);
+  font-size: 0.81rem;
+}
+.pier-fishes {
+  margin-top: 0.32rem;
+  gap: 0.17rem;
+}
+.pier-fishes span {
+  display: flex;
+  color: #8ca3b35e;
+  width: 15%;
+}
+.pier-fishes .caught {
+  color: var(--species);
+}
+.pier-fishes svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.pier-exit {
+  top: var(--edge);
+  right: var(--edge);
+  font-size: 0.932rem;
+  min-height: 2.81rem;
+  padding: 0.54rem 0.87rem;
+}
+.pier-exit:hover {
+  background: #3b3355;
+}
+.pier-exit small,
+.pier-action small {
+  padding: 0.07rem 0.39rem;
+  border-radius: 0.29rem;
+  font-size: 0.776rem;
+  line-height: 1.4;
+  border: 1px solid currentColor;
+}
+.pier-exit small:empty,
+.pier-action small:empty {
+  display: none;
+}
+.pier-instrument {
+  display: flex;
+  align-items: flex-end;
+  left: 50%;
+  bottom: max(var(--edge), env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  gap: 1.324rem;
+  padding: 0.926rem 1rem 0.944rem 1.24rem;
+  width: min(30rem, calc(100vw - var(--edge) * 2));
+}
+.pier-info {
+  flex: 1;
+  min-width: 0;
+}
+.pier-copy strong {
+  display: block;
+  font-size: 1.375rem;
+  font-weight: 900;
+  letter-spacing: 0.015em;
+  line-height: 1.27;
+}
+.pier-copy span {
+  display: block;
+  color: #d7e2eb;
+  font-size: 0.866rem;
+  font-weight: 650;
+  line-height: 1.49;
+  margin-top: 0.217rem;
+}
+.pier-action {
+  min-height: 3.39rem;
+  min-width: 8.61rem;
+  border-radius: 0.84rem;
+  background: var(--sun);
+  color: var(--ink);
+  box-shadow: 0 0.2rem #cd7242;
+  font-size: 1.123rem;
+  font-weight: 900;
+  padding: 0.496rem 0.91rem;
+}
+.pier-action:hover:not(:disabled) {
+  background: #ffed99;
+}
+.pier-game[data-phase='wait'] .pier-action {
+  background: #394463;
+  box-shadow: 0 0.162rem #101429;
+  color: #c2ccd8;
+}
+.pier-action.strike {
+  background: var(--aqua);
+  transition: transform 0.1s;
+  box-shadow:
+    0 0.2rem #218b80,
+    0 0 1.5rem #21ffc747;
+}
+.pier-game[data-phase='caught'] .pier-copy strong,
+.pier-game[data-phase='bite'] .pier-copy strong {
+  color: var(--sun);
+}
+.pier-reel,
+.pier-bite {
+  display: none;
+}
+.pier-game[data-phase='reel'] .pier-reel,
+.pier-game[data-phase='bite'] .pier-bite {
+  display: block;
+}
+.pier-track,
+.pier-bite,
+.pier-meters i {
+  position: relative;
+  border-radius: 1rem;
+  background: #080f27;
+}
+.pier-bite {
+  height: 0.336rem;
+  margin-top: 0.492rem;
+}
+.pier-bite i {
+  display: block;
+  height: 100%;
+  background: var(--aqua);
+  border-radius: inherit;
+  transform-origin: left;
+}
+.pier-track {
+  height: 0.854rem;
+  margin-top: 0.731rem;
+  box-shadow: 0 0 0 1px #dde8ff50;
+}
+.pier-track i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--sun);
+  border-radius: 0.29rem;
+}
+.pier-track b {
+  position: absolute;
+  top: -38%;
+  bottom: -38%;
+  width: 0.259rem;
+  background: white;
+  border-radius: 0.25rem;
+  transform: translateX(-50%);
+  box-shadow: 0 0 0 0.087rem #362243;
+}
+.pier-meters {
+  margin-top: 0.462rem;
+  font-size: 0.757rem;
+  color: #c3cde4;
+}
+.pier-meters b {
+  color: var(--aqua);
+  font-variant-numeric: tabular-nums;
+}
+.pier-meters label {
+  gap: 0.347rem;
+}
+.pier-meters i {
+  display: block;
+  width: 4.267rem;
+  height: 0.369rem;
+  overflow: hidden;
+}
+.pier-meters i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--aqua);
+  transform: scaleX(var(--pull));
+  transform-origin: left;
+}
+.pier-meters .strained::after {
+  background: #ff7559;
+}
+@media (max-width: 540px) {
+  .pier-instrument {
+    gap: 0.618rem;
+    padding: 0.846rem;
+  }
+  .pier-action {
+    min-width: 6.4rem;
+    min-height: 3.67rem;
+    flex-direction: column;
+    gap: 0.18rem;
+    padding: 0.467rem;
+  }
+  .pier-copy strong {
+    font-size: 1.19rem;
+  }
+  .pier-exit {
+    min-height: 3.32rem;
+  }
+}
+@media (max-width: 360px) {
+  .pier-ledger {
+    width: 56vw;
+  }
+  .pier-exit small {
+    display: none;
+  }
+  .pier-copy strong {
+    font-size: 1.05rem;
+  }
+  .pier-action {
+    min-width: 5.48rem;
+  }
+  .pier-meters i {
+    width: 3.1rem;
+  }
+}
+@media (max-height: 510px) {
+  .pier-instrument {
+    bottom: 0.73rem;
+    padding: 0.63rem 0.93rem;
+    width: min(36rem, 94vw);
+  }
+  .pier-game[data-phase='reel'] .pier-copy strong {
+    display: none;
+  }
+  .pier-ledger {
+    padding: 0.491rem 0.79rem;
+  }
+  .pier-fishes {
+    display: none;
+  }
+}
