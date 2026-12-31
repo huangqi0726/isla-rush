@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import * as T from 'three/webgpu'
 import { citizens } from '../src/core/residents'
-import { stepLength } from '../src/core/gait'
+import { runSpeed, stepLength, walkSpeed } from '../src/core/gait'
 import { spawn } from '../src/core/roads'
 import {
   Footfalls,
@@ -284,7 +284,7 @@ test('wildlife is sparse and no active spot survives a pause, disabled sound or 
   assert.equal(ctx.state, 'suspended')
 })
 
-function pedestrian(speed = 2.52): Walker {
+function pedestrian(speed = walkSpeed): Walker {
   return {
     ...driver(spawn),
     speed,
@@ -301,7 +301,7 @@ function pedestrian(speed = 2.52): Walker {
 test('steps follow travelled metres and the animated gait at walking and running speeds', () => {
   const forward = listenerRight(0),
     back = listenerRight(Math.PI)
-  for (const speed of [2.52, 6.12]) {
+  for (const speed of [walkSpeed, 2.52, runSpeed]) {
     const actor = pedestrian(speed),
       feet = new Footfalls()
     const step = stepLength(speed)
@@ -327,6 +327,40 @@ test('steps follow travelled metres and the animated gait at walking and running
   }
 })
 
+test('foot sounds stay on the simulated step and its correct side across speed changes and a cut', () => {
+  const feet = new Footfalls(),
+    actor = pedestrian(),
+    right = listenerRight(0)
+  actor.steps = 0.94
+  assert.equal(feet.update(actor, right, true), undefined)
+  actor.steps = 1.06
+  actor.speed = runSpeed
+  actor.stride = 0.117
+  const first = feet.update(actor, right)!
+  assert.ok(first.pan > 0)
+  actor.speed = 0.81
+  actor.steps = 1.93
+  actor.stride += 1.06
+  assert.equal(feet.update(actor, right), undefined)
+  actor.steps = 2.015
+  actor.stride += 0.046
+  const second = feet.update(actor, right)!
+  assert.equal(second.pan, -first.pan)
+  assert.ok(first.gain > second.gain)
+  actor.steps = 15.864
+  assert.equal(feet.update(actor, right, true), undefined)
+  actor.steps = 16.002
+  actor.stride += 0.099
+  assert.equal(feet.update(actor, right)!.pan, second.pan)
+  actor.grounded = false
+  assert.equal(feet.update(actor, right), undefined)
+  actor.grounded = true
+  const landing = feet.update(actor, right)!
+  assert.equal(landing.pan, 0)
+  assert.ok(landing.gain > first.gain)
+  assert.equal(feet.update(actor, right), undefined)
+})
+
 test('grass, loose soils, snow, tarmac and shallow water choose different contact sounds', () => {
   const actor = pedestrian(),
     feet = new Footfalls(),
@@ -341,11 +375,11 @@ test('grass, loose soils, snow, tarmac and shallow water choose different contac
     ['loam', 'stepDirt'],
   ] as const) {
     actor.surface = ground
-    actor.stride += 0.773
+    actor.stride += stepLength(actor.speed) * 1.001
     assert.equal(feet.update(actor, right)!.kind, clip)
   }
   actor.shallow = true
-  actor.stride += 0.773
+  actor.stride += stepLength(actor.speed) * 1.001
   assert.equal(feet.update(actor, right)!.kind, 'stepWater')
 })
 

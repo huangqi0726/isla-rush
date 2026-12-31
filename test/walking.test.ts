@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { boxAt, hulls, signedDistance } from '../src/core/collision'
+import { runSpeed, stepLength, walkSpeed } from '../src/core/gait'
 import { buildLand, ground } from '../src/core/land'
 import { angle, bearing, dist, offset } from '../src/core/math'
 import { ObjectMap } from '../src/core/objects'
@@ -50,6 +51,7 @@ test('all eight cars have a safe exit at every host, photo spot, island entrance
       assert.ok(w.grounded && range(p, model, w) > 0.32)
       assert.equal(w.y, ground(w.x, w.z))
       assert.equal(w.stride, 0)
+      assert.equal(w.steps, 0)
     }
   }
 })
@@ -79,14 +81,17 @@ test('camera-relative walking turns smoothly, normalises diagonal speed and come
   assert.ok(Math.abs(angle(d.h - initial)) < 0.13)
   assert.ok(d.speed > 0 && d.speed < 0.3)
   for (let i = 0; i < 100; i++) walk(d, ahead, -Math.PI / 2, p, 0, map, dt)
-  assert.ok(d.x < start.x - 2 && Math.abs(d.z - start.z) < 0.002)
-  assert.ok(Math.abs(d.speed - 2.52) < 0.001)
+  assert.ok(d.x < start.x - walkSpeed * 0.82 && Math.abs(d.z - start.z) < 0.002)
+  assert.ok(Math.abs(d.speed - walkSpeed) < 0.001)
+  assert.ok(!d.boosting)
   for (let i = 0; i < 90; i++) walk(d, { ...run, steer: 1 }, -Math.PI / 4, p, 0, map, dt)
-  assert.ok(d.speed > 6.1 && d.speed <= 6.121)
+  assert.ok(Math.abs(d.speed - runSpeed) < 0.001 && d.boosting)
   assert.ok(!canBoard(d, p, 0))
+  for (let i = 0; i < 25; i++) walk(d, { ...run, steer: 1 }, -Math.PI / 4, p, 0, map, dt)
   assert.ok(d.stride > 6)
   for (let i = 0; i < 48; i++) walk(d, neutral(), 1.27, p, 0, map, dt)
   assert.equal(d.speed, 0)
+  assert.ok(!d.boosting)
   const rest = { ...d }
   walk(d, neutral(), -2, p, 0, map, dt)
   assert.deepEqual(d, rest)
@@ -107,6 +112,63 @@ test('the parked vehicle remains solid while turning into it and sliding round i
   }
 })
 
+test('analog walking, a held sprint and its release ease to their own speed and cadence', () => {
+  const parked = driver(deck.at(251))
+  const d = stepOut(parked, 1, map)!
+  const travel = (input: typeof ahead, ticks: number, delta: number) => {
+    for (let i = 0; i < ticks; i++) {
+      const before = d.speed
+      walk(d, input, parked.h, parked, 1, map, dt)
+      assert.ok(Math.abs(d.speed - before) <= delta)
+    }
+  }
+  const stick = { ...ahead, throttle: 0.25 }
+  travel(stick, 25, 0.09)
+  assert.ok(Math.abs(d.speed - walkSpeed / 4) < 1e-6)
+  assert.ok(!d.boosting)
+  for (const [input, speed] of [
+    [ahead, walkSpeed],
+    [run, runSpeed],
+    [ahead, walkSpeed],
+  ] as const) {
+    travel(input, 41, 0.205)
+    assert.ok(Math.abs(d.speed - speed) < 0.0001)
+    assert.equal(d.boosting, input.boost)
+    const before = d.steps!
+    travel(input, 100, 0.001)
+    assert.ok(Math.abs(d.steps! - before - speed / stepLength(speed)) < 1e-6)
+  }
+  travel(neutral(), 21, 0.12)
+  assert.equal(d.speed, 0)
+  const before = d.steps
+  travel(neutral(), 50, 0.001)
+  assert.equal(d.steps, before)
+})
+
+test('a sprint turn tracks travel; reversing plants the feet before running the opposite way', () => {
+  const p = driver(deck.at(209))
+  for (const side of [-1, 1, 0]) {
+    const d = Object.assign(stepOut(p, 2, map)!, driver(deck.at(277)))
+    for (let i = 0; i < 80; i++) walk(d, run, p.h, p, 2, map, dt)
+    const input = { ...neutral(), boost: true, steer: side, brake: side === 0 ? 1 : 0 }
+    const heading = p.h + (side ? (side * Math.PI) / 2 : Math.PI)
+    let minimum = runSpeed,
+      sideTravel = 0
+    for (let i = 0; i < 98; i++) {
+      const before = d.h
+      walk(d, input, p.h, p, 2, map, dt)
+      minimum = Math.min(minimum, d.speed)
+      sideTravel += Math.abs(Math.sin(d.vel - d.h) * d.speed) * dt
+      assert.ok(Math.abs(angle(d.h - before)) < 0.106)
+      if (d.speed > walkSpeed) assert.ok(Math.cos(d.vel - d.h) > 0.94)
+    }
+    assert.ok(Math.abs(angle(d.h - heading)) < 0.025)
+    assert.ok(sideTravel < 0.225)
+    assert.ok(side ? minimum > 3 : minimum < 0.2)
+    assert.ok(d.speed > runSpeed - 0.005)
+  }
+})
+
 test('a held jump has one ballistic arc, no walking in the air, and respects low ceilings', () => {
   const p = driver(deck.at(338)),
     d = stepOut(p, 3, map)!
@@ -123,7 +185,7 @@ test('a held jump has one ballistic arc, no walking in the air, and respects low
   }
   assert.ok(frames >= 75 && frames <= 77)
   assert.ok(high > 0.7 && high < 0.72)
-  assert.ok(d.grounded && d.vy === 0 && d.stride === 0)
+  assert.ok(d.grounded && d.vy === 0 && d.stride === 0 && d.steps === 0)
   walk(d, neutral(), 0, p, 3, map, dt)
   map.addBox(d, 1.1, 0.91, 'overhead', 5, d.y, d.y + 1.96)
   const base = { ...d }
@@ -133,6 +195,36 @@ test('a held jump has one ballistic arc, no walking in the air, and respects low
     assert.ok(dist(base, d) < 0.0001)
   }
   assert.ok(d.grounded)
+})
+
+test('the 100 Hz step counter integrates actual ground travel and freezes in flight', () => {
+  const p = driver(deck.at(179)),
+    d = stepOut(p, 0, map)!
+  let steps = 0,
+    metres = 0
+  for (let i = 0; i < 592; i++) {
+    const wasGrounded = d.grounded
+    const start = { x: d.x, z: d.z }
+    const moving = i < 528
+    walk(
+      d,
+      { ...neutral(), throttle: moving ? 1 : 0, boost: i >= 157 && i < 443, handbrake: i === 334 },
+      p.h,
+      p,
+      0,
+      map,
+      dt
+    )
+    if (wasGrounded && d.grounded) {
+      const moved = dist(start, d)
+      metres += moved
+      steps += moved / stepLength(d.speed)
+    }
+    assert.ok(Math.abs(d.steps! - steps) < 1e-6)
+    assert.ok(Math.abs(d.stride - metres) < 1e-6)
+  }
+  assert.equal(d.speed, 0)
+  assert.ok(steps > 10 && metres > 15)
 })
 
 test('all seven conversations are reachable on foot and cannot be walked through, including the wooden jetty', () => {

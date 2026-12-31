@@ -1,5 +1,6 @@
 import { hulls, boxAt, signedDistance, type Body } from '../core/collision'
-import { angle, clamp, dist, offset, type Point } from '../core/math'
+import { runSpeed, runWeight, stepLength, walkSpeed } from '../core/gait'
+import { angle, clamp, damp, dist, mix, offset, smooth, type Point } from '../core/math'
 import { ground, surface } from '../core/land'
 import type { ObjectMap } from '../core/objects'
 import { crater, tideHere } from '../core/outer-islands'
@@ -24,6 +25,8 @@ const workstations = citizens.flatMap(({ pose, region }) => [
 export interface Walker extends Driver {
   /** Ground distance in metres, used for gait animation. */
   stride: number
+  /** Continuous foot contacts. Each whole step alternates the planted foot. */
+  steps?: number
   vx: number
   vz: number
   grounded: boolean
@@ -200,6 +203,7 @@ export function stepOut(
       pitch: 0,
       roll: 0,
       stride: 0,
+      steps: 0,
       vx: 0,
       vz: 0,
       grounded: true,
@@ -225,6 +229,23 @@ export function stepOut(
   return undefined
 }
 
+// Let the shoulders lead the travelling direction by a few degrees. A
+// reversal plants and turns at low speed before accelerating away again.
+function faceTravel(d: Walker, wanted: number, moving: boolean, dt: number) {
+  if (!moving && d.speed === 0) {
+    d.yaw = 0
+    return
+  }
+  const lead = mix(Math.PI, 0.16, smooth(0.21, walkSpeed, d.speed))
+  const aim = moving ? d.vel + clamp(angle(wanted - d.vel), -lead, lead) : d.vel
+  const error = angle(aim - d.h)
+  const limit = mix(10.45, 5.66, runWeight(d.speed))
+  const omega = damp(d.yaw, clamp(error * 17, -limit, limit), 35, dt)
+  const turn = clamp(omega * dt, Math.min(0, error), Math.max(0, error))
+  d.h += turn
+  d.yaw = turn / dt
+}
+
 /** Camera-relative locomotion. Like driving, this runs at the 100 Hz
  * simulation step. Input never writes to the camera's yaw. */
 export function walk(
@@ -242,24 +263,34 @@ export function walk(
   const forward = input.throttle - input.brake,
     side = input.steer
   const strength = Math.hypot(forward, side)
-  const top = (input.boost ? 6.12 : 2.52) * (d.shallow ? 0.62 : 1)
-  const sn = Math.sin(yaw),
-    cs = Math.cos(yaw),
-    scale = top / Math.max(1, strength)
-  const tx = (sn * forward + cs * side) * scale,
-    tz = (sn * side - cs * forward) * scale
+  const top = (input.boost ? runSpeed : walkSpeed) * (d.shallow ? 0.62 : 1)
+  const wanted = yaw + Math.atan2(side, forward)
+  const alignment = Math.cos(wanted - d.h)
+  const target = top * Math.min(1, strength)
+  // From a standstill, pivot on the supporting foot before pushing off.
+  // Already moving, carry momentum through a corner unless doubling back.
+  const push = smooth(0.32, 0.93, alignment)
+  const carry = smooth(0.76, 2.68, d.speed) * smooth(-0.96, 0.01, alignment)
+  const pace = mix(Math.min(target, 0.137), target, Math.max(push, carry))
+  const tx = Math.sin(wanted) * pace,
+    tz = -Math.cos(wanted) * pace
   // Do not spend the acceleration budget pushing into a wall. Retain a
   // short inward probe so the constraint drops as soon as the corner ends.
   const inward = Math.min(0, (tx - d.vx) * d.normalX + (tz - d.vz) * d.normalZ + 0.52)
   const ax = tx - d.vx - inward * d.normalX,
     az = tz - d.vz - inward * d.normalZ
   const dv = Math.hypot(ax, az)
-  const acceleration = d.grounded ? (strength ? 16.2 : 23.4) : strength ? 4.5 : 0.78
+  const slowing = !strength || d.speed > pace + 0.01
+  const acceleration = !d.grounded
+    ? strength
+      ? 4.5
+      : 0.78
+    : slowing
+      ? 11.7 + 8.7 * runWeight(d.speed)
+      : 8.64 + 4.86 * runWeight(target)
   const rate = dv > 0 ? Math.min(1, (dt * acceleration) / dv) : 0
   d.vx += ax * rate
   d.vz += az * rate
-  const turn = strength ? angle(Math.atan2(tx, -tz) - d.h) : 0
-  d.h += clamp(turn * (1 - Math.exp(-15 * dt)), -12 * dt, 12 * dt)
   if (input.handbrake && !d.jumpHeld && d.grounded) {
     d.grounded = false
     d.vy = 3.74
@@ -306,7 +337,8 @@ export function walk(
   d.vz = speed > 0 ? (vz * speed) / measured : 0
   d.speed = speed
   if (speed > 0.001) d.vel = Math.atan2(d.vx, -d.vz)
-  d.boosting = input.boost && speed > 2.52
+  faceTravel(d, wanted, strength > 0, dt)
+  d.boosting = speed > walkSpeed + 0.25
   if (next) {
     d.x = next.x
     d.z = next.z
@@ -315,7 +347,9 @@ export function walk(
   d.landing = Math.max(0, d.landing - dt / 0.17)
   if (d.grounded) {
     d.y = y
-    d.stride += speed * dt
+    const metres = speed * dt
+    d.stride += metres
+    d.steps = (d.steps ?? 0) + metres / stepLength(speed)
   } else {
     d.airtime += dt
     const before = d.y

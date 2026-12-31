@@ -4,7 +4,7 @@ import { coastDistance } from '../core/land'
 import { clamp, dist, mix, randomSeed, smooth, TAU, type Point } from '../core/math'
 import { bridges } from '../core/roads'
 import { citizens } from '../core/residents'
-import { stepLength } from '../core/gait'
+import { runWeight, stepLength, walkSpeed } from '../core/gait'
 import { waterfront } from '../core/world'
 import type { Climate } from './climate'
 import type { Driver } from './drive'
@@ -324,30 +324,26 @@ export function islandSounds(car: Driver, right: Point, climate: Climate, sites:
   } as const
 }
 
-// Distance follows the same footfall phase as the animated character. Do
-// not repay skipped steps after a cut, a menu, or an airborne interval.
+// Simulation accumulates exact foot contacts at 100 Hz. The distance
+// fallback is for older walkers that only provide the odometer.
 export class Footfalls {
   private measured = 0
-  private phase = 0
-  private side = 1
+  private steps = 0
   private grounded = true
   update(person: Walker, right: Point, reset = false) {
     const distance = person.stride - this.measured
     const landed = !this.grounded && person.grounded
+    const before = this.steps
     this.measured = person.stride
     this.grounded = person.grounded
-    if (reset || distance < 0 || distance > 1.65) {
-      this.phase = 0
-      this.side = 1
+    this.steps = person.steps ?? before + (person.grounded && !landed ? distance / stepLength(person.speed) : 0)
+    if (reset || distance < 0 || distance > 2 || this.steps < before || this.steps - before > 1.5) {
+      this.steps = person.steps ?? 0
       return
     }
     if (!person.grounded) return
-    if (!landed) {
-      if (distance <= 0 || Math.abs(person.speed) < 0.086) return
-      this.phase += distance / stepLength(person.speed)
-      if (this.phase < 1) return
-      this.phase -= 1
-    } else this.phase = 0
+    const foot = Math.floor(this.steps)
+    if (!landed && foot === Math.floor(before)) return
     const kind = person.shallow
       ? 'stepWater'
       : person.surface === 'road'
@@ -357,11 +353,10 @@ export class Footfalls {
           : person.surface === 'grass'
             ? 'stepGrass'
             : 'stepDirt'
-    const pan = this.side * 0.147 * (Math.cos(person.h) * right.x + Math.sin(person.h) * right.z)
-    this.side = -this.side
+    const pan = (foot % 2 ? 1 : -1) * 0.147 * (Math.cos(person.h) * right.x + Math.sin(person.h) * right.z)
     const gain = landed
       ? 0.184
-      : (person.boosting ? 0.143 : 0.102) * (0.671 + 0.329 * smooth(0, 2.5, Math.abs(person.speed)))
+      : mix(0.102, 0.143, runWeight(person.speed)) * (0.671 + 0.329 * smooth(0, walkSpeed, Math.abs(person.speed)))
     return { kind, pan: landed ? 0 : pan, gain } as const
   }
 }
