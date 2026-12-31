@@ -64,6 +64,7 @@ export class Controls {
   down = new Set<string>()
   private pad = new Set<string>()
   private consumed = new Set<string>()
+  private pointerLocked = false
   touch = new Map<number, string>()
   private coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches
   mode: ControlMode = this.coarse ? 'touch' : 'keyboard'
@@ -72,17 +73,36 @@ export class Controls {
   zoom = 1
   lookBack = false
   drag: number | null = null
+  freeLook = false
+  canFreeLook: () => boolean = () => false
+  onFreeLook: (enabled: boolean) => void = () => {}
   onAction: (key: string) => void = () => {}
   onPadAction: (key: string) => boolean | void = () => {}
   onGesture: () => void = () => {}
   onOrbit: () => void = () => {}
   onBlur: () => void = () => {}
   onZoom: () => boolean = () => false
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(private canvas: HTMLCanvasElement) {
     const add = (key: string) => {
       if (!this.down.has(key)) this.onAction(key)
       this.down.add(key)
     }
+    // Some browsers release the pointer before delivering the same Esc key.
+    let ignoreEscapeUntil = 0,
+      previous: MouseEvent | undefined
+    document.addEventListener('pointerlockchange', () => {
+      previous = undefined
+      const wasLocked = this.pointerLocked
+      this.pointerLocked = document.pointerLockElement === canvas
+      if (this.pointerLocked) {
+        // A pending request can complete after a menu or blur cancelled it.
+        if (!this.freeLook) document.exitPointerLock?.()
+        else if (!this.canFreeLook()) this.resetOrbit()
+      } else if (wasLocked && this.freeLook) {
+        ignoreEscapeUntil = performance.now() + 180
+        this.resetOrbit()
+      }
+    })
     window.addEventListener('keydown', e => {
       if (
         e.metaKey ||
@@ -105,10 +125,24 @@ export class Controls {
       if (e.repeat) return
       this.mode = 'keyboard'
       this.onGesture()
+      if (e.code === 'KeyL') {
+        e.preventDefault()
+        this.toggleFreeLook()
+        return
+      }
+      if (e.code === 'Escape' && (this.freeLook || performance.now() < ignoreEscapeUntil)) {
+        ignoreEscapeUntil = 0
+        if (this.freeLook) this.resetOrbit()
+        return
+      }
       add(e.code)
     })
-    window.addEventListener('keyup', e => this.down.delete(e.code))
+    window.addEventListener('keyup', e => {
+      this.down.delete(e.code)
+      if (e.code === 'Escape') ignoreEscapeUntil = 0
+    })
     window.addEventListener('blur', () => {
+      previous = undefined
       this.clear()
       this.onBlur()
     })
@@ -129,28 +163,71 @@ export class Controls {
       this.touch.set(e.pointerId, el.dataset.hold)
       el.classList.add('held')
     })
+    let lastX = 0,
+      lastY = 0,
+      click = false,
+      lockedTravel = 0
     const up = (e: PointerEvent) => {
-      if (this.drag === e.pointerId) this.drag = null
+      if (this.drag === e.pointerId) {
+        this.drag = null
+        if (
+          click &&
+          e.type === 'pointerup' &&
+          e.button === 0 &&
+          Math.hypot(e.clientX - lastX, e.clientY - lastY) < 4
+        )
+          this.toggleFreeLook()
+        click = false
+      }
       this.touch.delete(e.pointerId)
       if (e.target instanceof Element) e.target.closest('[data-hold]')?.classList.remove('held')
     }
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', up)
-    let lastX = 0,
-      lastY = 0
     canvas.addEventListener('pointerdown', e => {
       this.drag = e.pointerId
-      canvas.setPointerCapture(e.pointerId)
+      click = e.pointerType === 'mouse' && e.button === 0 && this.canFreeLook()
+      lockedTravel = 0
+      if (click) previous = e
+      if (!this.freeLook || e.pointerType !== 'mouse') canvas.setPointerCapture?.(e.pointerId)
       lastX = e.clientX
       lastY = e.clientY
     })
     canvas.addEventListener('pointermove', e => {
       if (this.drag !== e.pointerId) return
+      if (click && Math.hypot(e.clientX - lastX, e.clientY - lastY) >= 4) click = false
+      if (click || (this.freeLook && e.pointerType === 'mouse')) return
       this.orbit += (lastX - e.clientX) * 0.00591
       this.elevation = clamp(this.elevation + (e.clientY - lastY) * 0.005, -0.26, 0.886)
       this.onOrbit()
       lastX = e.clientX
       lastY = e.clientY
+    })
+    const look = (dx = 0, dy = 0) => {
+      if (!this.freeLook || (!dx && !dy)) return
+      if (!this.canFreeLook()) return this.resetOrbit()
+      if (click && this.pointerLocked) {
+        lockedTravel += Math.hypot(dx, dy)
+        if (lockedTravel >= 4) click = false
+      }
+      this.orbit += dx * 0.0038
+      this.elevation = clamp(this.elevation + dy * 0.0038, -0.26, 0.886)
+      this.onOrbit()
+    }
+    document.addEventListener('mousemove', e => {
+      if (document.pointerLockElement === canvas) look(e.movementX, e.movementY)
+    })
+    // Without Pointer Lock the cursor may cross menus or leave the window.
+    // Only compare positions received inside this canvas on the same visit.
+    canvas.addEventListener('mouseleave', () => {
+      previous = undefined
+      if (!this.pointerLocked) click = false
+    })
+    canvas.addEventListener('mousemove', e => {
+      if (document.pointerLockElement) return
+      if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return look(e.movementX, e.movementY)
+      if (previous) look(e.clientX - previous.clientX, e.clientY - previous.clientY)
+      previous = e
     })
     canvas.addEventListener(
       'wheel',
@@ -164,13 +241,37 @@ export class Controls {
     )
     canvas.oncontextmenu = e => e.preventDefault()
   }
+  toggleFreeLook() {
+    if (this.freeLook) return this.resetOrbit()
+    if (
+      !this.canFreeLook() ||
+      document.hidden ||
+      (document.pointerLockElement && document.pointerLockElement !== this.canvas)
+    )
+      return
+    this.drag = null
+    this.freeLook = true
+    this.onFreeLook(true)
+    // Older browsers return void. A missing API, sandbox denial or a rejected
+    // promise all leave ordinary canvas mouse movement available.
+    try {
+      void this.canvas.requestPointerLock?.()?.catch(() => {})
+    } catch {}
+  }
   resetOrbit() {
     this.orbit = 0
     this.elevation = 0
     this.zoom = 1
     this.drag = null
+    if (this.freeLook) {
+      this.freeLook = false
+      this.pointerLocked = false
+      if (document.pointerLockElement === this.canvas) document.exitPointerLock?.()
+      this.onFreeLook(false)
+    }
   }
   clear() {
+    if (this.freeLook) this.resetOrbit()
     this.down.clear()
     this.touch.clear()
     // Do not turn a held boost / handbrake into a new confirm / back press
@@ -187,6 +288,7 @@ export class Controls {
     }
   }
   poll(): Input {
+    if (this.freeLook && !this.canFreeLook()) this.resetOrbit()
     const btns = new Set<string>([...this.down, ...this.touch.values()])
     const g = this.gamepad()
     let axis = 0,
