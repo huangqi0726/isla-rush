@@ -1,45 +1,60 @@
 import { blueIce } from '../core/backcountry'
+import { blockType } from '../core/city'
 import { buildLand, grid } from '../core/land'
 import { clamp, randomSeed, TAU } from '../core/math'
 import { crater, highland, ravine, saltFlat, saltRadius, springs, tidePool, volcano } from '../core/outer-islands'
+import { roads } from '../core/roads'
 import { EDGE, regionAt } from '../core/world'
 
 type Ctx = CanvasRenderingContext2D
 const bands = [
-  [0xc2ce87, 0xadc779, 0x94b679, 0x81a66a, 0x749063],
-  [0xb0cdd0, 0xc6dfe0, 0xeef7ee, 0xcedfe8, 0xa3bed3],
-  [0xf8d18c, 0xefb974, 0xe0975e, 0xc97551, 0xb55842],
-  [0x90bea2, 0xb9b3b7, 0xbbbacc, 0xaaa7c0, 0x9999b3],
-  [0x92c987, 0x76b783, 0x58a279, 0x518d74, 0x3d7b70],
-  [0x70b899, 0xaccc72, 0xc7d472, 0xe0c665, 0xadc265, 0x7ea360, 0x60876c],
-  [0xe49a6c, 0xd9855e, 0xc56c58, 0xae5752, 0x944e54, 0x784559, 0x5c405a],
+  [0xd3d98c, 0xa9ca7e, 0x7ab37b, 0x559673, 0x3f7b66],
+  [0x95c9cf, 0xb7dbdf, 0xf7fbf2, 0xe0eff5, 0xb7d6e7],
+  [0xffdc8c, 0xf6be69, 0xe49a5c, 0xce754b, 0xa84f3c],
+  [0xdac1a5, 0xd4ccba, 0xa4afba, 0xb7b3bf, 0x95c1ac, 0x83b887],
+  [0x96cb89, 0x66b587, 0x389d79, 0x25866f, 0x24615d, 0x79b461, 0xcbd975],
+  [0x65b09c, 0xafcc79, 0xcdd777, 0xe7ca67, 0xacc561, 0x759c63, 0x547663],
+  [0xf4ad70, 0xec935e, 0xd06b51, 0xb04f45, 0x8b414e, 0x703451, 0x412e49],
 ]
 const canyon = [0xd88e6a, 0xc47a60, 0xba6553, 0xa2544e]
+const intervals = [13, 45, 8, 0, 14, 30, 55]
+
+function blend(a: number, b: number, t: number) {
+  const r = (a >> 16) + ((b >> 16) - (a >> 16)) * t
+  const g = ((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t
+  const blue = (a & 255) + ((b & 255) - (a & 255)) * t
+  return (r << 16) | (g << 8) | blue
+}
+
+function heightInk(colors: number[], h: number) {
+  const level = clamp(h, 0, colors.length - 1)
+  const i = Math.floor(level)
+  return i === colors.length - 1 ? colors[i] : blend(colors[i], colors[i + 1], level - i)
+}
 
 function paint(id: number, x: number, z: number, h: number, shore: number) {
-  if (shore < -96) return 0x438eaa
-  if (shore < -44) return 0x4699af
-  if (shore < -17) return 0x53afbb
-  if (shore < -4) return 0x79ccbf
-  if (shore < 3) return 0xfff8d7
-  if (shore < 14) return 0xe9c88c
+  // Use the same shore field as the playable terrain, including inland lakes.
+  if (shore < -460) return 0x225776
+  if (shore < -93) return blend(0x225776, 0x2a82a0, (shore + 460) / 367)
+  if (shore < -32) return blend(0x308ca6, 0x4ab6bb, (shore + 93) / 61)
+  if (shore < -1) return blend(0x62c6c4, 0x9fe4cc, (shore + 32) / 31)
+  if (shore < 5) return 0xfff6d5
+  if (shore < 15) return 0xf2cb8b
   switch (id) {
     case 0:
       if (
         x + Math.cos(0.021 * z) * 27 + Math.sin(0.051 * z + 0.031 * x) * 14 + Math.cos(0.149 * z) * 5 >
         226 - z * 0.178
       )
-        return canyon[clamp(Math.floor(h / 12), 0, 3)]
+        return heightInk(canyon, h / 12)
       break
     case 1:
       if (blueIce(x, z) < 64) return 0x67b8d8
-      return bands[id][clamp(Math.floor(h / 42), 0, 4)]
+      break
     case 2:
-      return bands[id][clamp(Math.floor((h - 8) / 6), 0, 4)]
+      return heightInk(bands[id], (h - 8) / intervals[id])
     case 3:
-      return bands[id][Math.max(Math.abs(x), Math.abs(z - 1940)) < 610 ? 2 : 0]
-    case 5:
-      return bands[id][clamp(Math.floor(h / 28), 0, 6)]
+      return bands[id][blockType({ x, z })]
     case 6: {
       const u = x - volcano.x,
         v = z - volcano.z
@@ -49,21 +64,66 @@ function paint(id: number, x: number, z: number, h: number, shore: number) {
       if (Math.hypot((x - tidePool.x) * 0.71, z - tidePool.z) < 286 && h < 6) return 0xffd990
       if (Math.hypot(x - springs.x, z - springs.z) < 107) return 0xe9c382
       if (shore < 37) return 0x7a5b67
-      return bands[id][clamp(Math.floor(h / 53), 0, 6)]
+      break
     }
   }
-  return bands[id][clamp(Math.floor(h / 11), 0, 4)]
+  return heightInk(bands[id], h / intervals[id])
 }
 
-// Sample the existing heightfield at the centre of each 8 m cell. A cell covers
-// three map pixels exactly, avoiding both repeated coast evaluations and grid seams.
+// Mean relief across 72 m, first across rows and then columns, suppresses
+// the fine corrugations felt by the suspension without blurring the coast.
+function average(samples: Float32Array, n: number, step: number) {
+  const line = new Float32Array(n)
+  for (let start = 0; start < n; start++) {
+    const offset = step === 1 ? start * n : start
+    for (let k = 0; k < n; k++) line[k] = samples[offset + k * step]
+    let sum = 0
+    for (let k = -4; k <= 4; k++) sum += line[Math.max(0, k)]
+    for (let k = 0; k < n; k++) {
+      samples[offset + k * step] = sum / 9
+      sum += line[Math.min(n - 1, k + 5)] - line[Math.max(0, k - 4)]
+    }
+  }
+}
+
+// Two sweeps across the water mask give a continuous distance from the
+// nearest land, even where the simulation switches island height functions.
+function shoreDistance(depth: Float32Array, n: number, step: number) {
+  for (let j = 1; j < n - 1; j++) {
+    let q = step > 0 ? j * n + 1 : (n - j) * n - 2
+    for (let i = 1; i < n - 1; i++, q += step) {
+      if (!depth[q]) continue
+      const above = q - step * n
+      depth[q] = Math.min(
+        depth[q],
+        1 + Math.min(depth[above], depth[q - step]),
+        Math.SQRT2 + Math.min(depth[above - 1], depth[above + 1])
+      )
+    }
+  }
+}
+
 export const atlasPixels = 3456
 export function relief(c: Ctx) {
   buildLand()
-  const { step, res, heights, shore } = grid
+  const { step, res, heights, shore, verge } = grid
   const cell = 8,
     stride = cell / step,
     count = (EDGE * 2) / cell
+  const profile = new Float32Array(count * count)
+  const depth = new Float32Array(count * count)
+  for (let j = 0; j < count; j++) {
+    let k = (j + 0.5) * stride * res + stride * 0.5
+    for (let i = 0; i < count; i++, k += stride) {
+      const q = j * count + i
+      profile[q] = heights[k]
+      depth[q] = shore[k] < 0 ? 1000 : 0
+    }
+  }
+  average(profile, count, 1)
+  average(profile, count, count)
+  shoreDistance(depth, count, 1)
+  shoreDistance(depth, count, -1)
   const sheet = document.createElement('canvas')
   sheet.width = sheet.height = count
   const base = sheet.getContext('2d')!,
@@ -74,9 +134,18 @@ export function relief(c: Ctx) {
     let k = (j + 0.5) * stride * res + stride * 0.5
     for (let i = 0; i < count; i++, k += stride) {
       const x = (i + 0.5) * cell - EDGE
-      const ink = paint(regionAt(x, z), x, z, heights[k], shore[k])
-      const slope = heights[k + 1] + heights[k + res] - heights[k - 1] - heights[k - res]
-      const tint = shore[k] > 23 ? 1 + clamp(slope * 0.009, -0.076, 0.067) : 1
+      const area = regionAt(x, z)
+      const q = j * count + i
+      const elevation = profile[q] * 0.91 + heights[k] * 0.09
+      const ink = paint(area, x, z, elevation, depth[q] ? -cell * (depth[q] - 0.5) : shore[k])
+      let tint = 1
+      if (shore[k] > 24 && intervals[area] && j > 0 && j < count - 1) {
+        const slope = profile[q + 1] + profile[q + count] - profile[q - 1] - profile[q - count]
+        const level = profile[q] / intervals[area]
+        const line = clamp(1 - Math.abs(level - Math.round(level)) * 12)
+        tint += clamp(slope * 0.018, -0.16, 0.13)
+        if (verge[k] > 8) tint -= line * clamp(Math.abs(slope), 0, 1) * 0.143
+      }
       image.data[index++] = (ink >> 16) * tint
       image.data[index++] = ((ink >> 8) & 255) * tint
       image.data[index++] = (ink & 255) * tint
@@ -84,9 +153,11 @@ export function relief(c: Ctx) {
     }
   }
   base.putImageData(image, 0, 0)
-  c.imageSmoothingEnabled = false
-  c.drawImage(sheet, -EDGE, -EDGE, 2 * EDGE, 2 * EDGE)
+  c.save()
   c.imageSmoothingEnabled = true
+  c.imageSmoothingQuality = 'high'
+  c.drawImage(sheet, -EDGE, -EDGE, 2 * EDGE, 2 * EDGE)
+  c.restore()
 }
 
 function ellipse(c: Ctx, x: number, z: number, w: number, h: number, ink: string) {
@@ -94,6 +165,67 @@ function ellipse(c: Ctx, x: number, z: number, w: number, h: number, ink: string
   c.beginPath()
   c.ellipse(x, z, w, h, 0, 0, TAU)
   c.fill()
+}
+
+// Interpolate the sea-level crossing between the terrain samples. This keeps
+// the surf line crisp at 3× without allocating a larger world texture.
+function coastline(c: Ctx) {
+  const { shore, res, step } = grid
+  const cell = step * 2
+  c.beginPath()
+  for (let j = 0; j < res - 2; j += 2) {
+    const z = j * step - EDGE
+    for (let i = 0; i < res - 2; i += 2) {
+      const k = j * res + i
+      const a = shore[k]
+      if (Math.abs(a) > 20) continue
+      const b = shore[k + 2],
+        d = shore[k + res * 2],
+        e = shore[k + res * 2 + 2]
+      const top = a < 0 !== b < 0,
+        bottom = d < 0 !== e < 0
+      const left = a < 0 !== d < 0,
+        right = b < 0 !== e < 0
+      if (!top && !bottom && !left) continue
+      const x = i * step - EDGE
+      if (top) c.moveTo(x + (cell * a) / (a - b), z)
+      else if (left) c.moveTo(x, z + (cell * a) / (a - d))
+      else c.moveTo(x + cell, z + (cell * b) / (b - e))
+      if (bottom) c.lineTo(x + (cell * d) / (d - e), z + cell)
+      else if (right) c.lineTo(x + cell, z + (cell * b) / (b - e))
+      else c.lineTo(x, z + (cell * a) / (a - d))
+    }
+  }
+  c.lineCap = 'round'
+  c.strokeStyle = '#c0fff0a4'
+  c.lineWidth = 13
+  c.stroke()
+  c.strokeStyle = '#fff4cd'
+  c.lineWidth = 5
+  c.stroke()
+}
+
+// City blocks follow their street's angle and leave the station forecourt,
+// waterfront, intersections and tower park clear.
+function cityBlocks(c: Ctx) {
+  const rng = randomSeed(413)
+  const { step, res, shore, verge } = grid
+  for (const road of roads) {
+    if (road.region !== 3 || road.bridge || road.dirt) continue
+    for (const side of [-1, 1]) {
+      for (let s = 24; s < road.length - 20; s += 22 + 18 * rng()) {
+        const p = road.at(s, side * (road.width * 0.5 + 19))
+        const k = Math.round((p.x + EDGE) / step) + res * Math.round((p.z + EDGE) / step)
+        if (shore[k] < 32 || verge[k] < 13 || blockType(p) >= 4) continue
+        c.save()
+        c.translate(p.x, p.z)
+        c.rotate(p.h)
+        c.fillStyle = rng() > 0.29 ? '#44436444' : '#fff7e05a'
+        c.fillRect(-10, -9, 15 + rng() * 9, 13 + rng() * 12)
+        c.restore()
+      }
+    }
+  }
 }
 function windmill(c: Ctx, x: number, z: number) {
   c.save()
@@ -271,6 +403,8 @@ export function islandArt(c: Ctx) {
   c.save()
   c.lineJoin = 'round'
   c.lineCap = 'round'
+  coastline(c)
+  cityBlocks(c)
   valley(c)
   caldera(c)
   c.restore()
