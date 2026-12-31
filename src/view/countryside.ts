@@ -3,7 +3,6 @@ import { Kit, shade, solids, matrix, unlit } from './kit'
 import { randomSeed, TAU, type V3 } from '../core/math'
 import { roadById, type Pose } from '../core/roads'
 import { terrainY } from '../core/land'
-import { farmBales } from '../core/places'
 const white = '#fff0c1',
   wood = '#94503b',
   slate = '#46405a',
@@ -108,7 +107,7 @@ function windmill() {
   g.add(k.mesh(), hot.mesh(unlit, false), rotor)
   return { g, rotor }
 }
-function hay() {
+export function hay() {
   const k = new Kit()
   k.tube('#dc8f2f', [0, 1.01, 0], 1.024, 1.024, 2.164, 12, [Math.PI / 2, 0, 0])
   for (const s of [-1, 1]) {
@@ -166,12 +165,6 @@ export function farm() {
   const home = roadById.JD,
     high = roadById.CD
   spot(barn(), home.at(309, 21), 1.096)
-  const bales = hay()
-  for (const { p, scale, spin } of farmBales()) {
-    const mesh = bales.mesh()
-    spot(mesh, p, scale)
-    mesh.rotation.y += spin
-  }
   for (const [r, s, d] of [
     [home, 263, 29],
     [high, 181, 22],

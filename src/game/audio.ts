@@ -155,6 +155,7 @@ export class AudioEngine {
   private cut = -1
   private lastUpdate = -1
   private lastHorn = -1
+  private lastKnock = -1
   private lastShift = -1
   private lastSeam = -1
   private lastHit = -1
@@ -232,7 +233,7 @@ export class AudioEngine {
     void this.ctx?.close().catch(() => {})
     this.ctx = this.mix = undefined
     this.model = -1
-    this.lastHorn = this.lastShift = this.lastSeam = this.lastHit = -1
+    this.lastHorn = this.lastShift = this.lastSeam = this.lastHit = this.lastKnock = -1
   }
   private play(
     source: AudioScheduledSourceNode,
@@ -344,8 +345,10 @@ export class AudioEngine {
         this.beep(347, 1364, 0.963, 0.29, 'triangle')
         break
       case 'cone':
-        this.hiss(1640, 516, 0.213, 0.238, true)
-        this.beep(185, 57, 0.193, 0.241, 'triangle', true)
+        if (this.ctx.currentTime - this.lastKnock < 0.076) return
+        this.lastKnock = this.ctx.currentTime
+        this.hiss(1280 + power * 540, 516, 0.15 + power * 0.073, 0.073 + power * 0.19, true)
+        this.beep(246 - power * 76, 57, 0.193, 0.081 + power * 0.16, 'triangle', true)
         break
       case 'boost':
         this.hiss(3424, 521, 0.796, 0.46, true)

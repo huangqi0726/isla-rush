@@ -1,4 +1,4 @@
-import { dist, offset, randomSeed, gridKey } from './math'
+import { dist, offset, randomSeed } from './math'
 import { coastDistance, district, terrainY, ground, pavementY } from './land'
 import { homeRoads, roadNear, roadById, bridges, spawn, type Pose } from './roads'
 import {
@@ -19,10 +19,12 @@ import { placeCampProps, type CampProp } from './camps'
 import { preserve } from './backcountry'
 import { type ScenicSpot } from './roadside'
 import { furnish } from './frontier'
+import { populateLiving, type LivingSite } from './living'
+import { LooseIndex } from './loose'
 import { CollisionWorld } from './collision'
-export type Prop = Pose & { s: number; kind: string; y: number; vertical?: number }
-export const softKinds = new Set(['marker', 'cone', 'flagTeal', 'flagCoral', 'left', 'right', 'snowPole'])
+export type Prop = Pose & { s: number; kind: string; y: number; vertical?: number; looseId?: number }
 export class ObjectMap extends CollisionWorld {
+  living: LivingSite[] = []
   glows: [number, number, number][] = []
   electric: (Pose & { id: string; y: number; turn: number })[] = []
   sites = buildingPlan()
@@ -30,20 +32,7 @@ export class ObjectMap extends CollisionWorld {
   camps: CampProp[] = []
   props: Prop[] = []
   cones: Pose[] = []
-  loose = new Map<number, (Prop & { id: number })[]>()
-  registerBreakables() {
-    let id = 0
-    for (const p of this.props)
-      if (softKinds.has(p.kind)) {
-        const item = { ...p, id: id++ }
-        for (const i of [-1, 0, 1])
-          for (const j of [-1, 0, 1]) {
-            const key = gridKey(p.x, p.z, 16) + i * 4096 + j
-            if (!this.loose.has(key)) this.loose.set(key, [])
-            this.loose.get(key)!.push(item)
-          }
-      }
-  }
+  readonly loose: LooseIndex
   rails: { a: Pose; b: Pose; style: number }[] = []
   addGuard(a: Pose, b: Pose, style: number) {
     this.rails.push({ a, b, style })
@@ -145,7 +134,10 @@ export class ObjectMap extends CollisionWorld {
     for (const { p, width } of fixtures.poles)
       for (const dir of [-1, 1])
         this.addCollider(offset(p, p.h, (width * 0.5 + 1.95) * dir), 0.176, 'market-pole', 7.1)
-    for (const { p, scale } of farmBales()) this.addCollider(p, 0.92 * scale, 'hay', 1.6 * scale)
+    for (const { p, scale, spin } of farmBales()) {
+      this.addCollider(p, 0.92 * scale, 'hay', 1.6 * scale)
+      this.props.push({ ...p, h: p.h + Math.PI * 0.5 - spin, s: scale, kind: 'hay', y: terrainY(p.x, p.z) })
+    }
     const barn = roadById.JD.at(309, 21)
     this.addBox({ ...barn, h: barn.h + Math.PI * 0.5 }, 6.58, 5.98, 'farm', 15.4)
     this.addCollider(roadById.JD.at(263, 29), 4.6, 'farm', 17.49)
@@ -391,7 +383,8 @@ export class ObjectMap extends CollisionWorld {
     furnish(this)
     stockStreets(this)
     this.camps = placeCampProps(this)
-    this.registerBreakables()
+    this.living = populateLiving(this)
+    this.loose = new LooseIndex(this, this.props)
     // Small outcrops follow the waterline.
     for (let i = 0; i < 2300; i++) {
       const x = rng() * 1500 - 750,

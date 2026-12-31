@@ -11,7 +11,9 @@ import { angle, dist, offset, clamp, type Point } from '../core/math'
 import { elevation, ground } from '../core/land'
 import { type Simulation } from '../game/sim'
 import { paints, ramps, rivalPaint, rivalModel } from '../game/data'
-import { Batch, matrix, canvasMap, color, axisZ } from './kit'
+import { matrix, canvasMap, color, axisZ } from './kit'
+import { animateLoose } from './knock'
+import type { Knock } from '../game/knock'
 import type { Scenery } from './scenery'
 
 type Shape = 'mist' | 'flake' | 'spark' | 'chip'
@@ -147,6 +149,35 @@ export class Effects {
       grain.life = (spark ? 0.095 : 0.205) + Math.random() * (0.081 + force * 0.119)
       grain.size = (spark ? 0.107 : 0.051) * (0.74 + Math.random() * 0.96) * (0.64 + force * 0.6)
       grain.gravity = spark ? 16.2 : 12.9
+    }
+  }
+  scatter({ item, x, z, strength }: Knock) {
+    if (strength < 0.035) return
+    const p = item.prop
+    const leaves = item.motion === 'bend'
+    const straw = /hay/i.test(p.kind)
+    const colors = leaves
+      ? ['#5e9649', '#9fc957', '#f1d665']
+      : straw
+        ? ['#ffcf55', '#ffc93a', '#cf8127']
+        : item.motion === 'roll'
+          ? ['#c4ae96', '#9a8c82', '#8d7364']
+          : ['#ffe398', '#ff763e', '#ffe5be']
+    const count = Math.ceil((leaves || straw ? 21 : 9) * strength)
+    for (let i = 0; i < count; i++) {
+      const chip = this.spawn(leaves || straw ? 'flake' : 'chip', colors[i % 3])
+      if (!chip) break
+      const sideways = (Math.random() - 0.5) * 6
+      const push = strength * (2 + Math.random() * 5)
+      chip.x = p.x + z * sideways * 0.14
+      chip.z = p.z - x * sideways * 0.14
+      chip.y = p.y + 0.32 + Math.random() * (leaves ? 2 : 0.63)
+      chip.vx = x * push + z * sideways
+      chip.vz = z * push - x * sideways
+      chip.vy = 0.8 + Math.random() * 3.8
+      chip.life = (leaves ? 0.9 : 0.38) + Math.random() * 0.33
+      chip.size = (leaves ? 0.115 : 0.048) * (1 + Math.random() * 0.72)
+      chip.gravity = leaves ? 7 : 13
     }
   }
   fragment(p: Point, type: string, model = 2) {
@@ -328,7 +359,6 @@ export class Actors {
   rivals: Vehicle[] = []
   fx: Effects
   last = 0
-  private loose: Batch[]
   private pose = 0
   private sample = new T.Vector3()
   constructor(
@@ -349,40 +379,13 @@ export class Actors {
       this.rivals.push(bot)
       scene.add(bot.root)
     }
-    this.loose = scenery.dynamic
+    let active = false
+    const shade = scenery.batches.get('shade')
     scenery.animateMarkers = () => {
-      this.cones(sim)
+      if (active || sim.knocked.size) animateLoose(scenery.dynamic, shade, sim.knocked, sim.propTime)
+      active = sim.knocked.size > 0
       scenery.metro.lead = sim.journey?.id === 3 ? leadTrain(sim.journey) : null
     }
-  }
-  private cones(sim: Simulation) {
-    if (!sim.knocked.size) return
-    for (const batch of this.loose) {
-      const mesh = batch.mesh
-      let n = 0
-      for (const it of batch.visible) {
-        const i = it.id!,
-          t = sim.elapsed - (sim.knocked.get(i) ?? -20)
-        if (t > 9.57) {
-          mesh.setMatrixAt(n++, it.m)
-          continue
-        }
-        if (t > 3.6) continue
-        const v = Math.min(t, 1.56),
-          x = it.p.x + Math.sin(2.347 * i) * v * 2.56,
-          z = it.p.z - Math.cos(1.478 * i) * v * 2.56
-        const y = ground(x, z) + Math.max(0.13, 4.39 * v - v * v * 5.462)
-        mesh.setMatrixAt(n++, matrix([x, y, z], v * 4.56, clamp((3.6 - t) * 2), Math.min(1.52, v * 5), v * 0.372))
-      }
-      mesh.count = n
-      mesh.visible = n > 0
-      if (n) {
-        mesh.instanceMatrix.clearUpdateRanges()
-        mesh.instanceMatrix.addUpdateRange(0, n * 16)
-        mesh.instanceMatrix.needsUpdate = true
-      }
-    }
-    for (const [i, t] of sim.knocked) if (sim.elapsed - t > 10) sim.knocked.delete(i)
   }
   private updateBest(sim: Simulation) {
     if (this.ghost) this.ghost.root.visible = false

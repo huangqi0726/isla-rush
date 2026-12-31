@@ -153,7 +153,7 @@ const shadowClip = new T.Matrix4(),
   caster = new T.Sphere()
 export class Batch {
   mesh: T.InstancedMesh
-  items: { m: T.Matrix4; p: Point; id?: number }[] = []
+  items: { m: T.Matrix4; p: Point; id?: number; slot?: number; displaced?: boolean }[] = []
   visible: typeof this.items = []
   private cells = new Map<number, typeof this.items>()
   private slots: typeof this.items = []
@@ -165,7 +165,7 @@ export class Batch {
   private minZ = Infinity
   private maxX = -Infinity
   private maxZ = -Infinity
-  private loose = false
+  loose = false
   private sortCasters = false
   constructor(
     public geometry: T.BufferGeometry,
@@ -198,7 +198,7 @@ export class Batch {
     mesh.castShadow = this.cast
     mesh.receiveShadow = this.receive
     mesh.visible = false
-    this.sortCasters = this.cast && !this.loose && !this.material.transparent
+    this.sortCasters = this.cast && !this.material.transparent
     if (this.sortCasters) {
       if (!this.geometry.boundingSphere) this.geometry.computeBoundingSphere()
       // Only shorten the shadow draw. Both passes use one instance buffer.
@@ -210,7 +210,9 @@ export class Batch {
         shadowClip.multiplyMatrices(sun.projectionMatrix, sun.matrixWorldInverse).multiply(mesh.matrixWorld)
         shadowFrustum.setFromProjectionMatrix(shadowClip, sun.coordinateSystem, sun.reversedDepth)
         while (mesh.count > 0) {
-          caster.copy(this.geometry.boundingSphere!).applyMatrix4(this.slots[mesh.count - 1].m)
+          const it = this.slots[mesh.count - 1]
+          if (it.displaced) break
+          caster.copy(this.geometry.boundingSphere!).applyMatrix4(it.m)
           if (shadowFrustum.intersectsSphere(caster)) break
           mesh.count--
         }
@@ -229,7 +231,7 @@ export class Batch {
       center.z < this.minZ - distance ||
       center.z > this.maxZ + distance
     ) {
-      this.visible.length = this.mesh.count = 0
+      this.slots.length = this.visible.length = this.mesh.count = 0
       this.mesh.visible = false
       return
     }
@@ -257,7 +259,6 @@ export class Batch {
           if (!this.sortCasters || sq <= 72 * 72) this.near.push(it)
           else if (sq <= 132 * 132) this.mid.push(it)
           else this.far.push(it)
-          if (it.id !== undefined) this.visible.push(it)
         }
       }
     let i = 0,
@@ -265,8 +266,13 @@ export class Batch {
       last = -1
     for (const list of this.layers) {
       for (const it of list) {
-        if (this.loose || this.slots[i] !== it) {
+        if (it.id !== undefined) {
+          it.slot = i
+          this.visible.push(it)
+        }
+        if (this.slots[i] !== it) {
           this.slots[i] = it
+          if (it.displaced) it.displaced = false
           this.mesh.setMatrixAt(i, it.m)
           if (i < first) first = i
           last = i
@@ -276,6 +282,9 @@ export class Batch {
     }
     this.slots.length = this.mesh.count = i
     this.mesh.visible = i > 0
+    this.upload(first, last)
+  }
+  upload(first: number, last: number) {
     const stream = this.mesh.instanceMatrix
     if (last >= first) {
       // A second camera update can precede the first GPU upload (e.g. a cut).

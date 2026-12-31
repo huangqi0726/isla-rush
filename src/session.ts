@@ -54,6 +54,10 @@ export class Session {
       a = this.audio
     sim.fx = (cue, p, strength) => {
       a.cue(cue, strength, sim.car)
+      if (cue === 'cone' && p && 'looseId' in p && typeof p.looseId === 'number') {
+        const knock = sim.knocked.get(p.looseId)
+        if (knock) this.actors.fx.scatter(knock)
+      }
       if (p && ['crash', 'board', 'win'].includes(cue)) this.actors.fx.fragment(p, cue, sim.save.model)
       if (cue === 'trap') this.hud.flash()
     }

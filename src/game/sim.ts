@@ -1,7 +1,8 @@
 import { explore } from './discovery'
 import { tideHere, crater, tidalBasin } from '../core/outer-islands'
 import { Climate } from './climate'
-import { dist, bearing, km, type Point, gridKey } from '../core/math'
+import { dist, bearing, km, type Point } from '../core/math'
+import { displace, type Knock } from './knock'
 import { wildPlaces, nearVista } from '../core/backcountry'
 import { routeToPoint } from '../core/approaches'
 import { nearestRoad, spawn, type Pose } from '../core/roads'
@@ -60,6 +61,8 @@ export type Cue =
   | 'horn'
 export type Score = { time: number; best: boolean; stars: number; place: number; xp: number; unlocked: boolean }
 interface Snapshot {
+  propTime: number
+  knocked?: [number, Knock][]
   climate: Climate
   metres: number
   safer: Pose | null
@@ -133,7 +136,9 @@ export class Simulation {
   recordStep = 0
   private rewindClock = 0
   private traps = traps.map(() => 0)
-  knocked = new Map<number, number>()
+  propTime = 0
+  knocked = new Map<number, Knock>()
+  private knockEffect = (event: Knock) => this.fx('cone', event.item.prop, event.strength)
   fx: (cue: Cue, p?: Point, strength?: number) => void = () => {}
   persist: () => void = () => {}
   onChange: () => void = () => {}
@@ -236,6 +241,8 @@ export class Simulation {
     else this.open('settings')
   }
   private clearMoment() {
+    this.knocked.clear()
+    this.propTime = 0
     this.attempt = null
     this.arrived = null
     this.safer = null
@@ -654,6 +661,8 @@ export class Simulation {
         locals[i + 4] = a.impulse ?? 0
       }
     this.history.push({
+      propTime: this.propTime,
+      knocked: this.knocked.size ? Array.from(this.knocked) : undefined,
       climate: this.climate.snapshot(),
       metres: this.save.metres,
       safer: this.safer,
@@ -679,6 +688,9 @@ export class Simulation {
     this.rewindClock += dt * 2.31
     while (this.rewindClock > 0.049999 && this.history.length) {
       const last = this.history.pop()!
+      this.propTime = last.propTime
+      this.knocked.clear()
+      if (last.knocked) for (const [id, event] of last.knocked) this.knocked.set(id, event)
       this.zone = last.zone
       this.safer = last.safer
       if (this.airToken !== last.airToken && this.airToken <= this.credited && this.car.lastRamp >= 0) {
@@ -845,19 +857,10 @@ export class Simulation {
       this.reset(true)
       return
     }
-    const breakables = this.map.loose.get(gridKey(d.x, d.z, 16))
-    if (breakables)
-      for (const q of breakables) {
-        if (Math.abs(q.x - d.x) > 3.48 || Math.abs(q.z - d.z) > 3.48 || d.air > 1.21) continue
-        const local = toLocal(d, q)
-        if (Math.abs(local.side) < 1.59 && Math.abs(local.along) < 2.77) {
-          const age = this.elapsed - (this.knocked.get(q.id) ?? -20)
-          if (age > 9.57) {
-            this.knocked.set(q.id, this.elapsed)
-            this.fx('cone', q)
-          } else if (age > 9) this.knocked.set(q.id, this.elapsed - 8)
-        }
-      }
+    this.propTime += dt
+    const moved = displace(this.map.loose, this.knocked, this.propTime, d, this.save.model, this.knockEffect)
+    if (moved && !this.inEvent && !this.tour && Math.abs(d.speed) > 8)
+      d.nitro = Math.min(1, d.nitro + Math.min(0.045, 0.015 * moved))
     if (journey) {
       const before = journey.found,
         miss = journey.misses

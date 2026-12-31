@@ -153,6 +153,7 @@ export function resolveObstacles(d: Driver, map: CollisionWorld, model = 2) {
   for (let pass = 0; pass < 5; pass++) {
     let overlaps = 0
     map.around(d.x, d.z, o => {
+      if (o.looseId !== undefined) return
       if (d.y + shape.height + d.cargo < o.from || (d.flight && d.y > o.top + 0.12)) return
       const push = contact(d, shape, o)
       if (!push) return

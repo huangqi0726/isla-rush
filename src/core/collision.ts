@@ -16,6 +16,7 @@ export const hulls = [
 export type Hull = (typeof hulls)[number]
 export interface Body extends Point {
   kind: string
+  looseId?: number
   radius: number
   height: number
   from: number
@@ -192,7 +193,7 @@ export class CollisionWorld {
     }
   }
   // Radius-aware camera probe. Test the whole boom, including photo and garage angles.
-  sightline(a: Point, ay: number, b: Point, by: number, padding = 0.36) {
+  sightline(a: Point, ay: number, b: Point, by: number, padding = 0.36, fallen?: ReadonlyMap<number, unknown>) {
     const length = Math.hypot(a.x - b.x, ay - by, a.z - b.z)
     const steps = Math.max(1, Math.ceil(length / 0.34))
     let lastKey = NaN,
@@ -211,6 +212,7 @@ export class CollisionWorld {
       if (!items) continue
       for (const o of items) {
         if (
+          (o.looseId !== undefined && fallen?.has(o.looseId)) ||
           y > o.top + padding ||
           y < o.from - padding ||
           Math.abs(x - o.x) > o.radius + padding ||

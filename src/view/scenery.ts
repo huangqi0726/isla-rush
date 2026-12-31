@@ -6,7 +6,7 @@ import * as T from 'three/webgpu'
 import { randomSeed, type Point } from '../core/math'
 import { windSites } from '../core/places'
 import { terrainY } from '../core/land'
-import { softKinds, type ObjectMap } from '../core/objects'
+import type { ObjectMap } from '../core/objects'
 import { roadById } from '../core/roads'
 import { races } from '../game/data'
 import { camps } from './camps'
@@ -14,7 +14,7 @@ import { vintages } from './vistas'
 import { lakes } from './lakes'
 import { aerialLifts } from './tramway'
 import { passages } from './passages'
-import { farm } from './countryside'
+import { farm, hay } from './countryside'
 import { transit } from './transit'
 import { streetDetails, parked, marketKinds } from './market'
 import { localModels, streetType } from './town'
@@ -31,6 +31,7 @@ import { grassMaterial, windTime, windStrength } from './surfaces'
 import { Batch, solids, contact, sign, type Cone } from './kit'
 import { templates } from './models'
 import { arch, boat, lighthouse, balloon, windmill } from './landmarks'
+import { livingModels, livingMotion, livingLights, livingShadows } from './living'
 
 export class Scenery {
   batches = new Map<string, Batch>()
@@ -53,6 +54,7 @@ export class Scenery {
   windmills: ReturnType<typeof highlandMotion>
   dioramas: ReturnType<typeof vintages>
   trails: ReturnType<typeof camps>
+  living: ReturnType<typeof livingMotion>
   t = 0
   lanterns: T.Vector3[] = []
   private lastNight = -1
@@ -71,6 +73,7 @@ export class Scenery {
     this.commuter = transit(map)
     this.objects.push(...this.commuter.objects)
     this.trails = camps(map)
+    this.living = livingMotion(scene, map)
     this.objects.push(...this.trails.objects)
     scene.add(this.trails.flicker)
     this.dioramas = vintages(map)
@@ -91,11 +94,13 @@ export class Scenery {
         local.kit,
         market.kit,
         dale.kit,
-        ember.kit
+        ember.kit,
+        livingModels()
       ),
       foliage = grassMaterial()
     for (let i = 0; i < 5; i++) meshes['shop' + i] = shop(i)
     meshes.parasol = parasol()
+    meshes.hay = hay()
     this.ferris = wheel()
     this.objects.push(this.ferris.wheel)
     const viewRanges: Record<string, number> = {
@@ -151,11 +156,10 @@ export class Scenery {
       const b = new Batch(
         kit.geometry(),
         grass ? foliage : solids,
-        viewRanges[name] ?? range,
+        viewRanges[name] ?? (name.startsWith('living') ? 172 : range),
         !grass && name !== 'daleFlowers' && (!marketKinds.has(name) || parked(name) || name === 'parasolSet'),
         true
       )
-      if (softKinds.has(name)) this.dynamic.push(b)
       this.batches.set(name, b)
     }
     const litMaterial = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })
@@ -166,6 +170,7 @@ export class Scenery {
       ...market.emission,
       ...dale.emission,
       ...ember.emission,
+      ...livingLights(),
     })) {
       this.batches.set(
         name + '-lit',
@@ -183,6 +188,8 @@ export class Scenery {
     this.batches.set('shade', shadows)
     const rng = randomSeed(3901)
     const shadowSizes: Record<string, number> = {
+      ...livingShadows,
+      hay: 3.04,
       foodTruck: 5,
       localBus: 6,
       taxiWait: 4.47,
@@ -231,7 +238,6 @@ export class Scenery {
       sulphur: 2.23,
       emberLodge: 11,
     }
-    let id = 0
     for (const p of map.props) {
       const b = this.batches.get(p.kind)
       if (!b) throw new Error('Missing model: ' + p.kind)
@@ -241,15 +247,15 @@ export class Scenery {
         p.vertical && p.vertical !== 1 ? [p.s, p.s * p.vertical, p.s] : p.s,
         0,
         0,
-        softKinds.has(p.kind) ? id++ : undefined
+        p.looseId
       )
       const lit = this.batches.get(p.kind + '-lit')
-      if (lit) lit.add([p.x, p.y, p.z], -p.h, [p.s, p.s * (p.vertical ?? 1), p.s])
+      if (lit) lit.add([p.x, p.y, p.z], -p.h, [p.s, p.s * (p.vertical ?? 1), p.s], 0, 0, p.looseId)
       const size = shadowSizes[p.kind] * p.s
       if (size) {
         const pitch = terrainY(p.x, p.z - 0.5) - terrainY(p.x, p.z + 0.5),
           roll = terrainY(p.x + 0.5, p.z) - terrainY(p.x - 0.5, p.z)
-        shadows.add([p.x, p.y + 0.093, p.z], 0, [size, 1, size], pitch, roll)
+        shadows.add([p.x, p.y + 0.093, p.z], 0, [size, 1, size], pitch, roll, p.looseId)
       }
     }
     for (const store of map.sites) {
@@ -275,7 +281,10 @@ export class Scenery {
         this.batches.get('parasol')!.add([p.x, terrainY(p.x, p.z), p.z], -h, s)
       }
     }
-    for (const b of this.batches.values()) b.build(scene)
+    for (const b of this.batches.values()) {
+      b.build(scene)
+      if (b.loose) this.dynamic.push(b)
+    }
 
     for (const lamp of map.glows) this.lanterns.push(new T.Vector3(...lamp))
     streetType(scene, map).forEach((b, i) => {
@@ -358,6 +367,7 @@ export class Scenery {
     this.waterSites.update(this.t, p)
     this.dioramas.update(p, this.t, windStrength.value)
     this.trails.update(p, this.t)
+    this.living.update(this.t, p, night)
     this.windmills.update(this.t, p)
     this.volcano.update(this.t, p)
     this.geothermal.update(this.t, p)

@@ -185,7 +185,7 @@ export class CameraRig {
       const ay = d.y + (truck ? 1.67 : 1.16)
       // Sweep the boom with a padded lens. A lower line passes under signboards,
       // so an overhead truss does not abruptly zoom the player camera forward.
-      const sight = (to: { x: number; z: number }, y: number) => sim.map.sightline(d, ay, to, y, 0.396)
+      const sight = (to: { x: number; z: number }, y: number) => sim.map.sightline(d, ay, to, y, 0.396, sim.knocked)
       const idealY = py
       let fraction = sight(p, py)
       if (resetBoom) this.dip = 0
