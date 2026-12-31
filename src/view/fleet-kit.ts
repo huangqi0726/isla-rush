@@ -1,4 +1,5 @@
 import { CoachKit, coachSkin } from './coachwork'
+import { markPanel } from './vehicle-cut'
 import { Kit, blend, shade, type Paint } from './kit'
 import { type V3 } from '../core/math'
 export interface BodySpec {
@@ -146,7 +147,11 @@ export function canopy(
     k.beam(trim, a(fp), b(fr), 0.077, 0.087).beam(trim, b(fr), b(rr), 0.08, 0.086)
     k.beam(roof, a(rp), b(rr), 0.118, 0.111)
     k.beam(trim, a(fp), a(rp), 0.066, 0.063)
-    for (const [pos, tilt] of pillars) k.beam(tyre, a(pos), b(pos + tilt), 0.078, 0.121)
+    for (const [pos, tilt] of pillars) {
+      const post = k.p.length
+      k.beam(tyre, a(pos), b(pos + tilt), 0.078, 0.121)
+      if (!low && pos === pillars[0][0]) markPanel(k, post, side)
+    }
     if (!low) {
       k.beam(steel, [side * 0.073, base + 0.032, fp + 0.011], [side * 0.733, base + 0.044, fp + 0.025], 0.021)
       k.beam(tyre, [side * 0.412, base + 0.039, fp + 0.05], [side * 0.257, base + 0.015, fp + 0.061], 0.031)

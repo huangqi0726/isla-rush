@@ -1,4 +1,5 @@
 import * as T from 'three/webgpu'
+import { markPanel } from './vehicle-cut'
 import { type Paint, Kit, shade, blend, glow, canvasMap, sign } from './kit'
 import { TAU, type V3 } from '../core/math'
 
@@ -271,7 +272,9 @@ export function fox(k: Kit, windows: Kit, lights: Kit, brakes: Kit, group: T.Gro
     )
     k.beam(c, v(0.913, 1.443, -1.125), v(0.849, 2.22, -0.859), 0.185, 0.199)
     k.beam(red, v(0.919, 1.386, 0.697), v(0.879, 2.228, 0.592), 0.207, 0.255)
+    const post = k.p.length
     k.beam(c, v(0.962, 1.413, 0.245), v(0.893, 2.197, 0.246), 0.138, 0.14)
+    if (!low) markPanel(k, post, s)
     k.beam(c, v(0.931, 2.137, -0.874), v(0.929, 2.137, 0.586), 0.108, 0.092)
     k.beam(liner, v(0.972, 1.476, -1.079), v(0.975, 1.476, 0.624), 0.074, 0.068)
     k.beam(carbon, v(0.911, 1.628, -0.828), v(1.162, 1.64, -0.781), 0.079)

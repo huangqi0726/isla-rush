@@ -1,5 +1,7 @@
 import { CoachKit, Windscreen, coachSkin } from './coachwork'
-import { drivingCabin } from './cabin'
+import { drivingCabin, drivingPosition } from './cabin'
+import { layoutFor, handleAt, VehicleDoor, type DoorParts } from './vehicle-door'
+import { markPanel, panelRanges } from './vehicle-cut'
 import { optics } from './optics'
 import { enamel, glazed } from './enamel'
 import { fox } from './fox'
@@ -106,6 +108,10 @@ const shapes: BodySpec[] = [
   },
 ]
 export const vehicleDimensions: readonly BodySpec[] = [...shapes, ...fleetShapes]
+const access = vehicleDimensions.map((shape, i) => layoutFor(i, shape, drivingPosition(i, shape)))
+export const doorLayout = (model: number) => access[model]
+export const doorHandleAt = (model: number, side: -1 | 1, open: number, inside = false) =>
+  handleAt(model, doorLayout(model), vehicleDimensions[model], side, open, inside)
 /** Hand-built longitudinal sections keep the arches, sill, canopy and rear panel distinct. */
 function shell(
   k: Kit,
@@ -208,8 +214,10 @@ function shell(
     k.beam(c, f1, f2, 0.098, 0.086).beam(c, r1, r2, 0.147, 0.139)
     k.beam(c, f2, r2, 0.081, 0.097).beam(ink, f1, r1, 0.076, 0.079)
     const p = rally ? 0.174 : 0.314
+    const post = k.p.length
     k.beam(ink, [d(signX), y, p + 0.084], [cabin(signX), h - 0.06, p], 0.101, 0.098)
     if (!low) {
+      markPanel(k, post, signX)
       k.beam(
         '#647492',
         [cabin(signX) * 1.02, h - 0.116, fr + 0.11],
@@ -365,7 +373,9 @@ function shell(
     k.beam(dark, panel(0.594, y - 0.08), panel(0.553, bottom + 0.207), 0.016)
     for (let i = 0; i < 4; i++) {
       const z = 0.771 - 0.074 * i
+      const rib = k.p.length
       k.box(gt ? ink : rally ? warm : livery, [x + s * 0.031, y - 0.252, z], [0.017, 0.161, 0.036], [-0.315, 0, 0])
+      if (!low && !supercar && i >= 2) markPanel(k, rib, s, i === 3)
     }
     k.beam(black, [s * 0.157, y + 0.032, fp - 0.032], [s * 0.703, y + 0.051, fp - 0.059], 0.027)
     k.beam('#464052', [s * 0.099, y + 0.027, fp - 0.029], [s * 0.319, y + 0.047, fp - 0.056], 0.023)
@@ -467,6 +477,22 @@ export class Vehicle {
   brakeMat = new T.MeshBasicMaterial({ vertexColors: true })
   shadow = contact(3.53, 6.53, 0.74)
   shape: BodySpec
+  private parts?: DoorParts
+  private door?: VehicleDoor
+  setDoor(side: -1 | 1, open: number) {
+    if (!this.parts) return
+    if (!(open > 0)) {
+      this.door?.set(0)
+      return
+    }
+    const entry = doorLayout(this.model)
+    if (this.door && this.door.side !== side && entry.kind !== 'canopy') {
+      this.door.dispose()
+      this.door = undefined
+    }
+    this.door ??= new VehicleDoor(this.parts, entry, this.model, this.shape, this.paint, side)
+    this.door.set(open)
+  }
   constructor(
     public model = 0,
     public paint = paints[0],
@@ -513,19 +539,23 @@ export class Vehicle {
           specular: new T.Color(0.052, 0.024, 0.033),
         })
       : enamel(paint, wrap)
-    this.body.add(windows.mesh(low ? paintMat : glazed(), false))
+    const glazing = windows.mesh(low ? paintMat : glazed(), false)
+    this.body.add(glazing)
+    let lining: DoorParts['cabin'] | undefined
     if (!low) {
       optics(model, this.shape, k, lights, brakes)
       const cabin = drivingCabin(model, this.shape, paint)
-      this.body.add(
-        cabin.mesh(
-          new T.MeshPhongMaterial({ vertexColors: true, side: T.DoubleSide, shininess: 16, specular: 0x292431 }),
-          false
-        )
+      lining = cabin.mesh(
+        new T.MeshPhongMaterial({ vertexColors: true, side: T.DoubleSide, shininess: 16, specular: 0x292431 }),
+        false
       )
+      this.body.add(lining)
     }
     const bright = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(2.195, 1.426, 1.066) })
-    this.body.add(k.mesh(paintMat), lights.mesh(bright, false), brakes.mesh(this.brakeMat, false))
+    const skin = k.mesh(paintMat)
+    this.body.add(skin, lights.mesh(bright, false), brakes.mesh(this.brakeMat, false))
+    if (lining && doorLayout(model).kind !== 'climb')
+      this.parts = { body: this.body, paint: skin, glass: glazing, cabin: lining, panels: panelRanges(k) }
     this.root.add(this.body)
     const wheelMat = new T.MeshPhongMaterial({
       vertexColors: true,
@@ -592,6 +622,7 @@ export class Vehicle {
     for (const patch of this.shadow.children) patch.visible = air < 0.17
   }
   dispose() {
+    this.door?.dispose()
     this.root.removeFromParent()
     const mats = new Set<T.Material>()
     this.root.traverse(obj => {

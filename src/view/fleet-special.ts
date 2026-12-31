@@ -1,4 +1,5 @@
 import type { V3 } from '../core/math'
+import { markPanel } from './vehicle-cut'
 import { shade, blend, type Paint } from './kit'
 import {
   loft,
@@ -258,6 +259,7 @@ export function pulse(p: Panels) {
   k.bevel(coal, [0, 0.157, -2.263], [2.386, 0.093, 0.37], 0.039)
   k.box(mint, [0, 0.212, -2.433], [1.961, 0.025, 0.021])
   // Continuous canopy with alternating widths at the base and crown.
+  const capStart = k.p.length
   const roof: [number, number, number, number][] = [
     [-1.408, 0.645, 0.704, 0.338],
     [-0.921, 0.703, 1.031, 0.51],
@@ -282,11 +284,14 @@ export function pulse(p: Panels) {
   }
   k.bevel(paint, [0, 1.216, -0.021], [0.728, 0.072, 0.763], 0.032)
   k.box(mint, [0, 1.255, -0.021], [0.113, 0.012, 0.714])
+  if (!low) markPanel(k, capStart)
   for (const sign of sides) {
     pod(k, paint, sign)
     const a = (x: number, y: number, z: number): V3 => [x * sign, y, z]
+    const braceStart = k.p.length
     k.beam(black, sill(3, sign), crown(3, sign), 0.064)
     k.beam(black, sill(1, sign), crown(1, sign), 0.039)
+    if (!low) markPanel(k, braceStart)
     k.beam(frost, a(0.143, 0.35, -2.376), a(0.219, 0.505, -2.117), 0.036)
     k.beam(frost, a(0.219, 0.505, -2.117), a(0.308, 0.659, -1.412), 0.036)
     k.beam(mint, a(0.295, 0.684, -1.412), a(0.397, 0.887, -0.913), 0.029)
