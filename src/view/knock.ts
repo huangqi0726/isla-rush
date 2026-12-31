@@ -21,9 +21,13 @@ export function knockMatrix(event: Knock, age: number, base: T.Matrix4, shadow =
   const rooted = motion === 'bend' || motion === 'topple'
   const light = motion === 'scatter',
     round = motion === 'roll'
-  const duration = (rooted ? 0.45 : round ? 1.49 : light ? 0.94 : 1.04) + f * 0.33
+  // The roof reaches a struck pole within a few metres. At motorway speed
+  // the pole must fold much earlier than an object pushed at walking pace.
+  const duration = rooted
+    ? clamp(2.85 / event.speed, 0.054, 0.385)
+    : (round ? 1.35 : light ? 0.695 : 0.62) + f * 0.23
   const v = clamp(t / duration)
-  const ease = v * (2 - v)
+  const ease = rooted || round ? v * (2 - v) : 1 - (1 - v) ** 3
   const distance =
     ease *
     (rooted
@@ -31,8 +35,9 @@ export function knockMatrix(event: Knock, age: number, base: T.Matrix4, shadow =
         ? 0.32
         : 0.54 + f * 0.64
       : (round ? 2.15 : 1.32) + (light ? 9.2 : round ? 6.8 : 4.51) * f)
-  const px = p.x + x * distance,
-    pz = p.z + z * distance
+  const sweep = rooted ? 0 : event.side * (round ? 1.74 : 2.71) * smooth(0, 18, event.speed) * ease
+  const px = p.x + x * distance - z * sweep,
+    pz = p.z + z * distance + x * sweep
   const floor = ground(px, pz) + (p.y - ground(p.x, p.z)) * (1 - ease)
   const spin = Math.sin(item.id * 4.37)
   const hop = Math.max(0, Math.sin(v * Math.PI * 1.499)) * (rooted ? 0 : light ? 0.46 + f * 1.51 : 0.07 + f * 0.48)

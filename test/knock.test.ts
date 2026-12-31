@@ -12,7 +12,7 @@ import { driver, neutral, resolveObstacles } from '../src/game/drive'
 import { displace, type Knock } from '../src/game/knock'
 import { Simulation } from '../src/game/sim'
 import { Batch } from '../src/view/kit'
-import { animateLoose } from '../src/view/knock'
+import { animateLoose, knockMatrix } from '../src/view/knock'
 const pose = { ...roadById.丙秋.at(58), h: 0 }
 const y = ground(pose.x, pose.z)
 function prop(kind: string, side = 0, along = 0): Prop {
@@ -71,6 +71,25 @@ test('a small prop yields to every vehicle, rear and front, in exactly the occup
     resolveObstacles(car, world)
     assert.ok(!contact(car, hulls[2], world.obstacles[i]))
     assert.equal(items[i].looseId, undefined)
+  }
+})
+
+test('a post folds before it can poke through a moving roof and a grazing table slides away', () => {
+  const world = new CollisionWorld()
+  const props = [prop('livingPennant'), prop('livingTea', 0.78), prop('livingTea', -0.78)]
+  const index = new LooseIndex(world, props)
+  for (const speed of [12, 25, 44, 77]) {
+    const d = driver({ ...pose, z: pose.z + 2.58 })
+    d.speed = speed
+    const moved = new Map<number, Knock>()
+    displace(index, moved, 0, d, 2, () => {})
+    assert.equal(moved.size, 3)
+    const base = new T.Matrix4()
+    const post = knockMatrix(moved.get(0)!, 3.9 / speed, base)
+    assert.ok(post.elements[5] < 0.125, speed + ' m/s')
+    const right = knockMatrix(moved.get(1)!, 0.29, base).elements[12]
+    const left = knockMatrix(moved.get(2)!, 0.29, base).elements[12]
+    assert.ok(right > props[1].x + 1 && left < props[2].x - 1)
   }
 })
 

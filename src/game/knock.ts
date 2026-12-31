@@ -9,6 +9,8 @@ export interface Knock {
   x: number
   z: number
   strength: number
+  speed: number
+  side: number
 }
 const resistance: Record<Motion, number> = { scatter: 0.004, topple: 0.012, skid: 0.029, roll: 0.047, bend: 0.066 }
 export function displace(
@@ -47,7 +49,9 @@ export function displace(
     const z = vz * (0.53 + headOn * 0.35) - push.nz * 0.56
     const scale = 1 / Math.hypot(x, z)
     const strength = smooth(0, 43, speed) * (0.55 + 0.45 * headOn)
-    const event = { item, at: now, x: x * scale, z: z * scale, strength }
+    const lateral = (p.z - d.z) * vx - (p.x - d.x) * vz
+    const side = Math.abs(lateral) > 0.08 ? Math.sign(lateral) : item.id % 2 ? 1 : -1
+    const event = { item, at: now, x: x * scale, z: z * scale, strength, speed, side }
     knocked.set(item.id, event)
     onImpact(event)
     count++
