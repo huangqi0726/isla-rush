@@ -449,3 +449,94 @@ test('returning to the parked car clears running, braking and held analog contro
   pad.buttons[7].value = 0.52
   assert.equal(c.poll().throttle, 0.52)
 })
+
+test('holding Shift before opening a door starts running without releasing the key first', t => {
+  const { c, win } = controls(t)
+  const sim = fresh()
+  sim.locals = []
+  c.onFoot = () => !!sim.walker && sim.driving
+  c.onAction = code => {
+    if (code === 'KeyY') sim.toggleWalk()
+    if (code === 'KeyR') sim.reset()
+  }
+  let onFoot = false
+  sim.onChange = () => {
+    if (onFoot !== !!sim.walker) {
+      onFoot = !!sim.walker
+      c.changeVehicleMode(onFoot)
+    }
+  }
+  for (const [shift, forward, early] of [
+    ['ShiftLeft', 'KeyW', false],
+    ['ShiftRight', 'ArrowUp', true],
+  ] as const) {
+    c.clear()
+    sim.teleport(roadById.Da.pose(0.52))
+    key(win, shift, 10)
+    if (early) key(win, forward, 20)
+    key(win, 'KeyY', 30)
+    key(win, 'KeyY', 59, true)
+    if (!early) key(win, forward, 68)
+    key(win, shift, 70, false, true)
+    for (let i = 0; i < 100; i++) sim.tick(c.poll(0.01))
+    assert.ok(sim.walker?.boosting && Math.abs(sim.car.speed - runSpeed) < 0.02)
+    key(win, 'KeyR', 1200)
+    assert.deepEqual(c.poll(), neutral())
+    assert.equal(sim.car.nitro, 1)
+  }
+})
+
+test('pressing the movement stick with A already held preserves sprint, not a held handbrake or pedals', t => {
+  const { c, pad } = controls(t)
+  let walking = false
+  c.onFoot = () => walking
+  c.onPadAction = key => {
+    if (key === 'KeyY') {
+      walking = !walking
+      c.changeVehicleMode(walking)
+      return true
+    }
+  }
+  pad.axes[1] = -1
+  for (const i of [0, 1, 6, 7, 10]) pad.buttons[i].value = 1
+  assert.deepEqual(c.poll(), neutral())
+  assert.deepEqual(c.poll(), { ...neutral(), throttle: 1, boost: true })
+  pad.axes[1] = 0
+  pad.buttons[10].value = 0
+  assert.deepEqual(c.poll(), { ...neutral(), boost: true })
+  pad.axes[1] = -1
+  pad.buttons[10].value = 1
+  assert.deepEqual(c.poll(), neutral())
+  assert.deepEqual(c.poll(), neutral())
+})
+
+test('a held menu confirmation never becomes a run when stepping out', t => {
+  const { c, pad } = controls(t)
+  c.onPadAction = key => key === 'ShiftLeft'
+  pad.buttons[0].value = 1
+  c.poll()
+  c.onPadAction = () => false
+  c.onFoot = () => true
+  c.changeVehicleMode(true)
+  assert.deepEqual(c.poll(), neutral())
+  pad.buttons[0].value = 0
+  c.poll()
+  pad.buttons[0].value = 1
+  assert.equal(c.poll().boost, true)
+})
+
+test('touch crossing the door retains forward and held boost only until each original finger lifts', t => {
+  const { c, doc, win } = controls(t)
+  for (const [i, code] of ['KeyW', 'ShiftLeft', 'Space', 'KeyS'].entries()) {
+    doc.dataset.hold = code
+    doc.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerId: i, pointerType: 'touch' }))
+  }
+  c.onFoot = () => true
+  c.changeVehicleMode(true)
+  assert.deepEqual(c.poll(), { ...neutral(), throttle: 1, boost: true })
+  win.dispatchEvent(Object.assign(new Event('pointerup'), { pointerId: 1 }))
+  assert.equal(c.runLatched, false)
+  assert.deepEqual(c.poll(), { ...neutral(), throttle: 1 })
+  win.dispatchEvent(Object.assign(new Event('pointercancel'), { pointerId: 0 }))
+  assert.deepEqual(c.poll(), neutral())
+})

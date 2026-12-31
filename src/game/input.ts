@@ -365,28 +365,37 @@ export class Controls {
     }
   }
   clear() {
+    this.releaseControls(false)
+  }
+  private releaseControls(steppingOut: boolean) {
     if (this.freeLook) this.resetOrbit()
-    this.down.clear()
-    this.touch.clear()
+    // The player can start holding forward or sprint before opening the
+    // door. Preserve the physical holds, never a tap sequence or toggle.
+    const carry = (code?: string) =>
+      steppingOut && (code === 'KeyW' || code === 'ArrowUp' || code === 'ShiftLeft' || code === 'ShiftRight')
+    for (const key of this.down) if (!carry(key)) this.down.delete(key)
+    for (const [pointer, key] of this.touch) if (!carry(key)) this.touch.delete(pointer)
     this.forwardTap = undefined
     this.runKey = undefined
     this.touchRun = false
     this.fingers.clear()
     // Do not turn a held boost / handbrake into a new confirm / back press
     // when the finish opens the results screen. Wait for physical release.
-    for (const key of this.pad) this.consumed.add(key)
-    document.querySelectorAll('.held').forEach(e => e.classList.remove('held'))
+    for (const key of this.pad) if (!carry(key)) this.consumed.add(key)
+    document.querySelectorAll<HTMLElement>('.held').forEach(e => {
+      if (!carry(e.dataset.hold)) e.classList.remove('held')
+    })
     this.drag = null
   }
-  // Actions held across the driver door must not power the next mode.
-  // Wait for individually held controls, allowing all other inputs.
-  changeVehicleMode() {
+  // Keep the movement stick active on exit, but never turn held controls
+  // into acceleration, steering, or nitro when getting back in the car.
+  changeVehicleMode(onFoot = false) {
     this.transitions++
-    this.clear()
+    this.releaseControls(onFoot)
     const pad = this.gamepad()
     this.heldThrottle = (pad?.buttons[7]?.value ?? 0) > 0.12
     this.heldBrake = (pad?.buttons[6]?.value ?? 0) > 0.12
-    this.heldStick = Math.hypot(pad?.axes[0] ?? 0, pad?.axes[1] ?? 0) > 0.18
+    this.heldStick = !onFoot && Math.hypot(pad?.axes[0] ?? 0, pad?.axes[1] ?? 0) > 0.18
   }
   private gamepad() {
     try {
