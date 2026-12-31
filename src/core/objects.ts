@@ -20,6 +20,7 @@ import { preserve } from './backcountry'
 import { type ScenicSpot } from './roadside'
 import { furnish } from './frontier'
 import { populateLiving, type LivingSite } from './living'
+import { populateWaysides } from './wayside'
 import { LooseIndex } from './loose'
 import { CollisionWorld } from './collision'
 export type Prop = Pose & { s: number; kind: string; y: number; vertical?: number; looseId?: number }
@@ -384,6 +385,7 @@ export class ObjectMap extends CollisionWorld {
     stockStreets(this)
     this.camps = placeCampProps(this)
     this.living = populateLiving(this)
+    populateWaysides(this)
     this.loose = new LooseIndex(this, this.props)
     // Small outcrops follow the waterline.
     for (let i = 0; i < 2300; i++) {

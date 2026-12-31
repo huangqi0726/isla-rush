@@ -2,6 +2,7 @@ import { gridKey, type Point } from './math'
 import type { Body, CollisionWorld } from './collision'
 import type { Prop } from './objects'
 import { livingRadii } from './living'
+import { waysideRadii } from './wayside'
 
 export type Motion = 'scatter' | 'topple' | 'skid' | 'roll' | 'bend'
 export type LooseProp = {
@@ -77,7 +78,7 @@ const timber = new Set([
 function response(kind: string, radius: number): Motion | undefined {
   if (kind === 'cone' || carry.has(kind)) return 'scatter'
   if (posts.has(kind) || markerRadii[kind]) return 'topple'
-  if (furniture.has(kind) || livingRadii[kind]) return 'skid'
+  if (furniture.has(kind) || livingRadii[kind] || waysideRadii[kind]) return 'skid'
   if (bales.has(kind) || (stones.has(kind) && radius <= 1.17)) return 'roll'
   if (
     kind === 'cactus' ||
@@ -96,7 +97,7 @@ export class LooseIndex {
   constructor(world: CollisionWorld, props: Prop[]) {
     for (const p of props) {
       if (!response(p.kind, 0)) continue
-      const r = markerRadii[p.kind] ?? livingRadii[p.kind]
+      const r = markerRadii[p.kind] ?? livingRadii[p.kind] ?? waysideRadii[p.kind]
       let body: Body | undefined
       if (!r) {
         world.around(p.x, p.z, o => {

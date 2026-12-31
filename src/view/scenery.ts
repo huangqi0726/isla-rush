@@ -33,6 +33,7 @@ import { templates } from './models'
 import { arch, boat, lighthouse, balloon, windmill } from './landmarks'
 import { livingModels, livingMotion, livingLights, livingShadows } from './living'
 import { panorama } from './panorama'
+import { waysideModels } from './wayside'
 import { cragMaterial, botanicalDetail } from './botany'
 
 export class Scenery {
@@ -86,6 +87,7 @@ export class Scenery {
     scene.add(this.dioramas.smoke)
     this.meadow = new Meadow(scene)
     this.life = new Life(scene)
+    const wayside = waysideModels()
     const city = metroProps(),
       local = localModels(),
       market = streetDetails(),
@@ -100,7 +102,8 @@ export class Scenery {
         market.kit,
         dale.kit,
         ember.kit,
-        livingModels()
+        livingModels(),
+        wayside.kit
       ),
       foliage = grassMaterial()
     for (let i = 0; i < 5; i++) meshes['shop' + i] = shop(i)
@@ -109,6 +112,7 @@ export class Scenery {
     this.ferris = wheel()
     this.objects.push(this.ferris.wheel)
     const viewRanges: Record<string, number> = {
+      ...wayside.ranges,
       daleMill: 480,
       daleStones: 442,
       daleBarn: 360,
@@ -179,6 +183,7 @@ export class Scenery {
       ...dale.emission,
       ...ember.emission,
       ...livingLights(),
+      ...wayside.emission,
     })) {
       this.batches.set(
         name + '-lit',
@@ -197,6 +202,11 @@ export class Scenery {
     const rng = randomSeed(3901)
     const shadowSizes: Record<string, number> = {
       ...livingShadows,
+      ...wayside.shadows,
+      snowShrub: 2.81,
+      dryBush: 1.96,
+      fern: 1.76,
+      agave: 1.68,
       hay: 3.04,
       foodTruck: 5,
       localBus: 6,
