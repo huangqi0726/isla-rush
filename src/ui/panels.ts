@@ -23,6 +23,8 @@ import { type Hud } from './hud'
 import { btn, ctl, icon, stars } from './icons'
 import { vehicleIcon } from './vehicle-icons'
 import { conversation } from './conversation'
+import { diary, reply } from './diary'
+import { hasReturnLetter } from '../game/letters'
 import type { View } from '../view/renderer'
 import { timeNames, weatherNames, paceNames } from '../game/climate'
 
@@ -46,6 +48,8 @@ const hints = [
   ['Q', '向后看'],
   ['C', '切换视角'],
   ['L / 单击', '鼠标自由环视'],
+  ['Y', '停车下车 · 靠近上车'],
+  ['N', '季遥的手记'],
   ['M', '世界地图'],
   ['B', '公路护照'],
   ['T', '环岛观光'],
@@ -81,6 +85,30 @@ const stats = (label: string, value: string) =>
   '<div class="stat"><small>' + label + '</small><b>' + value + '</b></div>'
 
 export class Panels {
+  diaryIndex = 0
+  letter() {
+    if (this.sim.panel === 'diary' && hasReturnLetter(this.sim.save)) this.el.innerHTML = reply()
+  }
+  diaryPage(i = regionAt(this.sim.car.x, this.sim.car.z)) {
+    this.diaryIndex = i
+    if (this.sim.panel !== 'diary') this.sim.open('diary', this.sim.panel)
+    else {
+      const focus = document.activeElement?.closest('.diary-tabs')
+      const scroll = this.el.querySelector('.diary-sheet')?.scrollTop ?? 0
+      this.el.innerHTML = diary(this.sim.save, i)
+      if (focus)
+        this.el.querySelector<HTMLButtonElement>('.diary-tabs [aria-pressed=true]')?.focus({ preventScroll: true })
+      this.el.querySelector('.diary-sheet')!.scrollTop = scroll
+    }
+  }
+  diaryMap(id: number, scene: boolean) {
+    const a = this.hud.atlas
+    a.region = id
+    a.overview = false
+    this.initializePage(scene ? 'scenes' : 'stops')
+    a.pin = scene ? panoramas[id].pose : citizens[id].stop
+    this.sim.open('map', 'diary')
+  }
   chapter = 0
   cardRegion = 0
   stored = true
@@ -108,6 +136,7 @@ export class Panels {
     }
     this.el.className = 'mode-' + p
     if (p === 'chat') this.el.innerHTML = conversation(sim)
+    if (p === 'diary') this.el.innerHTML = diary(sim.save, this.diaryIndex)
     if (p === 'passport') this.passport(this.chapter)
     if (p === 'report') this.el.innerHTML = journeyReport(sim)
     if (p === 'postcard') this.el.innerHTML = showCard(this.cardRegion, this.stored)
@@ -599,7 +628,7 @@ export class Panels {
         ${keepsakes(this.sim)}
       </div>
       ${this.sim.prevPanel === 'map' ? btn('back', 'check', '确认并返回赛事', 'action primary wide') : btn('drive', 'play', '驾驶这辆车', 'action primary wide')}
-    </div><div class="orbit-hint">← → 换车　·　拖动旋转　·　滚轮缩放</div>`
+    </div><div class="orbit-hint"><span class="hint-desktop">← → 换车　·　拖动旋转　·　滚轮缩放</span><span class="hint-touch">点选车型 · 单指旋转 · 双指缩放</span></div>`
     const card = this.el.querySelector<HTMLElement>('.garage-card')!
     const tabs = card.querySelectorAll<HTMLButtonElement>('[data-page]')
     for (const button of tabs)
@@ -666,10 +695,11 @@ export class Panels {
       s = this.sim.save
     this.el.innerHTML = `<div class="card pause">${title('已暂停', 'PIT STOP')}
       <div class="trip">${stats('累计里程', km(s.metres))}${stats('最高时速', s.speed + ' km/h')}${stats('赛事星数', starCount(s.medals) + ' / ' + races.length * 3)}</div>
-      ${btn('back', 'play', '继续驾驶', 'action primary wide')}
+      ${btn('back', 'play', this.sim.walker ? '继续步行' : '继续驾驶', 'action primary wide')}
       <div class="rows">
       ${r ? row('retry', 'reset', '重新比赛') + row('retire', 'flag', this.sim.journey ? '退出挑战' : '退出赛事') : row('map', 'map', '世界地图', 'M') + row('garage', 'garage', '车库', 'G')}
       ${!r && s.errand ? row('resumeJob', 'talk', '继续委托', citizens[s.errand.region].name) : ''}
+      ${r ? '' : row('diary', 'pelican', '季遥的手记', 'N')}
       ${r ? '' : row('passport', 'book', '公路护照', 'B')}
       ${r ? '' : row('tour', 'route', this.sim.tour ? '接管车辆' : '环岛观光', 'T')}
       ${row('photo', 'camera', '拍照模式', 'F')}${row('help', 'keys', '驾驶指南')}${row('settings', 'settings', '设置')}${r ? '' : row('home', 'home', '返回营地')}
@@ -699,14 +729,15 @@ export class Panels {
     this.el.innerHTML = `<div class="card manual">${title('驾驶指南', 'FIELD GUIDE')}
     <div class="manual-keys">${hints.map(([key, label]) => '<div><kbd>' + key + '</kbd><span>' + label + '</span></div>').join('')}</div>
     <div class="instructions">
+      <p>按 N 翻阅季遥的手记。停车按 Y 下车，WASD 移动，Shift 跑步，空格跳跃。按 L 后移动鼠标转动视线。靠近自己的车按 Y 上车，按 R 直接回到车里。到码头找阿岚，或在地图的“探访”中选择当地居民，按 E 交谈。</p>
       <p>驾驶时单击画面或按 L，移动鼠标就能环视。转弯、倒车时视线会保持原方向。再按 L 或 Esc 回到跟车视角。车库和拍照时用鼠标拖动，滚轮缩放。</p>
       <p>按 M 选择“探访”，橙色菱形是附近尚未到过的地点。开启“本岛巡游”后，自己驾驶到站就会自动指引下一站。首次到访可补满氮气，撞开小路桩、花箱和草捆也能补充少量氮气。顶住硬物时，给油或倒车并打方向就能转出。</p>
-    <p>主菜单点“快速比赛”或按 E 直接参加落日海岸，手柄按 RB。按 B 翻开公路护照。完成七座岛的挑战，收集车顶纪念品。集齐最初五岛的印章可获得金冠。按 F 可以拍一张明信片，放进对应地区的相册。</p>
+    <p>主菜单点“快速比赛”或按 E 直接参加落日海岸，手柄按 RB。按 B 翻开公路护照。完成七座岛的挑战，收集车顶纪念品。集齐最初五岛的印章可获得金冠。按 F 可以拍一张明信片，放进对应地区的相册。下车拍照时按 C 切换人物照与环境照，按 E 换姿势。触屏可单指环视，双指缩放。</p>
     <p>地图上的绿色线条标出开过的路，点“找条新路”可导航到未探索的地方。按 M 打开地图，选择“越野”可选入口 A 或 B 自由登顶。林中可开到镜湖岸边，靠近观景点按 F 拍照。选择地区可在地图底部开启跨岛导航。选一场比赛，或开到彩旗拱门附近按 E。依次穿过亮色检查旗，错过时按 R 返回赛道。</p>
     <p>选择“个人计时”可在固定白昼晴天单车练习。每辆车分别保存影子和三个分段。使用倒带或复位后仍可完赛，本次成绩不计入纪录。</p>
     <p>转弯时短按空格让车尾滑出，回正后加速出弯。漂移更快补充氮气，松开 Shift 后也会缓慢恢复。</p>
     <p>自由驾驶时可撞碎奖励牌、挑战测速和跳台。特技成绩出现时按 X 或点成绩条可直接重试。紫色路段为漂移区，滑行时按前进距离和侧滑角度计分。集齐 6 颗赛事星或 8,000 XP 解锁凌光 X。</p>
-    <p>倒车保持当前镜头，按住 Q 回看。手柄 RT 加速、LT 制动或倒车、左摇杆转向、A 氮气、B 漂移、X 复位或重试特技、Y 视角、LB 倒带、RB 按提示交互或回看、Start 暂停。菜单内用方向键选择，A 确定，B 返回。</p></div></div>`
+    <p>倒车保持当前镜头，按住 Q 回看。手柄 RT 加速、LT 制动或倒车、左摇杆转向或步行、A 氮气或跑步、B 漂移或跳跃、X 复位或重试特技、Y 视角、LB 倒带、RB 按提示交互或回看、Start 暂停。按下左摇杆上下车，按下右摇杆看手记。菜单内用方向键选择，A 确定，B 返回。</p></div></div>`
   }
   results() {
     if (this.sim.trial) {
@@ -738,7 +769,10 @@ export class Panels {
     const info = v
       ? `<div class="lens-guide"><div><b>${v.name}</b><small class="lens-state"></small></div>${ctl('compose', 'reset', '恢复推荐取景')}</div>`
       : ''
-    this.el.innerHTML = `<div class="photo-tools">${ctl('back', 'close', '退出拍照模式')}${s.trial ? '' : btn('time', 'clock', s.climate.clock, 'action night') + btn('weather', 'cloud', weatherNames[s.exposure?.weather ?? s.save.prefs.weather], 'action night')}${btn('postcard', 'book', getCard(regionAt(s.car.x, s.car.z)) ? '更新明信片' : '存入护照', 'action night')}${btn('save-photo', 'save', '保存照片', 'action primary')}</div>${info}<div class="orbit-hint">拖动环视 · 滚轮缩放 · 护照每岛保留一张明信片</div>`
+    const switchLens = s.walker
+      ? `<div class="portrait-trigger">${btn('portrait', s.photoPortrait ? 'camera' : 'portrait', s.photoPortrait ? '环境照' : '人物照', 'action night')}${s.photoPortrait ? btn('pose', 'walk', '换姿势 ' + (s.photoPose + 1) + '/3', 'action night') : ''}</div>`
+      : ''
+    this.el.innerHTML = `${switchLens}<div class="photo-tools">${ctl('back', 'close', '退出拍照模式')}${s.trial ? '' : btn('time', 'clock', s.climate.clock, 'action night') + btn('weather', 'cloud', weatherNames[s.exposure?.weather ?? s.save.prefs.weather], 'action night')}${btn('postcard', 'book', getCard(regionAt(s.car.x, s.car.z)) ? '更新明信片' : '存入护照', 'action night')}${btn('save-photo', 'save', '保存照片', 'action primary')}</div>${info}<div class="orbit-hint"><span class="hint-desktop">拖动环视 · 滚轮缩放 · ${s.photoPortrait ? 'E 换姿势' : '护照每岛保留一张明信片'}</span><span class="hint-touch">单指环视 · 双指缩放</span></div>`
   }
   frameHint(framed: boolean) {
     const v = this.sim.exposure?.view

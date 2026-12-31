@@ -90,6 +90,8 @@ export class RoadLights {
       climate = sim.climate
     const night = climate.night
     for (const source of [this.rear, this.far, ...this.lamps]) source.visible = night > 0.235 || climate.mist > 0.32
+    if (sim.parked || sim.panel === 'chat' || sim.panel === 'fishing' || sim.panel === 'diary')
+      this.far.visible = this.rear.visible = false
     const beam = offset(d, d.h, 0, 2.282),
       target = offset(d, d.h, 0, 16)
     const tail = offset(d, d.h, 0, -2.792)

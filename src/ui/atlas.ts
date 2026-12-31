@@ -984,7 +984,8 @@ export class Atlas {
     const d = sim.car,
       c = this.mini.getContext('2d')!,
       r = this.mini.width / 2
-    const radius = 202 + sim.speed * 0.31
+    const radius = sim.walker ? 95 : 202 + sim.speed * 0.31
+    const heading = sim.walker ? sim.walkYaw : d.h
     const mapScale = r / radius
     c.setTransform(1, 0, 0, 1, 0, 0)
     c.clearRect(0, 0, r * 2, r * 2)
@@ -996,7 +997,7 @@ export class Atlas {
     c.fillRect(0, 0, r * 2, r * 2)
     c.translate(r, r)
     c.scale(mapScale, mapScale)
-    c.rotate(-d.h)
+    c.rotate(-heading)
     c.translate(-d.x, -d.z)
     c.lineCap = 'round'
     c.lineJoin = 'round'
@@ -1068,7 +1069,7 @@ export class Atlas {
         if (!reserve(race.spawn, size * 1.142)) continue
         c.save()
         c.translate(race.spawn.x, race.spawn.z)
-        c.rotate(d.h)
+        c.rotate(heading)
         flag(c, { x: 0, z: 0 }, size, race.color, false)
         c.restore()
       }
@@ -1076,7 +1077,7 @@ export class Atlas {
         if (reserve(friend.stop, 15)) {
           c.save()
           c.translate(friend.stop.x, friend.stop.z)
-          c.rotate(d.h)
+          c.rotate(heading)
           person(c, { x: 0, z: 0 }, 13, sim.save.favors[friend.region])
           c.restore()
         }
@@ -1084,7 +1085,7 @@ export class Atlas {
         if (reserve(p, 13)) {
           c.save()
           c.translate(p.x, p.z)
-          c.rotate(d.h)
+          c.rotate(heading)
           camera(c, { x: 0, z: 0 }, 11.5)
           c.restore()
         }
@@ -1093,7 +1094,7 @@ export class Atlas {
         dot(c, p.x, p.z, 13.27, REGIONS[i].color, ink, 3)
         c.save()
         c.translate(p.x, p.z)
-        c.rotate(d.h)
+        c.rotate(heading)
         c.fillStyle = ink
         c.fillRect(-6, -7, 12, 14)
         c.fillStyle = cream
@@ -1119,7 +1120,7 @@ export class Atlas {
           continue
         c.save()
         c.translate(p.x, p.z)
-        c.rotate(d.h + Math.PI * 0.25)
+        c.rotate(heading + Math.PI * 0.25)
         c.fillStyle = ink
         c.fillRect(-9, -9, 18, 18)
         c.fillStyle = '#ff996e'
@@ -1129,11 +1130,28 @@ export class Atlas {
     }
     if (!sim.inEvent && !sim.tour)
       for (const a of sim.locals) if (dist(a, d) < 195) dot(c, a.x, a.z, 4.45, '#fff', ink, 1.657)
+    if (sim.parked) {
+      const f = sim.parked,
+        distance = dist(f, d)
+      if (distance > 6) {
+        const factor = Math.min(1, (radius * 0.824) / distance)
+        c.save()
+        c.translate(d.x + (f.x - d.x) * factor, d.z + (f.z - d.z) * factor)
+        c.rotate(heading)
+        dot(c, 0, 0, 9.8, '#ffdf71', ink, 1.8)
+        c.font = 'bold 14px Arial'
+        c.textAlign = 'center'
+        c.textBaseline = 'middle'
+        c.fillStyle = ink
+        c.fillText('P', 0, 0.2)
+        c.restore()
+      }
+    }
     if (exit) chevron(c, exit, radius * 0.109, routeColor)
     c.restore()
-    player(c, { x: r, z: r }, 0, r * 0.153)
-    const x = r - Math.sin(d.h) * r * 0.834,
-      y = r - Math.cos(d.h) * r * 0.834
+    player(c, { x: r, z: r }, d.h - heading, r * 0.153)
+    const x = r - Math.sin(heading) * r * 0.834,
+      y = r - Math.cos(heading) * r * 0.834
     dot(c, x, y, r * 0.114, ink)
     c.textAlign = 'center'
     c.textBaseline = 'middle'

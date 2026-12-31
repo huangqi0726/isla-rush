@@ -4,7 +4,7 @@ import { nearVista, scenicWeight } from '../core/backcountry'
 import { ground } from '../core/land'
 import type { Controls } from '../game/input'
 import type { Simulation } from '../game/sim'
-import { panoramaCamera } from './picture'
+import { panoramaCamera, portraitCamera, portraitDirection } from './picture'
 import { cockpitPose } from './cockpit'
 import { citizens } from '../core/residents'
 
@@ -103,6 +103,50 @@ export class CameraRig {
       c.updateProjectionMatrix()
       return
     }
+    if (sim.panel === 'diary') {
+      const h = portraitDirection(sim, true)
+      const horizontal = c.aspect >= 1.18
+      const eye = offset(d, h, 0.24, horizontal ? 2.97 : 2.53)
+      const aim = offset(d, h, horizontal ? -0.61 : 0)
+      c.near = 0.093
+      c.fov = horizontal ? 34 : 47
+      c.position.set(eye.x, d.y + 1.51, eye.z)
+      c.lookAt(aim.x, d.y + (horizontal ? 1.218 : 1.02), aim.z)
+      c.updateProjectionMatrix()
+      return
+    }
+    if (sim.walker && !orbit && sim.panel !== 'fishing') {
+      const h = sim.walkYaw + (rear ? Math.PI : 0)
+      const tilt = sim.walkTilt
+      const length = (4.54 + Math.max(0, 1 - c.aspect) * 1.98) * (1 + this.boost * 0.045)
+      const p = offset(d, h, 0.48, -length * Math.cos(tilt))
+      const ay = d.y + 1.32
+      const y = Math.max(ground(p.x, p.z) + 0.53, ay + Math.sin(tilt) * length)
+      const f = sim.map.sightline(d, ay, p, y, 0.21, sim.knocked)
+      // Keep the lens outside the character in tight alleys. When a stall
+      // slides between the lens and the walker, clip the obstructed portion
+      // immediately, but ease the camera arm in and out over time.
+      const safe = Math.max(f, 2.84 / length)
+      this.clearDistance = resetBoom ? safe : damp(this.clearDistance, safe, safe < this.clearDistance ? 11 : 6, dt)
+      const k = this.clearDistance
+      const aim = offset(d, h, 0.24, 1.11)
+      const x = mix(d.x, p.x, k),
+        z = mix(d.z, p.z, k)
+      const footY = Math.max(mix(ay, y, k) + (1 - k) * 0.8, ground(x, z) + 0.41)
+      const parked = sim.parked
+      const clearance = parked ? smooth(4.4, 2.7, Math.hypot(x - parked.x, z - parked.z)) : 0
+      const high = parked ? Math.max(footY, parked.y + sim.spec.bonnet + 0.65) : footY
+      c.position.set(x, mix(footY, high, clearance), z)
+      c.lookAt(aim.x, ay - 0.19 - Math.sin(tilt) * 0.67, aim.z)
+      // Clip close street furniture even if its geometry is decorative.
+      // Keep the subject visible when a solid wall retracts the camera.
+      const gap = Math.hypot(x - d.x, c.position.y - ay, z - d.z)
+      const clip = gap * (1 - f / k) + 0.15
+      c.near = clamp(Math.max(clip, Math.max(1.48, gap - 2.49)), 0.077, gap - 0.47)
+      c.fov = 53 + this.boost * 2.8 + 3 * smooth(1, 0.5, c.aspect)
+      c.updateProjectionMatrix()
+      return
+    }
     if (selected === 4 && !orbit && !ctrl.lookBack && sim.panel !== 'fishing' && start > 0.988) {
       this.cockpitActive = true
       const heading = (this.lookAnchor ?? d.h) - d.h
@@ -118,6 +162,10 @@ export class CameraRig {
       return
     }
     this.hood = selected === 3 && !orbit && start > 0.988 && !ctrl.lookBack
+    if (isPhoto && sim.photoPortrait && sim.walker) {
+      portraitCamera(c, sim, ctrl.orbit, ctrl.elevation, ctrl.zoom)
+      return
+    }
     if (isPhoto && sim.exposure) {
       panoramaCamera(c, d, sim.exposure.view, ctrl.orbit, ctrl.elevation, ctrl.zoom)
       return

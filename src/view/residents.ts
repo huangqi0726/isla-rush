@@ -104,7 +104,7 @@ export function residents(scene: T.Scene) {
     handWorld = new T.Vector3()
   const shore = angle(bearing(citizens[0].pose, fishingSpot.float) - citizens[0].pose.h)
   return {
-    update(sim: Simulation, t: number) {
+    update(sim: Simulation, t: number, rodHand?: T.Object3D) {
       const car = sim.car
       rod.hide()
       for (const { c, root, figure, gear, neck, eyes, mouth, held, arms } of people) {
@@ -173,6 +173,11 @@ export function residents(scene: T.Scene) {
           }
           handWorld.copy(grip)
           figure.localToWorld(handWorld)
+          if (playing && rodHand) {
+            rodHand.getWorldPosition(handWorld)
+            grip.set(-0.256, 0.913, -0.154)
+            free.set(0.259, 1.11 + 0.056 * nod, -0.278)
+          }
           if (clearance > 0.99 && (awake || range < 68)) rod.update(t, handWorld, talking, playing)
         } else if (held) {
           if (i === 1) {

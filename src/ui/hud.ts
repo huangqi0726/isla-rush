@@ -1,5 +1,6 @@
 import { availableTrip } from '../game/resume'
 import { citizens } from '../core/residents'
+import { finishedPages } from '../game/letters'
 import { currentStage, errandGoal, stories } from '../game/errands'
 import type { SaveStatus } from '../game/save'
 import { difference } from './trials'
@@ -39,6 +40,7 @@ const line = (len: number, offset: number) =>
 export const logo =
   '<div class="wordmark" aria-label="风屿飞驰 ISLA RUSH"><div class="brand-cn"><b></b>风 屿 飞 驰<b></b></div><div class="brand-en"><span>ISLA</span><em>RUSH</em></div><div class="brand-streaks"><s></s><s></s><s></s></div></div>'
 const home = `
+  <button class="letter-link" data-act="diary" aria-label="季遥的手记 N">${icon('pelican')}<span>季遥的手记</span><small id="post-count"></small><kbd>N</kbd></button>
   <div class="home-art">${logo}
     <div class="home-actions">
       ${btn('drive', 'play', '自由驾驶', 'action primary go')}${btn('sprint', 'flag', '快速比赛', 'action sprint')}${btn('map', 'map', '世界地图', 'action night')}
@@ -55,10 +57,10 @@ const home = `
 `
 const dashboard = `
   <div class="top-veil"></div>
-  <div class="idtag" id="idtag">
+  <button type="button" class="idtag" id="idtag" data-act="diary" aria-label="季遥的手记 N">
     <div class="level"><small>LV</small><b id="lvl">01</b></div>
     <div class="who"><b id="vehicle"></b><div class="xp-meter"><i id="xp"></i></div></div>
-  </div>
+  </button>
   <button id="forecast" class="forecast" data-act="settings" aria-label="时间与天气设置"></button>
   <div class="tools" id="drive-tools">
     ${ctl('passport', 'book', '公路护照 B')}${ctl('map', 'map', '世界地图 M')}${ctl('garage', 'garage', '车库 G')}${ctl('camera', 'camera', '切换视角 C')}${ctl('pause', 'pause', '暂停 Esc')}
@@ -84,6 +86,7 @@ const dashboard = `
     <span class="region">${icon('pin')}<b id="location"></b></span>
   </button>
   <button type="button" class="altitude" id="altitude" data-act="photo" disabled style="opacity:1;pointer-events:none"></button>
+  <button class="mode-walk" type="button" id="ride-trigger" data-act="walk" hidden>${icon('walk')}<span id="walk-label"></span><kbd id="walk-key">Y</kbd></button>
   <div class="dial">
     <div class="tach" id="tach">${line(22, 0)}</div>
     <div class="readings"><span class="gear" id="gear">N</span><b id="speed">000</b><span class="kph">KM/H</span></div>
@@ -115,6 +118,7 @@ export class Hud {
   private speed = -1
   private mode?: ControlMode
   private shownTrip?: string | null
+  private walking = false
   constructor() {
     this.root = document.querySelector('#ui')!
     this.root.innerHTML =
@@ -149,14 +153,41 @@ export class Hud {
     const ui = !sim.panel
     const pad = mode === 'gamepad',
       touch = mode === 'touch'
-    if (this.mode !== mode) {
+    const foot = !!sim.walker
+    if (this.mode !== mode || this.walking !== foot) {
+      this.walking = foot
+      this.root.classList.toggle('on-foot', foot)
       this.mode = mode
       put(e['trip-key'], pad ? 'X' : 'J')
       show(e['trip-key'], !touch)
       this.nearIndex = -1
       document.body.classList.toggle('touch', touch)
       html(e['home-tip'], homeTips(pad))
-      html(e.keys, driveTips(pad))
+      html(
+        e.keys,
+        foot
+          ? key(pad ? '左摇杆' : 'WASD', '移动') +
+              key(pad ? 'A' : 'Shift', '奔跑') +
+              key(pad ? 'B' : '空格', '跳跃') +
+              key(pad ? '右摇杆' : 'L', '环视')
+          : driveTips(pad)
+      )
+      for (const [code, drive, walk] of [
+        ['Space', 'brake', 'jump'],
+        ['ShiftLeft', 'boost', 'walk'],
+        ['KeyW', 'up', 'up'],
+        ['KeyS', 'down', 'down'],
+      ]) {
+        const button = this.root.querySelector<HTMLButtonElement>(`[data-hold="${code}"]`)!
+        button.innerHTML = icon(foot ? walk : drive)
+        const names: Record<string, string[]> = {
+          Space: ['漂移', '跳跃'],
+          ShiftLeft: ['氮气', '奔跑'],
+          KeyW: ['加速', '向前'],
+          KeyS: ['刹车与倒车', '向后'],
+        }
+        button.setAttribute('aria-label', names[code][+foot])
+      }
       html(e['bank-now'], '收下金币' + (touch ? '' : ' <kbd>' + (pad ? 'RB' : 'Enter') + '</kbd>'))
       e['stunt-retry'].setAttribute('aria-label', touch ? '重试特技' : '重试特技 X')
     }
@@ -168,6 +199,7 @@ export class Hud {
         btn.innerHTML = icon(this.lastSound ? 'sound' : 'mute')
     }
     if (sim.intro) {
+      put(e['post-count'], finishedPages(save) + ' / 7')
       put(e.collected, save.stamps.filter(Boolean).length + '/' + REGIONS.length)
       if (this.shownTrip !== save.trip) {
         this.shownTrip = save.trip
@@ -178,6 +210,17 @@ export class Hud {
     } else this.shownTrip = undefined
     if (!sim.driving) return
     const action = drivingAction(sim)
+    const board = sim.atCar
+    show(
+      e['ride-trigger'],
+      !sim.inEvent && !sim.tour && !sim.rewind && (foot || (!sim.car.flight && Math.abs(sim.car.speed) <= 1.25))
+    )
+    if (!e['ride-trigger'].hidden) {
+      const away = foot && !board
+      e['ride-trigger'].dataset.act = away ? 'reset' : 'walk'
+      put(e['walk-key'], pad ? (away ? 'X' : 'LS') : away ? 'R' : 'Y')
+      put(e['walk-label'], away ? '回到车上 · ' + km(dist(d, sim.parked!)) : board ? '上车' : '下车步行')
+    }
     this.root.classList.toggle('touring', !!sim.tour)
     show(e['tour-hud'], !!sim.tour)
     if (sim.tour) put(e['tour-remaining'], km(sim.tour.path.length - sim.tour.distance))
@@ -317,7 +360,7 @@ export class Hud {
     }
     if (!race) {
       put(e.lvl, String(Math.floor(save.xp / 1500) + 1).padStart(2, '0'))
-      put(e.vehicle, carSpecs[save.model].name)
+      put(e.vehicle, foot ? '季遥 · 步行' : carSpecs[save.model].name)
       e.xp.style.transform = 'scaleX(' + (save.xp % 1500) / 1500 + ')'
     }
     const contact = action === 'chat' ? sim.nearbyHost : undefined
@@ -426,7 +469,9 @@ export class Hud {
       const host = citizens[errand.region]
       put(e['job-title'], host.name + ' · ' + stories[errand.region].title)
       const near = !!sim.nearbyTask || (!!sim.nearbyHost && sim.nearbyHost.region === errand.region)
-      const tip = currentStage(save)?.tip ?? '停车交谈'
+      const next = currentStage(save)
+      const tip =
+        foot && next && next.action !== 'photo' ? '请驾车前往' : (next?.tip ?? (foot ? '与委托人交谈' : '停车交谈'))
       put(e['job-tip'], near ? tip : goal.name + ' · ' + (sim.nav ? tip : '继续导航 ↗'))
       e['job-fill'].style.transform = 'scaleX(' + Math.min(1, sim.taskProgress) + ')'
     }
@@ -437,7 +482,7 @@ export class Hud {
         !event &&
         !attempt &&
         !sim.nav &&
-        sim.elapsed < 13 &&
+        (foot || sim.elapsed < 13) &&
         speed < 104 &&
         !sim.inEvent &&
         !sim.rewind

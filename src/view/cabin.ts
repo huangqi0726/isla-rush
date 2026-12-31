@@ -112,11 +112,13 @@ export function drivingCabin(model: number, size: BodySpec, paint: Paint) {
   const col = proto ? 0 : -seatX
   const wheel = proto ? 0.756 : pickup ? 1.12 : buggy ? 0.922 : 1
   const cy = deck + 0.035
+  const steering = buggy ? -0.334 : seatZ - 0.64
+  k.tube(leather, [col, cy, (dashZ + steering) / 2], 0.033, 0.046, Math.abs(steering - dashZ), 12, cross)
   k.bevel(trim, [col, cy + 0.018, dashZ - 0.039], [0.375 * wheel, 0.124 * wheel, 0.151], 0.053)
-  k.geom(wheelRim, classic ? '#8b573d' : '#141624', [col, cy, dashZ + 0.189], [wheel, wheel, wheel], [-0.376, 0, 0])
-  k.tube('#454c5d', [col, cy, dashZ + 0.17], wheel * 0.059, wheel * 0.046, 0.081, 14, cross)
+  k.geom(wheelRim, classic ? '#8b573d' : '#141624', [col, cy, steering], [wheel, wheel, wheel], [-0.376, 0, 0])
+  k.tube('#454c5d', [col, cy, steering - 0.019], wheel * 0.059, wheel * 0.046, 0.081, 14, cross)
   for (const sign of [-1, 1]) {
-    k.beam(silver, [col, cy, dashZ + 0.19], [col + sign * 0.164 * wheel, cy + 0.016, dashZ + 0.18], 0.021)
+    k.beam(silver, [col, cy, steering], [col + sign * 0.164 * wheel, cy + 0.016, steering - 0.009], 0.021)
     k.geom(vent, silver, [col + sign * 0.076 * wheel, cy + 0.041, dashZ + 0.036], [wheel, wheel, wheel])
     k.tube(
       '#132133',
@@ -134,8 +136,8 @@ export function drivingCabin(model: number, size: BodySpec, paint: Paint) {
       0.005
     )
   }
-  k.beam(silver, [col, cy, dashZ + 0.189], [col, cy - 0.152 * wheel, dashZ + 0.249], 0.028)
-  k.bevel(accent, [col, cy + 0.157 * wheel, dashZ + 0.127], [0.041, 0.026, 0.043], 0.011)
+  k.beam(silver, [col, cy, steering], [col, cy - 0.152 * wheel, steering + 0.06], 0.028)
+  k.bevel(accent, [col, cy + 0.157 * wheel, steering - 0.062], [0.041, 0.026, 0.043], 0.011)
   if (!proto) {
     k.bevel(textile, [0, deck + 0.039, dashZ - 0.035], [0.226, 0.104, 0.136], 0.023)
     k.box('#478ca6', [0, deck + 0.044, dashZ + 0.035], [0.185, 0.069, 0.008])

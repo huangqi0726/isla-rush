@@ -40,6 +40,7 @@ export class Motion {
   private source?: Driver
   private before = {} as Driver
   private renderCar = {} as Driver
+  private stride = 0
   private cut = -1
   private opponents: Track<Rival>[] = []
   private traffic: Track<LocalCar>[] = []
@@ -56,6 +57,7 @@ export class Motion {
     const d = sim.car
     this.source = d
     this.cut = sim.cameraCut
+    this.stride = sim.walker?.stride ?? 0
     this.before.x = d.x
     this.before.z = d.z
     this.before.h = d.h
@@ -83,6 +85,7 @@ export class Motion {
     blendPose(car, this.before, d, f)
     for (const key of smoothFields) car[key] = mix(this.before[key], d[key], f)
     display.car = car
+    if (sim.walker && display.walker) display.walker.stride = mix(this.stride, sim.walker.stride, f)
     display.run = null
     display.locals = this.displayed
     this.displayed.length = this.count

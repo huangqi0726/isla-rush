@@ -260,3 +260,22 @@
     bottom: calc(var(--edge) + 8.57rem);
   }
 }
+
+.chat-bookmark {
+  display: flex;
+  align-items: center;
+  background: #ffebb514;
+  color: #f9df8b;
+  gap: 0.57rem;
+  border-radius: 0.47rem;
+  padding: 0.6rem 0.82rem;
+  margin: 0.52rem 0;
+  width: 100%;
+  font-size: 0.93rem;
+}
+.chat-bookmark:hover {
+  background: #fff4d428;
+}
+.chat-bookmark .i:last-child {
+  margin-left: auto;
+}

@@ -17,6 +17,7 @@ import { animateLoose } from './knock'
 import { paintFor } from '../game/gallery'
 import type { Knock } from '../game/knock'
 import type { Scenery } from './scenery'
+import { Traveller, showCar } from './traveller'
 
 type Shape = 'mist' | 'flake' | 'spark' | 'chip'
 class Particle {
@@ -239,7 +240,12 @@ export class Effects {
     const dirty = d.surface !== 'road',
       spray = d.shallow || (sim.climate.wet > 0.239 && Math.abs(d.speed) > 11.75 && !dirty)
     const smoke =
-      sim.driving && !sim.rewind && !d.flight && Math.abs(d.speed) > 5 && (dirty || d.drift || d.braking || spray)
+      sim.driving &&
+      !sim.walker &&
+      !sim.rewind &&
+      !d.flight &&
+      Math.abs(d.speed) > 5 &&
+      (dirty || d.drift || d.braking || spray)
     const marks = smoke && (d.drift || d.braking) && !dirty && d.air < 0.07
     this.clock += dt
     const emit = smoke && this.clock > 0.014 && dt > 0
@@ -352,6 +358,7 @@ export class Effects {
   }
 }
 export class Actors {
+  private traveller: Traveller
   traffic: TrafficViews
   people: Sidewalk
   player: Vehicle
@@ -371,6 +378,7 @@ export class Actors {
   ) {
     const d = sim.save
     this.traffic = new TrafficViews(scene)
+    this.traveller = new Traveller(scene)
     this.people = new Sidewalk(scene, sim.map)
     this.fx = new Effects(scene, camera)
     this.player = new Vehicle(d.model, paintFor(d, d.model), false, d.wraps[d.model])
@@ -411,9 +419,9 @@ export class Actors {
     this.ghost.root.position.set(p.x, p.y + 0.048, p.z)
     this.ghost.root.rotation.set(p.pitch, -p.h, p.roll, 'YXZ')
   }
-  update(sim: Simulation, dt: number) {
+  update(sim: Simulation, dt: number, inside = false) {
     this.updateBest(sim)
-    const d = sim.car,
+    const d = sim.parked ?? sim.car,
       s = sim.save,
       c = s.model,
       p = paintFor(s, c)
@@ -425,6 +433,7 @@ export class Actors {
       this.scene.add(this.player.root)
     }
     const car = this.player
+    car.root.visible = !inside && showCar(sim)
     this.pose += dt
     this.keepsakes.equip(car, sim.journey?.id === 0 && !sim.report ? 9 : s.charm, this.pose)
     const idle = Math.sin(this.pose * 2.74) * 0.005 * (sim.intro ? 1 : 0)
@@ -479,7 +488,8 @@ export class Actors {
       other.root.rotation.set(slope.pitch, -bot.h, slope.roll, 'YXZ')
       other.tick(bot.speed * dt, turn.steer, 0, turn.roll, false, !!bot.braking)
     }
-    this.people.update(sim, this.pose)
+    const grip = this.traveller.update(sim, car, dt)
+    this.people.update(sim, this.pose, grip)
     this.traffic.update(sim)
     this.fx.update(sim, dt)
   }

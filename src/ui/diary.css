@@ -1,0 +1,546 @@
+#overlay.mode-diary {
+  justify-content: flex-end;
+  padding: clamp(1.1rem, 5.5vw, 10rem);
+  backdrop-filter: none;
+  background: linear-gradient(95deg, #10132516, transparent 24%, #150f20aa);
+}
+.diary-sheet {
+  width: min(39vw, 31rem);
+  max-height: 93dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 1.52rem 1.59rem 1.23rem;
+  border-radius: 1.09rem;
+  background: linear-gradient(151deg, #fff7df, #fceac7);
+  box-shadow:
+    0 0.33rem #a26d4d,
+    0 1.2rem 5rem #150d2359;
+}
+.driver-name,
+.diary-label,
+.diary-choice,
+.diary-tabs,
+.diary-choices {
+  display: flex;
+  align-items: center;
+  gap: 0.62rem;
+}
+.driver-name > .i {
+  width: 3.48rem;
+  height: 3.48rem;
+  background: #263447;
+  color: #ffe4a1;
+  border-radius: 50%;
+  padding: 0.36rem;
+}
+.driver-name .close {
+  margin-left: auto;
+  align-self: flex-start;
+}
+.driver-name small,
+.diary-body > small {
+  font:
+    750 0.85rem/1.2 Barlow,
+    sans-serif;
+  letter-spacing: 0.077em;
+  color: #ac5231;
+}
+#overlay .driver-name h2 {
+  font-size: 2.03rem;
+  line-height: 1.2;
+}
+.diary-sheet p {
+  font-size: 0.935rem;
+  line-height: 1.7;
+  font-weight: 530;
+  margin: 0.86rem 0;
+}
+.diary-label {
+  font-size: 1rem;
+  justify-content: space-between;
+  padding-top: 1rem;
+  border-top: 1px solid #79534731;
+}
+.diary-label span {
+  font-weight: 900;
+  color: #a64c2a;
+}
+.diary-tabs {
+  gap: 0.34rem;
+  margin: 0.62rem 0 0.95rem;
+}
+.diary-tabs button {
+  border-radius: 0.42rem;
+  flex: 1;
+  min-height: 2.37rem;
+  font: 600 1.26rem/1 var(--num);
+  background: #4e233810;
+  box-shadow: 0 0.09rem #33152230;
+}
+.diary-tabs .written {
+  background: #8fe8ba;
+}
+.diary-tabs button[aria-pressed='true'] {
+  background: var(--ink);
+  color: #ffe287;
+  box-shadow: 0 0.16rem #ef933f;
+}
+.diary-body {
+  padding: 1.12rem 1.12rem 1.23rem;
+  border-radius: 0.75rem;
+  background: #fffdf284;
+  box-shadow: 0 1px 3px #ad855351;
+}
+.diary-body h3 {
+  font-size: 1.34rem;
+  margin: 0.17rem 0 0.27rem;
+}
+.diary-body p {
+  margin: 0.38rem 0 1rem;
+  min-height: 3.45em;
+}
+.diary-choices {
+  display: grid;
+  gap: 0.38rem;
+}
+.diary-choice {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 0.56rem 0.72rem;
+  border-radius: 0.54rem;
+  background: #3615390a;
+}
+.diary-choice:hover,
+.diary-choice:focus-visible {
+  background: #ffde75;
+}
+.diary-choice span {
+  flex: 1;
+  display: grid;
+  gap: 0.03rem;
+}
+.diary-choice small {
+  color: #935339;
+  font-size: 0.755rem;
+}
+.diary-choice b {
+  font-size: 0.987rem;
+}
+.diary-choice > .i:first-child {
+  padding: 0.42rem;
+  border-radius: 0.47rem;
+  background: var(--tone);
+  width: 2.12rem;
+  height: 2.12rem;
+}
+.diary-choice > .i:last-child {
+  width: 1.05rem;
+}
+.diary-sheet footer {
+  color: #89544a;
+  font-size: 0.819rem;
+  line-height: 1.6;
+  margin: 0.84rem 0.1rem 0;
+}
+@media (max-height: 585px) and (min-aspect-ratio: 118/100) {
+  .diary-sheet {
+    width: 47vw;
+    padding: 1rem;
+  }
+  #overlay.mode-diary {
+    padding: 0.81rem;
+  }
+  .biography {
+    display: none;
+  }
+  .driver-name > .i {
+    height: 2.64rem;
+    width: 2.64rem;
+  }
+  #overlay .driver-name h2 {
+    font-size: 1.5rem;
+  }
+  .diary-label {
+    border: none;
+    padding-top: 0.59rem;
+  }
+  .diary-sheet .diary-tabs {
+    margin: 0.4rem 0 0.61rem;
+  }
+  .diary-body {
+    padding: 0.64rem;
+  }
+  .diary-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .diary-choice {
+    min-width: 0;
+    gap: 0.33rem;
+    padding: 0.51rem 0.33rem;
+    white-space: normal;
+  }
+  .diary-choice > .i:last-child,
+  .diary-choice small,
+  .diary-sheet footer {
+    display: none;
+  }
+  .diary-choice b {
+    font-size: 0.795rem;
+    line-height: 1.35;
+  }
+  .diary-body p {
+    margin: 0.25rem 0 0.4rem;
+    min-height: 0;
+    line-height: 1.46;
+    font-size: 0.836rem;
+  }
+}
+@media (max-aspect-ratio: 118/100) {
+  #overlay.mode-diary {
+    padding: 0.84rem;
+    justify-content: center;
+    align-items: flex-end;
+    background: linear-gradient(#0c142000 39%, #1c152c96);
+  }
+  .diary-sheet {
+    width: min(100%, 33rem);
+    max-height: 54dvh;
+    padding: 0.88rem 1.12rem;
+  }
+  .driver-name > .i {
+    height: 2.92rem;
+    width: 2.92rem;
+  }
+  #overlay .driver-name h2 {
+    font-size: 1.66rem;
+  }
+  .diary-sheet p {
+    font-size: 0.88rem;
+    line-height: 1.56;
+    margin: 0.46rem 0;
+  }
+  .diary-tabs {
+    margin: 0.37rem 0 0.64rem;
+  }
+  .diary-body {
+    padding: 0.8rem;
+  }
+  .diary-label {
+    padding-top: 0.51rem;
+  }
+  .diary-body p {
+    min-height: 0;
+  }
+  .diary-choice {
+    padding: 0.43rem 0.52rem;
+  }
+}
+
+.letter-link,
+.mode-walk {
+  position: absolute;
+  pointer-events: auto;
+  right: var(--edge);
+  color: #fff3d7;
+  background: #241c35df;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 0.22rem 0.61rem #170d272d;
+  padding: 0.64rem 0.79rem;
+  font-size: 0.927rem;
+  border-radius: 0.76rem;
+  font-weight: 780;
+  white-space: nowrap;
+  gap: 0.56rem;
+}
+.letter-link {
+  bottom: var(--edge);
+}
+.letter-link .i,
+.mode-walk .i {
+  color: #ffd971;
+  width: 1.48rem;
+  height: 1.41rem;
+}
+.letter-link small {
+  color: #94f2d1;
+  font-weight: 800;
+  letter-spacing: 0.045em;
+}
+.mode-walk {
+  bottom: calc(var(--edge) + 9.15rem);
+  padding: 0.52rem 0.73rem;
+}
+.mode-walk .i {
+  width: 1.22rem;
+  height: 1.22rem;
+}
+#ui.on-foot .mode-walk {
+  bottom: var(--edge);
+}
+#ui.on-foot .dial,
+#ui.on-foot [data-hold='KeyZ'] {
+  display: none;
+}
+#ui.on-foot .touchpad [data-hold='Space'] {
+  color: var(--sun);
+}
+#ui .idtag {
+  pointer-events: auto;
+  text-align: left;
+}
+#ui .idtag:hover,
+.mode-walk:hover,
+.letter-link:hover {
+  background: #1e263e;
+}
+.touch .letter-link kbd,
+.touch .mode-walk kbd {
+  display: none;
+}
+.touch #ui .mode-walk {
+  top: calc(var(--edge) + 8.9rem);
+  bottom: auto;
+}
+.touch #ui.on-foot .mode-walk {
+  top: calc(var(--edge) + 4.98rem);
+}
+.touch #ui.on-foot .touchpad .utility {
+  display: none;
+}
+@media (max-width: 960px) {
+  .letter-link {
+    padding: 0.42rem 0.67rem;
+  }
+  .letter-link kbd {
+    display: none;
+  }
+  .mode-walk {
+    font-size: 0.84rem;
+    padding: 0.43rem 0.57rem;
+  }
+  .mode-walk:not([hidden]) {
+    bottom: calc(var(--edge) + 8.54rem);
+  }
+}
+@media (max-height: 525px) {
+  .touch #ui .mode-walk {
+    top: calc(var(--edge) + 6.32rem);
+  }
+  .touch #ui.on-foot .mode-walk {
+    top: calc(var(--edge) + 3.89rem);
+  }
+  .letter-link {
+    font-size: 0.82rem;
+  }
+  .letter-link small {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .letter-link {
+    bottom: calc(23vh + 1.41rem);
+    right: var(--edge);
+  }
+  .letter-link small {
+    display: none;
+  }
+  .letter-link .i {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+  .mode-walk:not([hidden]) {
+    bottom: calc(var(--edge) + 7.54rem);
+  }
+}
+@media (max-width: 640px) and (orientation: landscape) {
+  .letter-link {
+    top: calc(var(--edge) + 3.4rem);
+    bottom: auto;
+  }
+  .mode-walk:not([hidden]) {
+    bottom: calc(var(--edge) + 6rem);
+  }
+}
+
+.diary-body .valediction {
+  font-size: 0.82rem;
+  margin: 0 0 0.64rem;
+  min-height: 0;
+  color: #814b33;
+}
+.read-letter {
+  width: 100%;
+  border-radius: 0.57rem;
+  gap: 0.54rem;
+  padding: 0.61rem;
+  background: #ffda61;
+  color: #382437;
+  font-weight: 850;
+  font-size: 1rem;
+}
+.read-letter:hover {
+  background: #ffe387;
+}
+.return-note .writing {
+  padding: 0.4rem 0 0.86rem;
+  margin: 0.84rem 0;
+  border-block: 1px solid #43354c29;
+}
+.return-note .writing p {
+  font-size: 1.055rem;
+  line-height: 1.85;
+}
+.return-note .signature {
+  text-align: right;
+  margin-right: 1.1rem;
+  color: #854633;
+}
+.diary-sheet footer:has(.read-letter) {
+  display: block;
+}
+
+@media (max-width: 600px) and (orientation: portrait) {
+  .touch #game .job-line {
+    bottom: calc(var(--edge) + 17rem);
+  }
+  .touch #ui.on-foot #event {
+    bottom: calc(var(--edge) + 8.7rem);
+    left: auto;
+    right: var(--edge);
+    translate: none;
+    transform: none;
+  }
+}
+@media (max-width: 600px) and (max-height: 796px) and (orientation: portrait) {
+  .touch #ui:not(.on-foot) #event,
+  .touch #ui:not(.on-foot) .job-line {
+    bottom: auto;
+    top: calc(var(--edge) + 11.66rem);
+    padding: 0.45rem 0.65rem;
+    gap: 0.47rem;
+  }
+  .touch #ui:not(.on-foot) #event > span {
+    margin-right: 0.2rem;
+  }
+  .touch #game #event b {
+    font-size: 1.01rem;
+  }
+  .touch #game #event small {
+    display: none;
+  }
+  .touch #game #event > .i {
+    width: 2rem;
+    height: 2rem;
+    padding: 0.4rem;
+  }
+  .touch #ui.on-foot #event {
+    padding: 0.5rem 0.61rem;
+    gap: 0.47rem;
+  }
+  .touch #ui.on-foot #event > span {
+    margin-right: 0.22rem;
+  }
+  .touch #game .toast {
+    top: 35%;
+  }
+  .touch #ui.on-foot #game .toast {
+    top: 26%;
+  }
+  .touch #ui.on-foot .job-line {
+    bottom: calc(var(--edge) + 8.63rem);
+    transform: none;
+    left: auto;
+    right: var(--edge);
+    max-width: 51vw;
+  }
+}
+@media (max-width: 368px) and (orientation: portrait) {
+  .letter-link {
+    bottom: calc(23vh + 2.4rem);
+  }
+  .touch #ui .idtag {
+    width: 6.49rem;
+  }
+  .touch #ui .idtag .who {
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .touch #ui .idtag .who b {
+    font-size: 0.77rem;
+  }
+}
+
+.orbit-hint .hint-touch,
+.touch .orbit-hint .hint-desktop {
+  display: none;
+}
+.touch .orbit-hint .hint-touch {
+  display: inline;
+}
+.mode-photo .portrait-trigger {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  top: var(--edge);
+  left: var(--edge);
+  pointer-events: auto;
+  z-index: 1;
+}
+@media (max-width: 1020px) {
+  .mode-photo .portrait-trigger {
+    flex-direction: column;
+    top: calc(var(--edge) + 4.4rem);
+  }
+  .mode-photo .portrait-trigger button {
+    padding: 0.52rem 0.75rem;
+    min-height: 2.55rem;
+    font-size: 0.89rem;
+  }
+}
+@media (max-width: 570px) {
+  .mode-photo .portrait-trigger {
+    top: calc(var(--edge) + 6.91rem);
+    right: var(--edge);
+    flex-direction: row;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+  .mode-photo .portrait-trigger button {
+    pointer-events: auto;
+  }
+}
+@media (orientation: landscape) and (max-height: 450px) {
+  #overlay.mode-photo .photo-tools {
+    display: flex;
+    flex-flow: column;
+    align-items: stretch;
+    left: auto;
+    top: var(--edge);
+    gap: 0.56rem;
+  }
+  #overlay.mode-photo .photo-tools [data-act='back'] {
+    align-self: flex-end;
+  }
+  #overlay.mode-photo .photo-tools .action {
+    padding: 0.46rem 0.65rem;
+    min-height: 2.55rem;
+    min-width: 0;
+    font-size: 0.91rem;
+  }
+  #overlay.mode-photo .portrait-trigger {
+    top: var(--edge);
+    right: auto;
+    flex-direction: column;
+  }
+  #overlay.mode-photo .orbit-hint {
+    display: none;
+  }
+  #overlay.mode-photo .lens-guide {
+    padding: 0.5rem 0.6rem;
+    gap: 0.27rem;
+    max-width: 40vw;
+  }
+}

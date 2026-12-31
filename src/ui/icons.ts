@@ -1,4 +1,11 @@
 const paths: Record<string, string> = {
+  walk: '<circle cx="14" cy="4" r="2"/><path d="m5 13 2-4 5-2 3 5 4 1m-7-6-2 8-5 6m5-7 5 3 1 5"/>',
+  jump: '<path d="M4 19h16M12 16V3m-5 5 5-5 5 5"/>',
+  letter: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 7 9 6 9-6m-18 11 6-7m12 7-6-7"/>',
+  portrait:
+    '<circle cx="12" cy="8" r="3.5"/><path d="M5.5 19a6.5 6.5 0 0 1 13 0M2 6V3h4m12 0h4v3M2 18v3h4m12 0h4v-3"/>',
+  pelican:
+    '<path fill="currentColor" stroke="none" d="M1 14 9 7 7 11 16 5 13 10Q17 13 20 9L18 7 23 9 20 12C18 18 12 19 7 17L2 20 6 15ZM7 13l4-2-2 3 3 1Z" fill-rule="evenodd"/>',
   talk: '<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-6 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M7 10h.2m4.7 0h.2m4.7 0h.2" stroke-width="2.7"/>',
   fish: '<path d="M7 12Q13 3 22 12 13 21 7 12ZM7 12 2 8v8l5-4Zm5-4-2-3 6 2m-4 9-1 3 5-2"/><circle cx="17" cy="11" r=".75"/>',
   cloud: '<path d="M5.8 19C.6 18.4.9 10.6 6 10q1.3-6.8 7.1-5.2Q17 6 17.5 10q4.5 0 4.5 4.5T17.5 19Z"/>',

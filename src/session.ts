@@ -22,7 +22,7 @@ import { applyWrap } from './game/gallery'
 import { panoramas } from './core/panorama'
 import { Course } from './view/course'
 import { races } from './game/data'
-import { clamp } from './core/math'
+import { angle, clamp } from './core/math'
 
 export class Session {
   sim: Simulation
@@ -77,7 +77,12 @@ export class Session {
       storage.persist(sim.save)
       this.hud.saveStatus(storage.status)
     }
+    let onFoot = !!sim.walker
     sim.onChange = () => {
+      if (onFoot !== !!sim.walker) {
+        onFoot = !!sim.walker
+        c.changeVehicleMode()
+      }
       if (sim.panel !== 'fishing' && this.angling) {
         this.fishing.hide()
         this.angling.hide()
@@ -98,9 +103,15 @@ export class Session {
     }
     c.onAction = key => this.key(key)
     c.canFreeLook = () => sim.driving
+    c.onFoot = () => !!sim.walker && sim.driving
     c.onFreeLook = enabled => {
       if (!sim.driving) return
-      if (enabled) sim.notify('自由视角', '移动鼠标环视  ·  L 或 Esc 回正', 2.2)
+      if (enabled)
+        sim.notify(
+          '自由视角',
+          sim.walker ? '移动鼠标环视  ·  C 回正  ·  L 释放鼠标' : '移动鼠标环视  ·  L 或 Esc 回正',
+          2.2
+        )
       else if (sim.toast.title === '自由视角') sim.toast.time = 0
     }
     c.onPadAction = key => {
@@ -112,6 +123,10 @@ export class Session {
       if (sim.panel) {
         if (key === 'Space' || key === 'Escape') {
           this.act('back')
+          return true
+        }
+        if ((sim.panel === 'diary' && key === 'KeyN') || (sim.panel === 'photo' && sim.walker && key === 'KeyC')) {
+          this.key(key)
           return true
         }
         if (sim.panel === 'garage' && (key === 'ArrowLeft' || key === 'ArrowRight')) {
@@ -211,6 +226,14 @@ export class Session {
       this.act('sound')
       return
     }
+    if (code === 'KeyN' && !s.inEvent && (!pan || pan === 'diary')) {
+      this.act(pan ? 'back' : 'diary')
+      return
+    }
+    if (code === 'KeyY' && s.driving) {
+      this.act('walk')
+      return
+    }
     if (code === 'KeyB' && !s.inEvent && (pan === null || pan === 'passport')) {
       this.act(pan ? 'back' : 'passport')
       return
@@ -232,6 +255,19 @@ export class Session {
       return
     }
     if (pan) {
+      if (pan === 'photo' && code === 'KeyC' && s.walker) {
+        this.act('portrait')
+        return
+      }
+      if (pan === 'photo' && code === 'KeyE' && s.photoPortrait) {
+        this.act('pose')
+        return
+      }
+      if (pan === 'diary' && code.startsWith('Arrow')) {
+        const dir = code === 'ArrowRight' || code === 'ArrowDown' ? 1 : -1
+        this.panels.diaryPage((this.panels.diaryIndex + dir + REGIONS.length) % REGIONS.length)
+        return
+      }
       if (pan === 'passport' && code.startsWith('Arrow')) {
         const delta = code === 'ArrowRight' || code === 'ArrowDown' ? 1 : -1
         this.panels.passport((this.panels.chapter + delta + REGIONS.length) % REGIONS.length)
@@ -285,7 +321,7 @@ export class Session {
     }
     if (code === 'KeyR') s.reset()
     if (code === 'KeyX') s.retryStunt()
-    if (code === 'KeyH') this.act('horn')
+    if (code === 'KeyH' && !s.walker) this.act('horn')
     if (code === 'KeyC') this.act('camera')
     if (code === 'KeyE' || code === 'Enter') {
       const action = drivingAction(s)
@@ -300,6 +336,25 @@ export class Session {
     const n = Number(value)
     if (k !== 'horn' && k !== 'fish') this.audio.cue('click')
     switch (k) {
+      case 'walk':
+        sim.toggleWalk()
+        break
+      case 'diary':
+        if (!sim.inEvent) pan.diaryPage()
+        break
+      case 'reply':
+        pan.letter()
+        break
+      case 'pages':
+        pan.diaryPage(pan.diaryIndex)
+        break
+      case 'page':
+        pan.diaryPage(n)
+        break
+      case 'meetpage':
+      case 'shotpage':
+        pan.diaryMap(n, k === 'shotpage')
+        break
       case 'chat':
         sim.talk()
         break
@@ -316,6 +371,7 @@ export class Session {
         sim.resumeErrand()
         break
       case 'horn':
+        if (sim.walker) return
         this.audio.cue('horn')
         sim.errandSignal('horn')
         return
@@ -373,7 +429,9 @@ export class Session {
       case 'garage':
         if (!sim.inEvent) {
           if (sim.tour) sim.endTour()
-          sim.open('garage', sim.panel)
+          const from = sim.panel
+          if (sim.parked) sim.board()
+          sim.open('garage', from)
         }
         break
       case 'tour':
@@ -434,7 +492,21 @@ export class Session {
       case 'photo':
         sim.open('photo', sim.panel)
         break
+      case 'pose':
+        if (sim.panel === 'photo' && sim.photoPortrait) {
+          sim.photoPose = (sim.photoPose + 1) % 3
+          pan.photo()
+        }
+        break
+      case 'portrait':
+        if (sim.panel === 'photo' && sim.walker) {
+          sim.photoPortrait = !sim.photoPortrait
+          this.controls.resetOrbit()
+          pan.photo()
+        }
+        break
       case 'compose':
+        sim.photoPortrait = false
         this.controls.resetOrbit()
         if (sim.exposure) {
           sim.exposure.light = sim.exposure.view.camera.light
@@ -548,6 +620,12 @@ export class Session {
         pan.syncGarage()
         break
       case 'camera':
+        if (sim.walker) {
+          this.controls.resetOrbit()
+          sim.walkYaw = sim.walker.h
+          sim.walkTilt = 0.18
+          break
+        }
         p.camera = (p.camera + 1) % cameraNames.length
         this.controls.resetOrbit()
         sim.notify(cameraNames[p.camera] + '视角', '', 1.11)
@@ -605,7 +683,7 @@ export class Session {
     const sim = this.sim,
       controls = this.controls,
       panel = sim.panel
-    const interactive = panel === 'chat' || panel === 'fishing'
+    const interactive = panel === 'chat' || panel === 'fishing' || panel === 'diary'
     const throttle =
       interactive ||
       sim.intro ||
@@ -622,7 +700,12 @@ export class Session {
     const dt = this.last ? clamp((now - this.last) * 0.001, 0, 0.091) : STEP
     this.last = now
     this.lastPaint = now
-    const input = controls.poll()
+    const input = controls.poll(dt)
+    if (sim.walker && sim.driving) {
+      sim.walkYaw = angle(sim.walkYaw + controls.orbit)
+      sim.walkTilt = clamp(sim.walkTilt + controls.elevation, -0.09, 1.016)
+      controls.orbit = controls.elevation = 0
+    }
     this.accumulator += dt
     while (this.accumulator >= STEP) {
       if (this.accumulator < STEP * 2) this.motion.capture(sim)
@@ -643,8 +726,7 @@ export class Session {
       if (caught) sim.landFish(caught)
       this.angling?.update(this.fishing.game, controls.mode)
     }
-    this.actors.update(frame, motion)
-    this.actors.player.root.visible = !this.camera.cockpitActive && !interactive
+    this.actors.update(frame, motion, this.camera.cockpitActive)
     this.cabin.update(frame, motion, this.camera.cockpitActive, this.camera.cockpitYaw, this.camera.cockpitPitch)
     this.course.update(frame)
     this.lights.update(this.view.camera, frame, motion)
@@ -652,7 +734,7 @@ export class Session {
     this.audio.update(sim, this.view.scenery.metro.trains, this.view.camera.quaternion)
     this.view.portrait =
       sim.intro || panel === 'garage' || panel === 'photo' || panel === 'results' || panel === 'report'
-    this.view.scenicPhoto = !!sim.exposure
+    this.view.scenicPhoto = (!!sim.exposure && !sim.photoPortrait) || sim.panel === 'fishing'
     this.view.cockpit = this.camera.cockpitActive
     this.view.rush = this.view.portrait ? 0 : clamp((Math.abs(sim.car.speed) - 45) / 53 + this.camera.boost * 0.547)
     this.view.draw(frame.car, frame.car.y, motion)

@@ -274,9 +274,9 @@ export class Sidewalk {
       )
     }
   }
-  update(sim: Simulation, t: number) {
+  update(sim: Simulation, t: number, rodHand?: T.Object3D) {
     const d = sim.car
-    this.hosts.update(sim, t)
+    this.hosts.update(sim, t, rodHand)
     for (const m of this.all) {
       m.count = 0
       m.visible = false

@@ -56,6 +56,9 @@ export function conversation(sim: Simulation) {
         .join('　') || '看准浮漂下沉的时机提竿'
     }</span></div>`
   }
+  if (sim.dialogue === 'completed' || sim.dialogue === 'caught') {
+    detail += `<button type="button" class="chat-bookmark" data-act="page-${id}">${icon('letter')}${s.photos[id] ? '明信片已写好 · 读手记' : '下一步 · 去取景'}${icon('right')}</button>`
+  }
   return `<section class="chat-scene" style="--island:${area.color}" aria-label="与${host.name}交谈">
  <div class="chat-script">
   <div class="chat-meta">${icon('pin')}${area.name} <i></i> ${host.job}</div>
