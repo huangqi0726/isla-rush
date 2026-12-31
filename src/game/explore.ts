@@ -5,7 +5,7 @@ import { coastPath, following, Path, type Pose } from '../core/roads'
 import { neutral, toLocal, type Driver, carContact } from './drive'
 
 import { carPair, hulls } from '../core/collision'
-import { extraCircuits, schedule, limitAt } from './commute'
+import { extraCircuits, schedule, limitAt, cityLinks, markCityLink, laneSide } from './commute'
 import { markJunctions, RightOfWay } from './junctions'
 import { pedestrianLimit, type Walker } from './walking'
 export const ring = coastPath
@@ -49,7 +49,13 @@ const circuits: [Path, number][] = [
   [following('汀帆弧炉曜烬泷洞礁汀'), 15],
   ...extraCircuits.map(([ids, n]): [Path, number] => [following(ids), n]),
 ]
+const expressStart = circuits.length - 5
 const loops = circuits.map(([p, n]): [Path, number] => [rounded(p), n])
+for (const [ids, count, entry, exit] of cityLinks) {
+  const link = rounded(following(ids))
+  markCityLink(link, entry, exit)
+  loops.push([link, count])
+}
 for (const [path] of loops) {
   schedule(path)
   markJunctions(path)
@@ -90,21 +96,23 @@ export function traffic() {
   const rand = randomSeed(52)
   const pool: LocalCar[] = []
   for (const [index, [path, number]] of loops.entries()) {
+    const home = regionAt(path.points[0].x, path.points[0].z) === 3 ? -1 : 1
+    const wide = index === 11 ? 1 : index === 13 ? 2 : 0
+    const express = index >= expressStart && index < circuits.length
+    const speed = wide ? 9.431 : home < 0 && index >= 18 ? 8.36 : express ? 16.93 : 12.19
     for (let i = 0; i < number; i++) {
       const dir = i % 2 === 1 ? -1 : 1,
         s = mod((path.length / number) * (i + 0.68) + (rand() - 0.5) * 34, path.length)
-      const hand = regionAt(path.points[0].x, path.points[0].z) === 3 ? -1 : 1
-      const wide = index === 11 ? 1 : index === 13 ? 2 : 0
-      const lane = dir * hand * laneCentre(wide, path.at(s))
+      const side = laneSide(path, s, home)
+      const hand = side < 0 ? -1 : 1
+      const lane = dir * side * laneCentre(wide, path.at(s))
       const p = path.at(s, lane)
       pool.push({
         x: p.x,
         z: p.z,
         h: p.h + (dir < 0 ? Math.PI : 0),
         id: pool.length,
-        v:
-          (wide ? 9.431 : hand < 0 && index >= 18 ? 8.36 : index >= circuits.length - 5 ? 16.93 : 12.19) +
-          rand() * 4.931,
+        v: speed + rand() * 4.931,
         turn: 0,
         direction: dir,
         hand,
@@ -210,7 +218,9 @@ function laneCentre(wide: number, p: { x: number; z: number }) {
 function syncPose(car: LocalCar) {
   car.s = trafficProgress(car)
   const q = car.path.at(car.s)
-  car.lane = laneCentre(car.wide, q) * car.hand * car.direction
+  const side = laneSide(car.path, car.s, car.hand)
+  car.hand = side < 0 ? -1 : 1
+  car.lane = laneCentre(car.wide, q) * side * car.direction
   car.x = q.x + Math.cos(q.h) * car.lane
   car.z = q.z + Math.sin(q.h) * car.lane
   car.h = q.h + (car.direction < 0 ? Math.PI : 0)
@@ -316,7 +326,9 @@ export function liveTraffic(
       dz = a.z - d.z
     const distance2 = dx * dx + dz * dz
     const local = distance2 < 36 ** 2 && d.air < 1.338 ? toLocal({ x: a.x, z: a.z, h: a.h - a.turn }, d) : null
-    const base = laneCentre(a.wide, a) * a.hand
+    const roadSide = laneSide(a.path, a.s, a.hand)
+    a.hand = roadSide < 0 ? -1 : 1
+    const base = laneCentre(a.wide, a) * roadSide
     const momentum = a.v + (a.impulse ?? 0)
     const priorSpeed = a.speed ?? a.v
     const body = civilHull(a.id)
@@ -341,13 +353,19 @@ export function liveTraffic(
         }
       }
       const travel = d.speed * Math.cos(d.vel - a.h + a.turn)
-      const shape = body
-      const width = shape.width + hulls[model].width
+      // During a U-turn the parked car's length, not just its track width,
+      // projects across the commuter lane. Keep the same steering rate and
+      // contact solver while planning clearance from that projected shape.
+      const angleToRoad = d.h - a.h + a.turn
+      const across = Math.abs(Math.sin(angleToRoad)),
+        parallel = Math.abs(Math.cos(angleToRoad))
+      const player = hulls[model]
+      const width = body.width + player.width * parallel + player.length * across
       const clearance = width + 0.39
       const ahead = local.along > 0 && travel < pace + 0.05
       const passing =
         local.along > -13 &&
-        local.along < shape.length + hulls[model].length + 1 &&
+        local.along < body.length + player.length * parallel + player.width * across + 1 &&
         ((a.impulse ?? 0) > 0 || Math.abs(a.avoid) > 0.12)
       const playerLane = a.lane * a.direction + local.side
       const limit = Math.max(4.76, Math.abs(base) + 0.86)

@@ -1,11 +1,90 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { angle, dist } from '../src/core/math'
+import { angle, dist, mod } from '../src/core/math'
+import { carPair, hulls } from '../src/core/collision'
 import { regionAt } from '../src/core/world'
-import { roads, roadById } from '../src/core/roads'
+import { roads, roadById, bridges, nodes, type Path } from '../src/core/roads'
 import { traffic, clearTraffic, liveTraffic, civilHull } from '../src/game/explore'
 import { driver } from '../src/game/drive'
-import { signalPhase, schedule } from '../src/game/commute'
+import { signalPhase, schedule, cityLinks, laneSide } from '../src/game/commute'
+
+function opposingPair(path: Path, station: number, offset: number) {
+  const pool = traffic()
+  return [1, -1].map(direction => {
+    const prototype = pool.find(a => a.path === path && a.direction === direction)!
+    const s = mod(station - direction * offset, path.length)
+    const side = laneSide(path, s, 1),
+      lane = direction * side * 2.765
+    const p = path.at(s, lane)
+    return {
+      ...prototype,
+      ...p,
+      s,
+      hand: Math.sign(side),
+      lane,
+      h: p.h + (direction < 0 ? Math.PI : 0),
+      speed: 12,
+      v: 12,
+    }
+  })
+}
+test('both directions serve every bridge and change driving side only at the five city approaches', () => {
+  const cars = traffic()
+  const paths = [...new Set(cars.map(a => a.path))]
+  for (const road of bridges) {
+    const p = road.at(road.length * 0.5)
+    const crossing = paths.find(q => q.closest(p).error < 1)
+    assert.ok(crossing, road.id)
+    const pair = opposingPair(crossing, crossing.closest(p).s, 0)
+    for (const a of pair) assert.ok(a.lane * a.direction > 2.7)
+  }
+  const links = paths.slice(-cityLinks.length)
+  for (const [i, path] of links.entries())
+    for (const name of cityLinks[i].slice(2) as string[]) {
+      const [x, z] = nodes[name],
+        station = path.closest({ x, z }).s
+      const pair = opposingPair(path, station, 39)
+      const hand = pair.map(a => a.hand)
+      const viewer = driver({ x: x + 70, z: z + 42, h: 0 })
+      for (let tick = 0; tick < 1230; tick++) {
+        const old = pair.map(a => [a.lane, a.h])
+        liveTraffic(pair, viewer, tick * 0.01, 0.01)
+        for (const [n, a] of pair.entries()) {
+          assert.ok(Math.abs(a.lane - old[n][0]) <= 0.039)
+          assert.ok(Math.abs(angle(a.h - old[n][1])) < 0.024)
+        }
+        assert.ok(!carPair(pair[0], civilHull(pair[0].id), pair[1], civilHull(pair[1].id)), name)
+      }
+      for (const [n, a] of pair.entries()) {
+        assert.equal(a.hand, -hand[n], name)
+        assert.ok(a.lane * a.direction * a.hand > 2.5, name)
+        assert.ok(a.speed > 4, name)
+      }
+    }
+})
+
+test('a pickup turning on a city bridge is given room without teleporting or stretching the lanes', () => {
+  const paths = [...new Set(traffic().map(a => a.path))].slice(-cityLinks.length)
+  for (const id of ['G北', 'u樱', '岸β', '东汀', '湾礁']) {
+    const r = roadById[id],
+      p = r.at(r.length * 0.5)
+    const path = paths.find(q => q.closest(p).error < 1)!
+    const cars = opposingPair(path, path.closest(p).s, 32)
+    const d = driver(p)
+    for (let i = 0; i < 780; i++) {
+      d.h = p.h + Math.PI * Math.min(1, i / 288)
+      const prev = cars.map(a => a.lane)
+      liveTraffic(cars, d, i * 0.01, 0.01, 2)
+      assert.ok(dist(d, p) < 0.01, id)
+      for (const [n, a] of cars.entries()) {
+        assert.ok(Math.abs(a.lane - prev[n]) < 0.04)
+        assert.ok(Math.abs(a.lane) + civilHull(a.id).width < r.width * 0.5)
+        assert.ok(!carPair(a, civilHull(a.id), d, hulls[2]))
+      }
+    }
+    for (const a of cars) assert.ok(dist(a, p) > 18 && a.speed > 4, id)
+  }
+})
 
 test('the island commuter network covers side roads without lane-reversing hairpins', () => {
   const cars = traffic(),

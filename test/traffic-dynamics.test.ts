@@ -170,3 +170,16 @@ test('a long bus sees a narrow obstacle across a spatial cell boundary', () => {
     assert.equal(overlaps, 1)
   }
 })
+
+test('boarding next to the parked car keeps the nearby queue, speed and brake lights intact', () => {
+  const sim = new Simulation()
+  sim.teleport(roadById.丙秋.at(93, -2.15))
+  assert.equal(sim.toggleWalk(), true)
+  for (let i = 0; i < 860 && !sim.locals.some(a => dist(a, sim.parked!) < 11.4); i++) sim.tick(neutral())
+  const nearby = sim.locals.filter(a => dist(a, sim.parked!) < 226)
+  assert.ok(nearby.some(a => dist(a, sim.parked!) < 13))
+  const states = () => nearby.map(a => [a.id, a.x, a.z, a.h, a.lane, a.s, a.speed, a.braking, a.indicator])
+  const before = states()
+  assert.equal(sim.toggleWalk(), true)
+  assert.deepEqual(states(), before)
+})

@@ -1,10 +1,9 @@
-import { angle, mod } from '../core/math'
+import { angle, mod, smooth } from '../core/math'
 import { stations } from '../core/city'
-import type { Path } from '../core/roads'
+import { nodes, type Path } from '../core/roads'
 
 // Append-only commuter loops preserve the old vehicle ids, including the
-// long city buses. Keep right-hand inter-island circuits clear of the
-// left-driving city. All paths close through real road junctions.
+// long city buses. All paths close through real road junctions.
 export const extraCircuits: [string, number][] = [
   ['北樱东湾南港西岸北', 20],
   ['东杉冬东', 8],
@@ -52,6 +51,33 @@ export const extraCircuits: [string, number][] = [
   ['t砾炀st', 32],
 ]
 
+// Start on a right-driving island, cross the city, then come back by a
+// different bridge. Both ends of the left-driving section are junctions.
+// There is no lane crossover out in the middle of a bridge.
+export const cityLinks: [string, number, string, string][] = [
+  ['G北樱unEFG', 30, '北', '樱'],
+  ['G北岸βαBIJLG', 34, '北', '岸'],
+  ['汀礁湾月杉东汀', 24, '湾', '东'],
+]
+const citySection = new WeakMap<Path, { start: number; end: number }>()
+export function markCityLink(path: Path, entry: string, exit: string) {
+  const station = (node: string) => {
+    const [x, z] = nodes[node]
+    return path.closest({ x, z }).s
+  }
+  citySection.set(path, { start: station(entry), end: station(exit) })
+}
+export function changesSide(path: Path, s: number) {
+  const urban = citySection.get(path)
+  return !!urban && Math.min(Math.abs(s - urban.start), Math.abs(s - urban.end)) < 18
+}
+export function laneSide(path: Path, s: number, normal: number) {
+  const urban = citySection.get(path)
+  if (!urban) return normal
+  const inside = Math.min(s - urban.start, urban.end - s)
+  return 1 - 2 * smooth(-13, 13, inside)
+}
+
 export type SignalState = 0 | 1 | 2 // green, red, amber
 export function signalPhase(id: number, clock: number, across = false): SignalState {
   const t = mod(clock + id * 9 + (across ? 9 : 0), 18)
@@ -72,6 +98,7 @@ function planTraffic(path: Path): Plan {
       q = path.at(s)
     const change = Math.abs(angle(path.at(mod(s + 8, path.length)).h - path.at(mod(s - 8, path.length)).h))
     speed[i] = Math.sqrt((16 * 6.55) / Math.max(0.015, change))
+    if (changesSide(path, s)) speed[i] = Math.min(speed[i], 7.83)
     for (let j = 0; j < stations.length; j++) {
       const p = stations[j],
         dx = p.x - q.x,
