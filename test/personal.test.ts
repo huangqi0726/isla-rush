@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EDGE } from '../src/core/world'
-import { races, type Race } from '../src/game/data'
+import { carSpecs, races, type Race } from '../src/game/data'
 import { driver } from '../src/game/drive'
 import { GHOST_LIMIT, ghostAt, parseGhost, recordGhost, type Ghost } from '../src/game/ghost'
 import { PersonalBests, sectorGates } from '../src/game/personal'
@@ -172,11 +172,23 @@ test('structured-clone storage shares bests across sessions and isolates a faile
   assert.ok(await first.save(r, 0, 35, recording(r, 0, 35)))
   assert.ok(!(await other.save(r, 0, 37, recording(r, 0, 37))))
   assert.equal(other.get(r, 0)?.time, 35)
+  for (const model of carSpecs.keys()) {
+    if (model < 4) continue
+    const time = 33 + model
+    assert.ok(await first.save(r, model, time, recording(r, model, time)))
+  }
   const restored = new PersonalBests()
   rows.set('invalid', { race: r.id, model: 1, time: 23, points: [0] })
   await restored.load()
   assert.deepEqual(restored.get(r, 0), first.get(r, 0))
   assert.equal(restored.get(r, 1), null)
+  for (const model of carSpecs.keys()) {
+    if (model < 4) continue
+    const best = restored.get(r, model)
+    assert.equal(best?.time, 33 + model)
+    assert.equal(best?.ghost.model, model)
+    assert.deepEqual(best, first.get(r, model))
+  }
   fail = true
   assert.ok(await restored.save(r, 0, 34, recording(r, 0, 34)))
   assert.equal(restored.memoryOnly, true)

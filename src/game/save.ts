@@ -149,7 +149,18 @@ export function canEquip(save: SaveData, item: number) {
   return save.stamps[item < 6 ? item - 1 : item - 2] > 0
 }
 export function unlocked(save: SaveData, i: number) {
+  if (!Number.isInteger(i) || i < 0 || i >= carSpecs.length) return false
   return i !== 3 || save.medals.reduce((a, b) => a + b, 0) >= 6 || save.xp >= 8000
+}
+// A locked car may sit in the middle of the roster. Keep the persisted model
+// number stable and skip unavailable entries in either direction.
+export function nextCarModel(save: SaveData, direction: 1 | -1) {
+  const count = carSpecs.length
+  for (let n = 1; n <= count; n++) {
+    const i = (save.model + direction * n + count) % count
+    if (unlocked(save, i)) return i
+  }
+  return save.model
 }
 export type SaveStatus = 'ok' | 'unreadable' | 'unsaved'
 export type SaveSession = {

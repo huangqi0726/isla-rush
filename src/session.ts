@@ -5,7 +5,7 @@ import { Simulation, STEP } from './game/sim'
 import { REGIONS, regionAt } from './core/world'
 import { adventures, outposts } from './game/journeys'
 import { getCard, makePostcard } from './ui/journal'
-import { canEquip, openSave, unlocked } from './game/save'
+import { canEquip, nextCarModel, openSave } from './game/save'
 import { AudioEngine } from './game/audio'
 import { Controls, drivingAction, padShortcut, resultAction } from './game/input'
 import { Hud } from './ui/hud'
@@ -81,6 +81,10 @@ export class Session {
       if (sim.panel) {
         if (key === 'Space' || key === 'Escape') {
           this.act('back')
+          return true
+        }
+        if (sim.panel === 'garage' && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+          this.key(key)
           return true
         }
         const buttons = Array.from(
@@ -202,8 +206,7 @@ export class Session {
         return
       }
       if (pan === 'garage' && (code === 'ArrowLeft' || code === 'ArrowRight')) {
-        const count = unlocked(s.save, 3) ? 4 : 3
-        this.act('car-' + ((s.save.model + (code === 'ArrowRight' ? 1 : count - 1)) % count))
+        this.act('car-' + nextCarModel(s.save, code === 'ArrowRight' ? 1 : -1))
         return
       }
       if (code === 'Enter') {

@@ -1,6 +1,16 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { SAVE_KEY, defaultSave, getSave, openSave, parseSave, writeSave } from '../src/game/save'
+import {
+  SAVE_KEY,
+  defaultSave,
+  getSave,
+  nextCarModel,
+  openSave,
+  parseSave,
+  unlocked,
+  writeSave,
+} from '../src/game/save'
+import { carSpecs, paints } from '../src/game/data'
 
 // Captured after finishing Sunset Coast in the five-island v1 game. Keep
 // the historical array sizes here, independent of today's defaultSave().
@@ -85,6 +95,7 @@ test('five-island progress migrates without overwriting the v1 slot on startup',
   assert.deepEqual(d.explored, {})
   assert.equal(d.trip, null)
   for (const field of [
+    'paints',
     'stamps',
     'journeyBest',
     'medals',
@@ -106,6 +117,48 @@ test('five-island progress migrates without overwriting the v1 slot on startup',
   assert.equal(resumed.status, 'ok')
   assert.deepEqual(resumed.data.explored.麦风, [2, 4])
   assert.equal(resumed.data.times[0], 33.18)
+})
+
+test('the four-car garage gains new paints without resetting the selected model or legacy colours', t => {
+  const colours = [6, 5, 4, 1]
+  const store = storage(t, JSON.stringify({ ...classic, model: 3, xp: 8000, paints: colours }))
+  const session = openSave()
+  assert.equal(session.status, 'ok')
+  assert.equal(store.writes, 0)
+  assert.equal(session.data.model, 3)
+  assert.deepEqual(session.data.paints, [...colours, ...carSpecs.slice(4).map(c => c.default)])
+  for (const model of carSpecs.keys()) {
+    session.data.model = model
+    session.data.paints[model] = (carSpecs[model].default + 1) % paints.length
+    assert.ok(session.persist(session.data))
+    const restored = openSave()
+    assert.equal(restored.status, 'ok')
+    assert.equal(restored.data.model, model)
+    assert.deepEqual(restored.data.paints, session.data.paints)
+  }
+})
+
+test('garage arrows wrap both ways through all eight models, skipping only the locked Lumen', () => {
+  const save = defaultSave()
+  assert.deepEqual(
+    carSpecs.slice(0, 4).map(c => c.id),
+    ['gt', 'rally', 'trail', 'x']
+  )
+  assert.equal(carSpecs.length, 8)
+  for (const bad of [NaN, -1, 1.1, carSpecs.length]) assert.equal(unlocked(save, bad), false)
+  const cycle = (ids: number[]) => {
+    for (const [n, model] of ids.entries()) {
+      save.model = model
+      assert.equal(nextCarModel(save, 1), ids[(n + 1) % ids.length])
+      assert.equal(nextCarModel(save, -1), ids[(n + ids.length - 1) % ids.length])
+    }
+  }
+  cycle([0, 1, 2, 4, 5, 6, 7])
+  save.medals[0] = save.medals[1] = 3
+  cycle([...carSpecs.keys()])
+  save.medals.fill(0)
+  save.xp = 8000
+  cycle([...carSpecs.keys()])
 })
 
 test('trip hints stay opaque up to 1024 characters and invalid hints cannot lock the main record', t => {
