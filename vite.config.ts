@@ -46,10 +46,10 @@ export default defineConfig(({ mode, command }) => {
                 `
               <meta property="og:type" content="website" />
               <meta property="og:title" content="风屿飞驰 · ISLA RUSH" />
-              <meta property="og:description" content="七座岛，160 公里的山海公路。打开浏览器，选择快速比赛或自由驾驶。" />
+              <meta property="og:description" content="和季遥穿过七座岛、160 公里的山海公路。自由驾驶、徒步、海钓和环岛竞速。" />
               <meta property="og:url" content="https://huangqi0726.github.io/isla-rush/" />
-              <meta property="og:image" content="https://huangqi0726.github.io/isla-rush/gallery/dale.jpg" />
-              <meta property="og:image:alt" content="岚川高原公路上的赤狐 R4" />
+              <meta property="og:image" content="https://huangqi0726.github.io/isla-rush/gallery/jiyao.jpg" />
+              <meta property="og:image:alt" content="季遥与赤狐 R4 在风屿码头" />
               <meta name="twitter:card" content="summary_large_image" />
             </head>`
               )
