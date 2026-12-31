@@ -234,6 +234,7 @@ export class Sidewalk {
   }
   private local(sim: Simulation, t: number) {
     const d = sim.car
+    const walking = !!sim.walker
     for (const worker of this.workers) {
       const distance = (worker.x - d.x) ** 2 + (worker.z - d.z) ** 2
       if (distance > 90 ** 2) continue
@@ -243,8 +244,8 @@ export class Sidewalk {
         dz = q.z - d.z,
         range = Math.hypot(dx, dz)
       if (range < 0.21) continue
-      if (range < 8.19) {
-        const shift = (smooth(8.19, 3.78, range) * 1.413) / range
+      if (range < (walking ? 1.38 : 8.19)) {
+        const shift = (walking ? smooth(1.38, 0.18, range) * 0.71 : smooth(8.19, 3.78, range) * 1.413) / range
         const next = { x: q.x + dx * shift, z: q.z + dz * shift }
         if (footway(sim.map, next)) {
           q.x = next.x
@@ -252,8 +253,9 @@ export class Sidewalk {
         }
       }
       const clear = Math.hypot(q.x - d.x, q.z - d.z)
-      if (clear <= 3.371) continue
-      const s = smooth(3.371, 4.467, clear) * smooth(90, 73, Math.sqrt(distance))
+      if (clear <= (walking ? 0.38 : 3.371)) continue
+      const s =
+        (walking ? smooth(0.38, 0.669, clear) : smooth(3.371, 4.467, clear)) * smooth(90, 73, Math.sqrt(distance))
       const walk = !!worker.stride
       const beat = t * (walk ? 5.71 : 1.874) + worker.phase
       const turn = walk ? Math.PI * smooth(0.181, -0.181, Math.cos(phase)) : Math.sin(phase) * 0.237
@@ -296,6 +298,7 @@ export class Sidewalk {
   }
   private downtown(sim: Simulation, t: number) {
     const d = sim.car
+    const walking = !!sim.walker
     if (Math.abs(this.focus.x - d.x) + Math.abs(this.focus.z - d.z) > 20) {
       this.focus = { x: d.x, z: d.z }
       this.nearby = this.population.filter(a => (a.a - d.x) ** 2 + (a.offset - d.z) ** 2 < 151 * 151)
@@ -321,7 +324,7 @@ export class Sidewalk {
         side = Math.sign(w.side),
         near = Math.hypot(d.x - q.x, d.z - q.z)
       // Step away from a vehicle approaching the edge of the pavement.
-      const danger = smooth(7.3, 2.45, near)
+      const danger = walking ? smooth(1.65, 0.25, near) * 0.6 : smooth(7.3, 2.45, near)
       if (danger > 0) {
         const safe = offset(q, q.h, side * danger * 1.414)
         if (footway(sim.map, safe)) {
@@ -330,10 +333,13 @@ export class Sidewalk {
         }
       }
       const reach = Math.hypot(d.x - q.x, d.z - q.z)
-      if (reach < 3.41) continue
+      if (reach < (walking ? 0.4 : 3.41)) continue
       const host = citizens[3].pose
       if ((host.x - q.x) ** 2 + (host.z - q.z) ** 2 < (sim.panel === 'chat' ? 3.91 : 0.81) ** 2) continue
-      const s = w.scale * smooth(3.41, 4.23, reach) * smooth(105, 93, Math.sqrt(range))
+      const s =
+        w.scale *
+        (walking ? smooth(0.4, 0.68, reach) : smooth(3.41, 4.23, reach)) *
+        smooth(105, 93, Math.sqrt(range))
       const h = w.wait ? q.h - side * 1.047 + w.turn * 0.313 : q.h + Math.PI * smooth(0.174, -0.174, Math.cos(p))
       const y = pavementY(q.x, q.z) + (alley(w.r) ? 0.084 : 0.18)
       const phase = t * (w.wait ? 0.691 : 6.197) + w.phase

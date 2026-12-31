@@ -134,17 +134,18 @@ export function residents(scene: T.Scene) {
         const yaw = i === 0 && !talking ? shore : talking ? 0 : 0.29 * turn + 0.069 * Math.sin(time * 0.79)
         // The driver is free to cross the verge. Let the host step back
         // well before a bumper arrives, without introducing another wall.
-        const retreat = awake || !i ? 0 : smooth(7.17, 3.91, range)
+        const onFoot = !!sim.walker
+        const retreat = awake || onFoot || !i ? 0 : smooth(7.17, 3.91, range)
         figure.rotation.y = -yaw
         figure.position.z = retreat * 1.39
         figure.position.x = retreat * 1.87
         const fx = pose.x + Math.cos(pose.h) * figure.position.x - Math.sin(pose.h) * figure.position.z
         const fz = pose.z + Math.sin(pose.h) * figure.position.x + Math.cos(pose.h) * figure.position.z
         figure.position.y = retreat ? ground(fx, fz) - root.position.y + 0.012 : 0
-        const clearance = awake ? 1 : smooth(3.19, 4.07, Math.hypot(car.x - fx, car.z - fz))
+        const clearance = awake || onFoot ? 1 : smooth(3.19, 4.07, Math.hypot(car.x - fx, car.z - fz))
         figure.scale.set(...builds[i]).multiplyScalar(clearance)
         figure.visible = clearance > 0
-        gear.visible = awake || range > 3.34
+        gear.visible = awake || onFoot || range > 3.34
         root.scale.setScalar(awake ? 1 : smooth(87, 69, range))
         const close = awake || range < 34
         eyes.visible = mouth.visible = close

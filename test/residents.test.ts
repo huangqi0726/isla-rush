@@ -128,3 +128,20 @@ test('one nearby host animates while distant groups stay hidden and yield to app
   }
   sim.teleport(spawn)
 })
+
+test('a visitor on foot can approach each host without triggering the vehicle avoidance pose', () => {
+  const scene = new T.Scene(),
+    people = residents(scene)
+  const visitor = new Simulation(undefined, map)
+  for (const c of citizens) {
+    visitor.teleport(c.stop)
+    assert.ok(visitor.toggleWalk(), c.name)
+    const p = offset(c.pose, c.pose.h, 0, 1.02)
+    visitor.car.x = p.x
+    visitor.car.z = p.z
+    people.update(visitor, 3.24)
+    const group = scene.getObjectByName('resident-' + c.region)!
+    assert.ok(group.visible && group.children.every(p => p.visible), c.name)
+    assert.equal(group.children[0].position.lengthSq(), 0)
+  }
+})
