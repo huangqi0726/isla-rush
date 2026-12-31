@@ -1,68 +1,172 @@
 import * as T from 'three/webgpu'
-import { van } from './van'
-import { Kit, matrix, solids } from './kit'
-import { type Simulation } from '../game/sim'
+import { skyHigh, airLight, sunAxisWorld } from './surfaces'
+import {
+  abs,
+  dot,
+  cameraPosition,
+  positionWorld,
+  positionGeometry,
+  length,
+  normalWorld,
+  normalize,
+  reflect,
+  pow,
+  smoothstep,
+  attribute,
+  mix,
+  vec3,
+} from 'three/tsl'
+import { trafficBody } from './van'
+import { matrix, solids } from './kit'
+import type { Simulation } from '../game/sim'
 import { ground } from '../core/land'
 import { grade } from '../game/drive'
-import { bus } from './market'
-import { dist } from '../core/math'
-import { busStyle, regionalModels, trafficStyle } from './regional-traffic'
+import { clamp } from '../core/math'
+import type { LocalCar } from '../game/explore'
+import { trafficStyle } from './regional-traffic'
+import { npcFleet, fleetSeed, rims, type NpcModel } from './npc-models'
+import { trafficWheel, wheelPhase } from './npc-wheels'
+import { sides } from './npc-body'
 
-function wagonLights(style: number) {
-  const lights = new Kit(),
-    len = style === 0 ? 2.25 : style === 2 ? 2.362 : 1.983
-  for (const side of [-1, 1]) {
-    lights.box('#fffde2', [side * 0.748, 0.969, -len - 0.041], [0.398, 0.233, 0.017])
-    lights.box('#f43026', [side * 0.757, 0.917, len + 0.029], [0.357, 0.196, 0.026])
-  }
-  return lights.geometry()
+const capacity = 160
+const lamps = {
+  beam: new T.Color(3.18, 2.64, 1.98),
+  parking: new T.Color(0.752, 0.648, 0.443),
+  running: new T.Color(1.02, 0.025, 0.019),
+  brake: new T.Color(3.463, 0.056, 0.027),
+  indicator: new T.Color(3.12, 1.086, 0.041),
 }
+const enamel = new T.MeshLambertNodeMaterial({ side: T.DoubleSide })
+// One vertex channel separates the enamel, glass and fixed trim. Use
+// the same sky and sunlight as the road, without an environment texture.
+const coat = attribute('coat', 'float')
+const finish = coat.max(0)
+const panes = coat.negate().max(0)
+const incident = normalize(positionWorld.sub(cameraPosition))
+const mirror = reflect(incident, normalWorld)
+const edge = pow(abs(dot(incident, normalWorld)).clamp(0, 1).oneMinus(), 2.6)
+const horizon = mix(airLight, skyHigh, smoothstep(-0.035, 0.51, mirror.y))
+const strength = panes.mul(0.27).add(finish.mul(0.062))
+enamel.emissiveNode = horizon
+  .mul(edge.mul(0.91).add(0.266))
+  .mul(strength)
+  .add(pow(dot(mirror, sunAxisWorld).max(0), 63).mul(strength).mul(1.22))
+enamel.colorNode = attribute('color', 'vec3').mul(mix(vec3(1), attribute('vehicleTint', 'vec3'), finish))
+const underbody = new T.MeshBasicNodeMaterial({ color: 0x170f22, transparent: true, depthWrite: false })
+underbody.opacityNode = smoothstep(0.24, 0.5, length(positionGeometry.xy)).oneMinus().mul(0.57)
 
 export class TrafficViews {
   buckets: T.InstancedMesh[] = []
-  bulbs: T.InstancedMesh[] = []
-  beam = new T.MeshBasicMaterial({ color: new T.Color(3.23, 2.771, 2.49), vertexColors: true })
+  distant: T.InstancedMesh[] = []
+  wheels: T.InstancedMesh[] = []
+  bulbs: T.InstancedMesh
+  shadows: T.InstancedMesh
+  private batches: T.InstancedMesh[] = []
+  private world = new T.Matrix4()
+  private local = new T.Matrix4()
+  private near = new Set<number>()
+
   constructor(scene: T.Scene) {
-    const bodies = ['#27c5c2', '#f9c451', '#dc5e38', '#6eb8db', '#f1afd4', '#bd6ef3'].map((c, i) => van(i, c))
-    const coach = bus()
-    bodies.push(coach.k.geometry(), ...regionalModels.map(make => make().geometry()))
-    for (const [i, body] of bodies.entries()) {
-      const lights = i === busStyle ? coach.lit.geometry() : wagonLights(i)
-      if (i > busStyle) {
-        // Fit the wagon's exhaust and tyres inside the compact civil hull.
-        for (const g of [body, lights]) g.scale(1, 1, 0.956).translate(0, 0.005, 0)
-      }
-      const inst = new T.InstancedMesh(body, solids, 96)
-      inst.castShadow = true
-      inst.receiveShadow = true
-      inst.count = 0
-      inst.frustumCulled = false
-      this.buckets.push(inst)
-      const bulbs = new T.InstancedMesh(lights, this.beam, 96)
-      bulbs.instanceMatrix = inst.instanceMatrix
-      bulbs.count = 0
-      bulbs.frustumCulled = false
-      this.bulbs.push(bulbs)
-      scene.add(inst, bulbs)
+    const batch = (g: T.BufferGeometry, m: T.Material, limit: number, shadow: boolean) => {
+      const mesh = new T.InstancedMesh(g, m, limit)
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      mesh.castShadow = mesh.receiveShadow = shadow
+      mesh.count = 0
+      mesh.visible = false
+      mesh.frustumCulled = false
+      scene.add(mesh)
+      this.batches.push(mesh)
+      return mesh
     }
+    for (const low of [false, true]) {
+      for (const model of npcFleet) {
+        const body = trafficBody(model, low)
+        body.setAttribute(
+          'vehicleTint',
+          new T.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(T.DynamicDrawUsage)
+        )
+        const pool = low ? this.distant : this.buckets
+        pool.push(batch(body, enamel, capacity, !low))
+      }
+    }
+    for (const rim of rims) this.wheels.push(batch(trafficWheel(rim), solids, capacity * 4, false))
+    this.shadows = batch(new T.PlaneGeometry(1, 1), underbody, capacity, false)
+    this.bulbs = batch(new T.BoxGeometry(), new T.MeshBasicMaterial(), capacity * 8, false)
+    this.bulbs.instanceColor = new T.InstancedBufferAttribute(new Float32Array(capacity * 8 * 3), 3).setUsage(
+      T.DynamicDrawUsage
+    )
   }
-  update(sim: Pick<Simulation, 'inEvent' | 'tour' | 'intro' | 'locals' | 'car' | 'climate'>) {
-    for (const b of this.buckets) b.count = 0
+  private roll(car: LocalCar, m: NpcModel) {
+    const wheels = this.wheels[rims.indexOf(m.rim)]
+    const phase = wheelPhase(car, m.radius)
+    const steer = m.kind === 'bus' ? 0 : clamp(car.turn * 1.65, -0.104, 0.104)
+    for (const side of sides)
+      for (const end of sides) {
+        const yaw = (side < 0 ? Math.PI : 0) - (end < 0 ? steer : 0)
+        const wheel = matrix([side * m.wheelX, m.radius, end * m.wheelZ], yaw, m.radius, phase * side)
+        wheels.setMatrixAt(wheels.count++, this.local.multiplyMatrices(this.world, wheel))
+      }
+  }
+  private lamp(x: number, y: number, z: number, w: number, h: number, color: T.Color) {
+    const transform = matrix([x, y, z], 0, [w, h, 0.031])
+    this.bulbs.setColorAt(this.bulbs.count, color)
+    this.bulbs.setMatrixAt(this.bulbs.count++, this.local.multiplyMatrices(this.world, transform))
+  }
+  private signal(car: LocalCar, m: NpcModel, night: boolean, now: number) {
+    const { front, rear, lamps: shape } = m
+    const brake = car.braking
+    const blink = car.indicator && (now + car.id * 0.069) % 0.812 < 0.425 ? car.indicator : 0
+    if (!night && !blink && !brake) return
+    const beam = Math.abs(car.speed ?? car.v) < 0.15 ? lamps.parking : lamps.beam
+    const width = shape === 'round' ? 0.174 : 0.344
+    const height = shape === 'blade' || shape === 'band' ? 0.076 : 0.122
+    for (const side of sides) {
+      if (night) this.lamp(side * front[0], front[1], front[2] - 0.024, width, height, beam)
+      if (night || brake)
+        this.lamp(side * rear[0], rear[1], rear[2] + 0.023, width, height, brake ? lamps.brake : lamps.running)
+      if (side === blink)
+        for (const [x, y, z] of [front, rear])
+          this.lamp(side * (x + 0.135), y - 0.078, z + Math.sign(z) * 0.027, 0.115, 0.083, lamps.indicator)
+    }
+    if (brake) this.lamp(0, m.belt - 0.086, m.length + 0.041, 0.382, 0.053, lamps.brake)
+    if (night && shape === 'band') this.lamp(0, rear[1], rear[2] + 0.019, 1.105, 0.04, lamps.running)
+  }
+  update(
+    sim: Pick<Simulation, 'inEvent' | 'tour' | 'intro' | 'locals' | 'car' | 'climate'> & { elapsed?: number }
+  ) {
+    for (const b of this.batches) b.count = 0
+    let count = 0
     if (!sim.inEvent && !sim.tour && !sim.intro)
       for (const a of sim.locals) {
-        const distance = dist(a, sim.car)
-        if (distance > 226) continue
-        const b = this.buckets[trafficStyle(a)]
-        if (b.count >= b.instanceMatrix.count) continue
+        const d2 = (a.x - sim.car.x) ** 2 + (a.z - sim.car.z) ** 2
+        if (d2 > 226 ** 2) continue
+        if (count++ >= capacity) break
+        const style = trafficStyle(a),
+          model = npcFleet[style]
+        // Hysteresis stops details from flickering if cars cruise at the same speed.
+        const high = d2 < (this.near.has(a.id) ? 68 : 57) ** 2
+        const mesh = (high ? this.buckets : this.distant)[style]
         const slope = grade(a)
-        b.setMatrixAt(b.count++, matrix([a.x, ground(a.x, a.z) + 0.035, a.z], -a.h, 1, slope.pitch, slope.roll))
+        this.world.copy(matrix([a.x, ground(a.x, a.z) + 0.027, a.z], -a.h, 1, slope.pitch, slope.roll))
+        const paint = model.colors[(fleetSeed(a.id) >>> 9) % model.colors.length]
+        mesh.geometry.attributes.vehicleTint.setXYZ(mesh.count, paint.r, paint.g, paint.b)
+        mesh.setMatrixAt(mesh.count++, this.world)
+        const shadow = matrix([0, 0.042, 0], 0, [model.width * 3.278, model.length * 2.847, 1], -Math.PI * 0.5)
+        this.shadows.setMatrixAt(this.shadows.count++, this.local.multiplyMatrices(this.world, shadow))
+        if (high) {
+          this.near.add(a.id)
+          this.roll(a, model)
+        } else this.near.delete(a.id)
+        this.signal(a, model, sim.climate.night > 0.347, sim.elapsed ?? 0)
       }
-    for (const [i, b] of this.buckets.entries()) {
-      const bulbs = this.bulbs[i]
-      bulbs.count = b.count
-      bulbs.visible = b.count > 0 && sim.climate.night > 0.347
+    for (const b of this.batches) {
       b.visible = b.count > 0
-      b.instanceMatrix.needsUpdate = b.visible
+      if (!b.visible) continue
+      b.instanceMatrix.clearUpdateRanges()
+      b.instanceMatrix.addUpdateRange(0, b.count * 16)
+      b.instanceMatrix.needsUpdate = true
+      const tone = b.instanceColor ?? b.geometry.attributes.vehicleTint
+      if (tone) tone.needsUpdate = true
     }
   }
 }
