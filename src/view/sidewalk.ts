@@ -1,12 +1,15 @@
 import * as T from 'three/webgpu'
 import { type Road, roads, roadNear } from '../core/roads'
 import { alley, blockType, sidewalkWidth } from '../core/city'
-import { angle, randomSeed, smooth, TAU, type V3 } from '../core/math'
-import { pavementY } from '../core/land'
+import { angle, offset, randomSeed, smooth, TAU, type V3 } from '../core/math'
+import { ground, pavementY } from '../core/land'
 import type { Simulation } from '../game/sim'
 import type { ObjectMap } from '../core/objects'
 import { signedDistance } from '../core/collision'
 import { matrix, Kit, solids, shade } from './kit'
+import { residents } from './residents'
+import { citizens } from '../core/residents'
+import { footway, localWorkers, type Worker } from './resident-routes'
 const shirt = ['#cc6636', '#2c5e76', '#e5bd64', '#db5c73', '#42ae91', '#37405d', '#f0d8a5', '#5f467c']
 const ink = '#212139',
   white = '#fff3d3',
@@ -18,38 +21,45 @@ function torso(i: number) {
     face = skin[(i * 3) % skin.length],
     thatch = hair[i % 4]
   const dress = i % 3 === 1
-  k.tube(tone, [0, 0.956, 0], 0.229, dress ? 0.314 : 0.236, 0.644, 8, [0, 0, 0], 0.33)
-  if (dress) k.tube(shade(tone, 0.671), [0, 0.648, 0], 0.261, 0.34, 0.49, 8)
-  k.tube(face, [0, 1.271, 0], 0.103, 0.097, 0.147, 7)
-  k.ball(face, [0, 1.557, 0], [0.287, 0.306, 0.295], [0, 0, 0], 1, 0.184)
-  k.ball(thatch, [0, 1.696, 0.032], [0.306, 0.244, 0.308], [0.104, 0.166, 0], 1, 0.281)
-  k.ball(thatch, [0, 1.537, 0.195], [0.278, dress ? 0.386 : 0.231, 0.148], [0.261, 0, 0])
+  k.tube(tone, [0, 1.087, 0], 0.228, 0.18, 0.492, 8, [0, 0, 0], 0.279)
+  k.tube(shade(tone, 0.69), [0, 0.889, 0], 0.184, dress ? 0.294 : 0.193, dress ? 0.571 : 0.172, 8)
+  k.tube(face, [0, 1.401, 0], 0.082, 0.079, 0.155, 6)
+  k.ball(face, [0, 1.565, -0.014], [0.149, 0.181, 0.147], [0, 0, 0], 1, 0.147)
+  k.ball(thatch, [0, 1.653, 0.014], [0.16, 0.122, 0.169], [0.104, 0.166, 0], 1, 0.281)
+  k.ball(thatch, [0, 1.549, 0.106], [0.142, dress ? 0.213 : 0.12, 0.076], [0.217, 0, 0])
   for (const f of [-1, 1]) {
-    k.ball(ink, [f * 0.107, 1.566, -0.273], [0.026, 0.044, 0.022])
-    k.ball(face, [f * 0.273, 1.512, 0], [0.043, 0.071, 0.047])
-    k.beam(shade(tone, 0.83), [f * 0.218, 1.192, 0], [f * 0.317, 0.801, 0.042], 0.142)
-    k.ball(face, [f * 0.318, 0.755, 0.04], [0.087, 0.12, 0.098])
-    if (i % 2 === 0) k.beam(ink, [f * 0.133, 1.259, -0.149], [f * 0.201, 0.769, -0.108], 0.042)
+    k.box(ink, [f * 0.056, 1.57, -0.147], [0.024, 0.021, 0.018])
+    k.beam(thatch, [f * 0.031, 1.607, -0.157], [f * 0.079, 1.609, -0.134], 0.014)
+    k.ball(shade(tone, 0.873), [f * 0.204, 1.255, 0], [0.092, 0.113, 0.097])
+    if (i % 2 === 0) k.beam(ink, [f * 0.143, 1.343, -0.093], [f * 0.12, 0.945, -0.133], 0.035)
+    else k.beam(white, [f * 0.089, 1.33, -0.105], [f * 0.009, 1.227, -0.211], 0.034)
   }
-  if (i % 2 === 0) k.box(i === 2 ? '#b65934' : '#393246', [0, 0.977, 0.258], [0.404, 0.514, 0.252])
+  k.box('#8e4441', [0, 1.494, -0.148], [0.057, 0.014, 0.014])
+  if (i % 2 === 0) k.box(i === 2 ? '#b65934' : '#393246', [0, 1.101, 0.236], [0.318, 0.399, 0.196])
   else {
-    k.box(i % 3 === 0 ? '#b67b41' : white, [0.343, 0.488, 0.085], [0.218, 0.319, 0.431])
-    k.beam(ink, [0.343, 0.75, 0.072], [0.343, 0.544, 0.182], 0.033)
+    k.box(i % 3 === 0 ? '#b67b41' : white, [0.191, 0.862, 0.117], [0.158, 0.291, 0.283])
+    k.beam(ink, [-0.132, 1.319, -0.139], [0.192, 0.931, -0.102], 0.031)
   }
   if (i === 2 || i === 5)
-    k.tube(i === 2 ? ink : '#b66537', [0, 1.858, 0], 0.272, 0.334, 0.164, 9).box(
+    k.tube(i === 2 ? ink : '#b66537', [0, 1.729, 0], 0.12, 0.181, 0.131, 9).box(
       white,
-      [0, 1.804, -0.302],
-      [0.417, 0.039, 0.274]
+      [0, 1.693, -0.181],
+      [0.239, 0.029, 0.139]
     )
-  if (i === 6) k.tube('#c44943', [0, 1.241, 0], 0.249, 0.27, 0.113, 8)
+  if (i === 6) k.tube('#c44943', [0, 1.337, 0], 0.143, 0.154, 0.102, 8)
   return k.geometry()
 }
 const legs = new Kit()
-  .box('#2b3047', [0, -0.266, 0], [0.162, 0.534, 0.181])
-  .box('#7a5b48', [0, -0.548, -0.051], [0.189, 0.153, 0.295])
-  .box(white, [0, -0.617, -0.056], [0.196, 0.033, 0.3])
+  .tube('#2b3047', [0, -0.341, 0], 0.092, 0.064, 0.694, 6)
+  .box('#624539', [0, -0.706, -0.044], [0.148, 0.129, 0.231])
+  .box(white, [0, -0.776, -0.051], [0.151, 0.034, 0.237])
   .geometry()
+const arms = new Kit()
+  .beam('#615868', [0, 0, 0], [0, -0.215, 0.03], 0.119)
+  .beam('#f5f3ee', [0, -0.215, 0.03], [0, -0.442, -0.066], 0.089)
+  .ball('#ffffff', [0, -0.469, -0.078], [0.054, 0.074, 0.066])
+  .geometry()
+const complexion = shirt.map((_, i) => new T.Color(skin[(i * 3) % skin.length]))
 function umbrella(c: string) {
   const k = new Kit()
   k.tube(ink, [0.241, 1.616, -0.074], 0.018, 0.02, 1.18, 6)
@@ -86,7 +96,10 @@ const root = (_scene: T.Scene, g: T.BufferGeometry, n: number) => {
   return m
 }
 export class Sidewalk {
+  private hosts: ReturnType<typeof residents>
   private bodies: T.InstancedMesh[]
+  private workers: Worker[]
+  private arms: T.InstancedMesh
   private legs: T.InstancedMesh
   private canopies: T.InstancedMesh[]
   private all: T.InstancedMesh[]
@@ -94,11 +107,16 @@ export class Sidewalk {
   private nearby: Walker[] = []
   private focus = { x: 0, z: 0 }
   constructor(scene: T.Scene, map: ObjectMap) {
+    this.hosts = residents(scene)
+    this.workers = localWorkers(map)
     const rng = randomSeed(490196)
     this.bodies = shirt.map((_, i) => root(scene, torso(i), 98))
     this.legs = root(scene, legs, 910)
+    this.arms = root(scene, arms, 910)
+    this.arms.setColorAt(0, complexion[0])
+    this.arms.instanceColor!.setUsage(T.DynamicDrawUsage)
     this.canopies = ['#ec565f', '#4ac5b7', '#f1d064', '#4561ae'].map(c => root(scene, umbrella(c), 141))
-    this.all = [...this.bodies, this.legs, ...this.canopies]
+    this.all = [...this.bodies, this.legs, this.arms, ...this.canopies]
     for (const r of roads)
       if (r.region === 3) {
         for (const dir of [-1, 1])
@@ -161,13 +179,123 @@ export class Sidewalk {
           }
       }
   }
+  private person(
+    bodyId: number,
+    x: number,
+    y: number,
+    z: number,
+    h: number,
+    s: number,
+    cycle: number,
+    phase: number,
+    rain: boolean,
+    task = -1
+  ) {
+    const body = this.bodies[bodyId]
+    if (body.count >= body.instanceMatrix.count || this.legs.count + 2 > this.legs.instanceMatrix.count) return
+    const base = y + (0.793 * (Math.cos(cycle) - 1) + 0.004) * s
+    const sn = Math.sin(h),
+      cs = Math.cos(h)
+    const reach = 0.5 + 0.5 * Math.sin(phase)
+    const lean = task === 4 || task === 6 ? -0.09 * reach : 0
+    body.setMatrixAt(body.count++, matrix([x, base, z], -h, s, lean, cycle * 0.038))
+    for (const sign of [-1, 1]) {
+      const f = s * sign * 0.102
+      this.legs.setMatrixAt(
+        this.legs.count++,
+        matrix([x + cs * f, base + 0.794 * s, z + sn * f], -h, s, sign * cycle)
+      )
+      const a = s * sign * 0.224
+      let swing = 0.101 - sign * cycle * 0.879,
+        roll = sign * 0.083
+      if (task === 0) swing = sign > 0 ? 0.47 + 0.781 * reach : 0.416
+      if (task === 1 && sign < 0) swing = 0.24 + reach * 1.13
+      if (task === 2) swing = sign > 0 ? 0.772 : 1.16 + 0.229 * reach
+      if (task === 3 && sign > 0) {
+        swing = 1.76 + 0.446 * reach
+        roll = 0.515 * Math.sin(phase * 2)
+      }
+      if (task === 4) swing = 0.38 + reach * 0.354
+      if (task === 5) swing = 0.86 + reach * 0.501
+      if (task === 6) swing = sign > 0 ? 0.436 : 1.16 + 0.315 * reach
+      if (rain && sign > 0) swing = 0.744
+      const index = this.arms.count++
+      this.arms.setMatrixAt(
+        index,
+        matrix([x + cs * a - sn * lean, base + 1.267 * s, z + sn * a + cs * lean], -h, s, swing, roll)
+      )
+      this.arms.setColorAt(index, complexion[bodyId])
+    }
+    if (rain) {
+      const canopy = this.canopies[bodyId % 4]
+      if (canopy.count < canopy.instanceMatrix.count)
+        canopy.setMatrixAt(canopy.count++, matrix([x, base, z], -angle(h), s, 0, -0.062))
+    }
+  }
+  private local(sim: Simulation, t: number) {
+    const d = sim.car
+    for (const worker of this.workers) {
+      const distance = (worker.x - d.x) ** 2 + (worker.z - d.z) ** 2
+      if (distance > 90 ** 2) continue
+      const phase = t * 0.721 + worker.phase
+      const q = offset(worker, worker.h, 0, worker.stride * Math.sin(phase))
+      const dx = q.x - d.x,
+        dz = q.z - d.z,
+        range = Math.hypot(dx, dz)
+      if (range < 0.21) continue
+      if (range < 8.19) {
+        const shift = (smooth(8.19, 3.78, range) * 1.413) / range
+        const next = { x: q.x + dx * shift, z: q.z + dz * shift }
+        if (footway(sim.map, next)) {
+          q.x = next.x
+          q.z = next.z
+        }
+      }
+      const clear = Math.hypot(q.x - d.x, q.z - d.z)
+      if (clear <= 3.371) continue
+      const s = smooth(3.371, 4.467, clear) * smooth(90, 73, Math.sqrt(distance))
+      const walk = !!worker.stride
+      const beat = t * (walk ? 5.71 : 1.874) + worker.phase
+      const turn = walk ? Math.PI * smooth(0.181, -0.181, Math.cos(phase)) : Math.sin(phase) * 0.237
+      const cycle = walk ? 0.397 * Math.sin(beat) * Math.cos(phase) : 0.034 * Math.cos(phase)
+      this.person(
+        worker.body,
+        q.x,
+        ground(q.x, q.z),
+        q.z,
+        worker.h + turn,
+        s,
+        cycle,
+        beat,
+        sim.climate.rain > 0.178,
+        walk ? -1 : worker.region
+      )
+    }
+  }
   update(sim: Simulation, t: number) {
     const d = sim.car
+    this.hosts.update(sim, t)
     for (const m of this.all) {
       m.count = 0
       m.visible = false
     }
-    if (d.z < 856 || Math.abs(d.x) > 1090) return
+    this.local(sim, t)
+    if (d.z >= 856 && Math.abs(d.x) <= 1090) this.downtown(sim, t)
+    for (const m of this.all) {
+      m.visible = m.count > 0
+      if (!m.visible) continue
+      m.instanceMatrix.clearUpdateRanges()
+      m.instanceMatrix.addUpdateRange(0, m.count * 16)
+      m.instanceMatrix.needsUpdate = true
+      if (m.instanceColor) {
+        m.instanceColor.clearUpdateRanges()
+        m.instanceColor.addUpdateRange(0, m.count * 3)
+        m.instanceColor.needsUpdate = true
+      }
+    }
+  }
+  private downtown(sim: Simulation, t: number) {
+    const d = sim.car
     if (Math.abs(this.focus.x - d.x) + Math.abs(this.focus.z - d.z) > 20) {
       this.focus = { x: d.x, z: d.z }
       this.nearby = this.population.filter(a => (a.a - d.x) ** 2 + (a.offset - d.z) ** 2 < 151 * 151)
@@ -194,39 +322,23 @@ export class Sidewalk {
         near = Math.hypot(d.x - q.x, d.z - q.z)
       // Step away from a vehicle approaching the edge of the pavement.
       const danger = smooth(7.3, 2.45, near)
-      q.x += Math.cos(q.h) * side * danger * 1.414
-      q.z += Math.sin(q.h) * side * danger * 1.414
+      if (danger > 0) {
+        const safe = offset(q, q.h, side * danger * 1.414)
+        if (footway(sim.map, safe)) {
+          q.x = safe.x
+          q.z = safe.z
+        }
+      }
       const reach = Math.hypot(d.x - q.x, d.z - q.z)
       if (reach < 3.41) continue
+      const host = citizens[3].pose
+      if ((host.x - q.x) ** 2 + (host.z - q.z) ** 2 < (sim.panel === 'chat' ? 3.91 : 0.81) ** 2) continue
       const s = w.scale * smooth(3.41, 4.23, reach) * smooth(105, 93, Math.sqrt(range))
       const h = w.wait ? q.h - side * 1.047 + w.turn * 0.313 : q.h + Math.PI * smooth(0.174, -0.174, Math.cos(p))
       const y = pavementY(q.x, q.z) + (alley(w.r) ? 0.084 : 0.18)
       const phase = t * (w.wait ? 0.691 : 6.197) + w.phase
       const cycle = Math.sin(phase) * (w.wait || stopped ? 0.083 : 0.516) * Math.abs(Math.cos(p)) * dir
-      const base = y + Math.cos(phase * 2) * (w.wait ? 0.009 : 0.026)
-      const body = this.bodies[w.body]
-      if (body.count >= body.instanceMatrix.count || this.legs.count >= 908) continue
-      body.setMatrixAt(body.count++, matrix([q.x, base, q.z], -h, s, 0.038, cycle * 0.086))
-      for (const sign of [-1, 1]) {
-        const f = s * sign * 0.116
-        this.legs.setMatrixAt(
-          this.legs.count++,
-          matrix([q.x + Math.cos(h) * f, base + 0.645 * s, q.z + Math.sin(h) * f], -h, s, sign * cycle)
-        )
-      }
-      if (sim.climate.rain > 0.178 && w.body !== 3) {
-        const cover = this.canopies[w.body % 4]
-        if (cover.count < cover.instanceMatrix.count)
-          cover.setMatrixAt(cover.count++, matrix([q.x, base, q.z], -angle(h), s, 0, -0.062))
-      }
-    }
-    for (const m of this.all) {
-      m.visible = m.count > 0
-      if (m.visible) {
-        m.instanceMatrix.clearUpdateRanges()
-        m.instanceMatrix.addUpdateRange(0, m.count * 16)
-        m.instanceMatrix.needsUpdate = true
-      }
+      this.person(w.body, q.x, y, q.z, h, s, cycle, phase, sim.climate.rain > 0.178 && w.body !== 3)
     }
   }
 }
