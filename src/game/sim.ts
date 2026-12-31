@@ -172,10 +172,13 @@ export class Simulation {
   }
   board() {
     if (!this.parked) return
+    // Keep nearby queues in place. Only cars outside the active district
+    // need to be cleared for a long-distance return.
+    const distant = dist(this.parked, this.car) > 240
     this.car = this.parked
     this.parked = null
     this.clearMoment(true)
-    clearTraffic(this.locals, this.car)
+    if (distant) clearTraffic(this.locals, this.car)
     this.navCooldown = 0
     this.open(null)
     this.notify('已回到车上', this.spec.name, 1.36)
