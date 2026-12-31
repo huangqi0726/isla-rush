@@ -122,3 +122,32 @@ test('reverse steering follows body yaw across the angle boundary and preserves 
   input.orbit = 0.71
   assert.ok(Math.abs(measure().offset - 0.71) < 0.16)
 })
+
+test('locked mouse headings stay put through steering, timeout, reverse and a temporary rear view', () => {
+  for (const mode of modes.keys()) {
+    const { measure, input } = view(mode)
+    const first = measure()
+    input.freeLook = true
+    input.orbit = 0.74
+    input.elevation = 0.18
+    input.onOrbit()
+    const manual = measure()
+    assert.ok(Math.abs(angle(manual.heading - first.heading) - 0.74) < 0.001)
+    for (let i = 0; i < 650; i++) {
+      sim.car.h += 0.006
+      sim.car.speed = i < 300 ? 14 : -8
+      sim.car.slip = 0.19 * Math.sin(i * 0.02)
+      const frame = measure()
+      assert.ok(Math.abs(angle(frame.heading - manual.heading)) < 0.001, modes[mode] + ' auto-turned')
+    }
+    assert.equal(input.orbit, 0.74)
+    assert.equal(input.elevation, 0.18)
+    input.lookBack = true
+    assert.ok(Math.cos(measure().offset) < -0.99)
+    input.lookBack = false
+    assert.ok(Math.abs(angle(measure().heading - manual.heading)) < 0.001)
+    input.freeLook = false
+    input.orbit = input.elevation = 0
+    assert.ok(Math.abs(measure().offset) < 0.19)
+  }
+})

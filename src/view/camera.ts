@@ -28,6 +28,7 @@ export class CameraRig {
   private orbitClock = 0
   private hood = false
   private rearView = false
+  private lookAnchor: number | null = null
   private clearDistance = 1
   private dip = 0
   constructor(
@@ -46,6 +47,7 @@ export class CameraRig {
     const isPhoto = sim.panel === 'photo',
       podium = sim.panel === 'results' || sim.panel === 'report'
     const orbit = isIntro || isGarage || podium || isPhoto
+    const free = ctrl.freeLook && !orbit && !sim.panel
     const reset = sim.cameraCut !== this.cut
     this.cut = sim.cameraCut
     const rear = ctrl.lookBack && !orbit
@@ -66,10 +68,14 @@ export class CameraRig {
     this.speed = damp(this.speed, Math.abs(d.speed), 4.826, dt)
     this.boost = damp(this.boost, d.boosting ? 1 : 0, 6.34, dt)
     this.turnWait = Math.max(0, this.turnWait - dt)
-    if (!isGarage && !isPhoto && !isIntro && ctrl.drag === null && !this.turnWait) {
+    if (!free && !isGarage && !isPhoto && !isIntro && ctrl.drag === null && !this.turnWait) {
       ctrl.orbit = damp(angle(ctrl.orbit), 0, 4.84, dt)
       ctrl.elevation = damp(ctrl.elevation, 0, 4.84, dt)
     }
+    // A free camera uses a world-space heading. Keep updating the ordinary
+    // chase rig underneath so leaving free look immediately faces the road.
+    if (!free) this.lookAnchor = null
+    else if (this.lookAnchor === null || reset) this.lookAnchor = selected === 3 ? d.h : this.yaw
     const carYaw = d.h - d.slip * 0.49
     const speed = clamp(this.speed / 65)
     // Follow the car's heading through gear changes. Only lookBack turns the view around.
@@ -84,8 +90,9 @@ export class CameraRig {
       // The nose can overlap the next terrain triangle on a cliff. Preserve
       // the mount and heading, raising the lens only when the ground requires it.
       c.position.set(p.x, Math.max(bonnetY, ground(p.x, p.z) + 0.42), p.z)
-      const aim = offset(d, d.h + ctrl.orbit, 0, 46)
-      c.lookAt(aim.x, c.position.y + this.pitch * 41 - 5.12 + d.bouncePitch * 0.66, aim.z)
+      const aim = offset(free ? p : d, (this.lookAnchor ?? d.h) + ctrl.orbit, 0, 46)
+      const tilt = free ? 46 * Math.tan(clamp(-0.11 - ctrl.elevation, -1.15, 0.86)) : this.pitch * 41 - 5.12
+      c.lookAt(aim.x, c.position.y + tilt + d.bouncePitch * 0.66, aim.z)
       c.rotateZ(d.bounceRoll * 0.092)
       c.near = 0.143
       c.fov = 74 + speed * 7 + this.boost * 5
@@ -163,7 +170,7 @@ export class CameraRig {
       dist += rise * 1.592
       ahead += rise * 2.109
     }
-    h += ctrl.orbit
+    if (!rear) h = (this.lookAnchor ?? h) + ctrl.orbit
     const range = Math.hypot(dist, height - focus) * ctrl.zoom
     const vertical = clamp(Math.atan2(height - focus, dist) + ctrl.elevation, 0.055, 1.286)
     height = focus + range * Math.sin(vertical)
@@ -179,7 +186,7 @@ export class CameraRig {
     }
     if (!orbit) fov += narrow * 5.731 * start
     const p = offset(d, h, 0, -dist)
-    const followPitch = rear ? -this.pitch : this.pitch
+    const followPitch = rear ? -this.pitch : free ? 0 : this.pitch
     let py = d.y + height - followPitch * dist * (orbit ? 0 : 0.641) * start
     if (!isIntro || ctrl.orbit !== 0) {
       const ay = d.y + (truck ? 1.67 : 1.16)
@@ -225,7 +232,8 @@ export class CameraRig {
     // A short, damped displacement follows the side of the impact. No random
     // shake on persistent contacts, and no pan or roll on a rear-view toggle.
     const impulse = orbit ? 0 : rear ? -0.72 : 1
-    const ripple = sim.panel ? 0 : this.boost * 0.006 + (d.surface !== 'road' && !d.flight ? speed * 0.012 : 0)
+    const ripple =
+      sim.panel || free ? 0 : this.boost * 0.006 + (d.surface !== 'road' && !d.flight ? speed * 0.012 : 0)
     const oscillation = Math.sin(this.orbitClock * 42) * ripple
     const swing = d.bounceRoll * impulse * 1.32
     const shove = -d.bouncePitch * impulse * 2.13
@@ -237,7 +245,7 @@ export class CameraRig {
       p.z - Math.cos(h) * shove - Math.sin(h) * swing
     )
     c.lookAt(aim.x, d.y + focus + tilt, aim.z)
-    if (!orbit) c.rotateZ(-d.lean * 0.26 + d.bounceRoll * impulse * 0.152)
+    if (!orbit && !free) c.rotateZ(-d.lean * 0.26 + d.bounceRoll * impulse * 0.152)
     // Clip the space between the chase lens and the roof (e.g. overhead bunting and arch beams).
     const heightAboveRoad = c.position.y - ground(c.position.x, c.position.z)
     const separation = Math.hypot(c.position.x - d.x, c.position.y - d.y - 1, c.position.z - d.z)

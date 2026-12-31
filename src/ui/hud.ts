@@ -24,7 +24,12 @@ const homeTips = (pad: boolean) =>
 const driveTips = (pad: boolean) =>
   pad
     ? key('RT / LT', '加减速') + key('B', '漂移') + key('A', '氮气') + key('LB', '倒带') + key('X', '复位')
-    : key('WASD', '驾驶') + key('Space', '漂移') + key('Shift', '氮气') + key('Z', '倒带') + key('R', '复位')
+    : key('WASD', '驾驶') +
+      key('Space', '漂移') +
+      key('Shift', '氮气') +
+      key('Z', '倒带') +
+      key('R', '复位') +
+      key('L', '环视')
 const hold = (k: string, ic: string, title: string) =>
   '<button aria-label="' + title + '" type="button" data-hold="' + k + '">' + icon(ic) + '</button>'
 const line = (len: number, offset: number) =>

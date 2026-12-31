@@ -80,6 +80,12 @@ export class Session {
       if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur()
     }
     c.onAction = key => this.key(key)
+    c.canFreeLook = () => sim.driving
+    c.onFreeLook = enabled => {
+      if (!sim.driving) return
+      if (enabled) sim.notify('自由视角', '移动鼠标环视  ·  L 或 Esc 回正', 2.2)
+      else if (sim.toast.title === '自由视角') sim.toast.time = 0
+    }
     c.onPadAction = key => {
       const confirm = key === 'ShiftLeft'
       if (sim.panel) {
