@@ -18,6 +18,7 @@ import {
   attribute,
   sin,
   uniform,
+  varying,
   positionLocal,
   positionGeometry,
 } from 'three/tsl'
@@ -71,6 +72,20 @@ export const wetness = uniform(0),
 export const skyHigh = uniform(new T.Color('#696df4')),
   airLight = uniform(new T.Color('#ffdb8c'))
 export const sunAxisWorld = uniform(new T.Vector3(0, 1, 0))
+export const cloudShade = uniform(0)
+
+// Road and ground tiles share world coordinates. Shade their vertices with
+// the same slowly travelling bank, so there are no screen-space streaks or
+// extra fragment texture reads when the driver crosses from tarmac to dirt.
+function openSkyLight() {
+  const x = positionLocal.x.add(windTime.mul(1.34))
+  const z = positionLocal.z.add(windTime.mul(0.56))
+  const bank = sin(x.mul(0.021).add(z.mul(0.027)))
+    .add(sin(x.mul(0.043).sub(z.mul(0.014))).mul(0.713))
+    .add(sin(x.mul(0.011).sub(z.mul(0.063))).mul(0.361))
+  const cover = varying(smoothstep(0.013, 1.261, bank).mul(cloudShade))
+  return vec3(0.236, 0.178, 0.087).mul(cover).oneMinus()
+}
 let surfaceMap: T.CanvasTexture
 // A tile of aggregate, worn tar repairs and short branching fissures. Repeat
 // with two independent world scales to avoid an obvious pattern on straights.
@@ -160,7 +175,7 @@ export function asphaltMaterial() {
   const base = c
     .mul(mottling.mul(1.39).add(grit).add(worn).add(wear.mul(0.796)).add(1))
     .add(vec3(0.045, 0.026, 0.036).mul(sheen))
-  material.colorNode = base.mul(coat.mul(0.534).oneMinus())
+  material.colorNode = base.mul(coat.mul(0.534).oneMinus()).mul(openSkyLight())
   const incident = normalize(positionWorld.sub(cameraPosition))
   const micro = n1.g.sub(0.5).mul(0.022).add(n2.r.sub(0.5).mul(0.086)).add(wear.mul(0.086))
   const bounce = reflect(incident, normalize(normalWorld.add(vec3(micro, 0, micro.mul(0.66)))))
@@ -196,7 +211,10 @@ export function earthMaterial() {
     .mul(0.033)
     .mul(dried)
   const textureVariation = n.r.mul(0.391).add(n2.b.mul(0.19)).add(0.712).add(ripple).add(n.g.sub(0.5).mul(0.116))
-  material.colorNode = attribute('color', 'vec3').mul(textureVariation).mul(wetness.mul(0.185).oneMinus())
+  material.colorNode = attribute('color', 'vec3')
+    .mul(textureVariation)
+    .mul(wetness.mul(0.185).oneMinus())
+    .mul(openSkyLight())
   return material
 }
 export const windTime = uniform(0)

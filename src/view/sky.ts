@@ -3,10 +3,23 @@ import * as T from 'three/webgpu'
 import { buildLand, grid } from '../core/land'
 import { setReflections, reflectionMix, reflectionTint } from './enamel'
 import { vistaDistance } from './distance'
+import { coastMap, distantIslands, horizonParallax, unitsPerMetre, waterline } from './sky-coast'
 import { Climate } from '../game/climate'
-import { grain, wetness, storm, nightLight, airLight, skyHigh, sunAxisWorld, neon, windStrength } from './surfaces'
+import {
+  grain,
+  wetness,
+  storm,
+  nightLight,
+  airLight,
+  skyHigh,
+  sunAxisWorld,
+  neon,
+  windStrength,
+  cloudShade,
+} from './surfaces'
 import {
   atan,
+  attribute,
   texture,
   vec2,
   cameraPosition,
@@ -15,6 +28,7 @@ import {
   float,
   max,
   mix,
+  normalWorld,
   normalize,
   positionLocal,
   positionWorld,
@@ -43,6 +57,9 @@ const scratch = new T.Color(),
 const mainColors = ['#ffc488', '#fff1c9', '#ffa285', '#c1caff', '#ffcdad']
 const rimColors = ['#ffdeed', '#e6ecff', '#a7b8ff', '#ad68dc', '#ffd5c5']
 const tints = ['#ffffff', '#ffece3', '#ac6db6', '#3c328b', '#ffe3f3']
+const shallows = ['#35e0ca', '#85e8fa', '#3bceb7', '#36afdd', '#41c9a0', '#52d8bf', '#3cd6d4']
+const ridgeTones = ['#704678', '#345d8c', '#503a75', '#1a1646', '#815575']
+const lunarTint = new T.Color('#a9d6ff')
 const suns = [
   [-0.648, 0.112, -0.762],
   [-0.56, 0.79, -0.43],
@@ -78,9 +95,11 @@ export class Sky {
   halo = uniform(1)
   disc = uniform(0.0018)
   waterColor = uniform(new T.Color('#46d7cb'))
+  private waterAxis = uniform(new T.Vector3())
+  private glint = uniform(new T.Color())
+  private ridge = uniform(new T.Color())
   private tide = uniform(0)
   skyTint = uniform(new T.Color('#ffffff'))
-  farMat = new T.MeshBasicMaterial({ vertexColors: true, fog: false, side: T.DoubleSide })
   constructor(public scene: T.Scene) {
     const p = this.palette
     const sky = new T.MeshBasicNodeMaterial({ side: T.BackSide, fog: false, depthWrite: false })
@@ -104,11 +123,17 @@ export class Sky {
       panorama.rgb.mul(this.skyTint),
       this.skyMix.mul(smoothstep(0.32, 0.56, skyHeight).oneMinus()).mul(smoothstep(-0.093, 0.006, skyHeight))
     )
-    const sunHalo = pow(sunDot, 11).mul(0.16).add(pow(sunDot, 123).mul(0.53)).add(pow(sunDot, 341).mul(0.51))
+    // Tint high cloud tops toward the light while retaining the painted
+    // shadows. A soft horizon and a small solar core keep the road legible.
+    const lowSky = smoothstep(0.006, 0.127, skyHeight).oneMinus()
+    const clear = mix(skyColor, airLight, lowSky.mul(0.436))
+    const cloudEdge = smoothstep(0.317, 0.829, panorama.r).mul(smoothstep(0.31, 0.51, skyHeight).oneMinus())
+    const scattering = pow(sunDot, 5)
+    const sunHalo = scattering.mul(0.093).add(pow(sunDot, 87).mul(0.332)).add(pow(sunDot, 361).mul(0.383))
     const disc = smoothstep(float(1).sub(this.disc), float(1.00017).sub(this.disc), sunDot)
     const sunlit = mix(
-      skyColor.add(p[5].mul(sunHalo).mul(this.halo)),
-      p[6].mul(2.51),
+      clear.add(p[5].mul(sunHalo.add(cloudEdge.mul(scattering).mul(0.198))).mul(this.halo)),
+      p[6].mul(1.62),
       disc.mul(smoothstep(-0.085, 0.066, this.dir.y))
     )
     const lunar = max(0, dot(dir, this.moon))
@@ -121,12 +146,17 @@ export class Sky {
     const gust = this.t.mul(0.00216)
     const loft = texture(grain(), cloudUV.add(vec2(gust, gust.mul(0.47))))
     const wisp = texture(grain(), cloudUV.mul(2.841).add(vec2(gust.mul(1.9), gust.mul(0.174))))
-    const density = loft.r.mul(0.671).add(wisp.r.mul(0.217)).add(loft.b.mul(0.112))
-    const weight = smoothstep(0.575, 0.739, density.add(this.cloudiness.mul(0.307)))
-    const volume = this.veilTint.mul(density.mul(0.84).add(0.614)).add(p[5].mul(sunHalo.mul(0.177)).mul(this.halo))
-    sky.colorNode = mix(litSky, volume, weight.mul(0.791).add(0.199).mul(this.cloudiness))
+    const density = loft.r.mul(0.531).add(wisp.r.mul(0.229)).add(loft.b.mul(0.24))
+    const weight = smoothstep(0.531, 0.768, density.add(this.cloudiness.mul(0.254)))
+    const tops = smoothstep(0.33, 0.727, density)
+    const body = this.veilTint.mul(tops.mul(0.646).add(0.548))
+    const lining = p[8].mul(scattering.mul(0.178).add(0.117)).mul(tops).mul(this.halo)
+    const volume = mix(body.add(lining), airLight, lowSky.mul(0.74))
+    sky.colorNode = mix(litSky, volume, weight.mul(0.796).add(0.204).mul(this.cloudiness))
     this.dome = new T.Mesh(new T.SphereGeometry(2300, 48, 24), sky)
-    this.dome.renderOrder = -100
+    // Opaque geometry hides most of these pixels from a chase camera. Shade
+    // the uncovered sky last, before transparent mist, lamps and particles.
+    this.dome.renderOrder = 100
     this.dome.frustumCulled = false
     scene.add(this.dome)
     // The ocean uses view-dependent glints in flat, wind-driven bands.
@@ -140,38 +170,61 @@ export class Sky {
     const v = normalize(positionWorld.sub(cameraPosition)),
       x = positionWorld.x,
       z = positionWorld.z
-    const waves = texture(grain(), vec2(x.mul(0.034).add(z.mul(0.014)), z.mul(0.091).add(this.t.mul(0.022))))
-    const ripples = texture(grain(), vec2(x.mul(0.052).add(this.t.mul(0.018)), z.mul(0.247).sub(this.t.mul(0.029))))
-    const wave = waves.r.mul(0.68).add(ripples.r.mul(0.32))
-    const sunAxis = normalize(vec3(this.dir.x, this.dir.y.negate(), this.dir.z))
-    const gloss = pow(max(0, dot(v, sunAxis)), 70)
-    const stripe = smoothstep(0.673, 0.714, wave)
-    const sheen = gloss.mul(smoothstep(0.436, 0.713, wave))
-    // Use the exact driving height field to create a breaking foam line at the water's edge.
+    const waves = texture(
+      grain(),
+      vec2(x.mul(0.012).add(z.mul(0.006)), z.mul(0.041).sub(x.mul(0.008)).add(this.t.mul(0.011)))
+    )
+    const ripples = texture(grain(), vec2(x.mul(0.052).add(this.t.mul(0.018)), z.mul(0.196).sub(this.t.mul(0.028))))
+    const wave = waves.r.mul(0.58).add(ripples.r.mul(0.42))
+    const swell = waves.b.sub(0.5)
+    // Use the exact driving height field at the waterline. Two broken arcs
+    // of foam travel toward the shore without moving the physical tide.
     buildLand()
-    const heights = Uint8Array.from(grid.heights, h => Math.min(255, Math.max(0, (h + 3) * 21.25)))
-    const coast = new T.DataTexture(heights, grid.res, grid.res, T.RedFormat)
+    const coast = new T.DataTexture(coastMap(grid.heights, grid.shore), grid.res, grid.res, T.RedFormat)
     coast.minFilter = coast.magFilter = T.LinearFilter
     coast.needsUpdate = true
-    const waterDepth = texture(coast, positionWorld.xz.add(grid.edge + grid.step * 0.5).div(grid.res * grid.step)).r
-    const foam = smoothstep(0.114, 0.219, waterDepth.sub(positionWorld.y.div(12)).add(wave.sub(0.5).mul(0.289)))
-    const ocean = mix(p[7], this.waterColor, smoothstep(0.004, 0.28, v.y.negate()).mul(0.94))
-    const distant = smoothstep(0.007, 0.173, v.y.negate()).oneMinus()
+    const bed = texture(coast, positionWorld.xz.add(grid.edge + grid.step * 0.5).div(grid.res * grid.step)).r
+    const depth = bed
+      .mul(-255 / unitsPerMetre)
+      .add(waterline / unitsPerMetre)
+      .add(positionWorld.y)
+    const surf = depth.add(wave.sub(0.5).mul(1.381)).add(swell.mul(0.36))
+    const breaker = sin(surf.mul(4.51).add(this.t.mul(1.57)))
+    const broken = smoothstep(0.62, 0.972, breaker).mul(smoothstep(0.396, 0.571, wave))
+    const foam = smoothstep(0.128, 0.794, surf)
+      .oneMinus()
+      .add(broken.mul(smoothstep(0.724, 2.634, surf).oneMinus()).mul(0.424))
+      .clamp(0, 1)
+    const shallower = smoothstep(0.019, 0.51, bed.add(swell.mul(0.197)))
+    const plunge = smoothstep(0.014, 0.378, v.y.negate())
+    const ocean = mix(p[7].mul(0.748), this.waterColor, shallower.mul(0.584).add(plunge.mul(0.341)).add(0.054))
+    const distant = smoothstep(0.003, 0.237, v.y.negate()).oneMinus()
     const reflectionUV = vec2(
       atan(v.x, v.z.negate())
         .mul(1 / Math.PI)
-        .add(0.726),
-      v.y.negate().mul(2.12).add(0.035).add(wave.sub(0.5).mul(0.34))
+        .add(0.726)
+        .add(drift),
+      v.y.negate().mul(2.165).add(0.061).add(wave.sub(0.5).mul(0.416)).add(swell.mul(0.093))
     )
     const skyReflection = mix(texture(this.skyTex, reflectionUV), texture(this.dayTex, reflectionUV), this.daylight)
-    const seaColor = mix(ocean, skyReflection.rgb.mul(this.skyTint), distant.mul(0.51)).mul(
-      wave.mul(0.37).add(0.814)
-    )
+    const reflected = mix(skyReflection.rgb.mul(this.skyTint), this.veilTint, this.cloudiness.mul(0.748))
+    const seaColor = mix(ocean, reflected, distant.mul(0.517)).mul(wave.mul(0.464).add(swell.mul(0.157)).add(0.751))
     const sandbar = smoothstep(0.08, 0.48, positionWorld.y)
     const shoalTint = mix(seaColor, this.waterColor, sandbar.mul(0.36).mul(foam))
-    sea.colorNode = mix(shoalTint, p[6], foam.mul(sandbar.mul(0.48).oneMinus()).mul(0.725).mul(this.halo))
-      .add(p[6].mul(stripe.mul(0.59).add(sheen.mul(2.9)).mul(this.halo.mul(0.72).add(0.28))))
-      .add(p[5].mul(gloss.mul(0.156)))
+    // One reflection lobe follows the sun by day and the moon at night.
+    // Wide, low-contrast bands carry the light between isolated bright flecks.
+    const glancing = max(0, dot(v, this.waterAxis))
+    const stripe = smoothstep(0.658, 0.733, wave).mul(this.halo.mul(0.433).add(0.064))
+    const sheen = pow(glancing, 109)
+      .mul(smoothstep(0.392, 0.661, wave))
+      .mul(1.918)
+    const path = pow(glancing, 29)
+      .mul(smoothstep(0.276, 0.561, wave))
+      .mul(0.293)
+    const white = mix(airLight, p[6], this.halo.mul(0.641))
+    sea.colorNode = mix(shoalTint, white, foam.mul(sandbar.mul(0.48).oneMinus()).mul(0.821))
+      .add(white.mul(stripe))
+      .add(this.glint.mul(path.add(sheen)))
     sea.colorNode = mix(
       sea.colorNode,
       uniform(this.mist.color),
@@ -181,9 +234,9 @@ export class Sky {
     )
     this.water = new T.Mesh(new T.PlaneGeometry(4300, 4300, 128, 128), sea)
     this.water.rotation.x = -Math.PI / 2
+    this.water.renderOrder = 92
     scene.add(this.water)
 
-    const rng = randomSeed(922)
     const points = new Kit(),
       starRng = randomSeed(22601)
     for (let i = 0; i < 2100; i++) {
@@ -191,12 +244,12 @@ export class Sky {
         y = 0.031 + starRng() * 0.881,
         x = Math.sin(t) * Math.sqrt(1 - y * y),
         z = -Math.cos(t) * Math.sqrt(1 - y * y)
-      const r = starRng() ** 4 * 2.624 + 0.527
+      const r = starRng() ** 4 * 3.486 + 0.699
       const c = blend('#ffffff', '#8995ff', starRng())
       const star = (a: number, b: number): V3 => [
-        x * 1671 + a * r * Math.cos(t),
-        y * 1671 + b * r,
-        z * 1671 + a * r * Math.sin(t),
+        x * 2220 + a * r * Math.cos(t),
+        y * 2220 + b * r,
+        z * 2220 + a * r * Math.sin(t),
       ]
       points.quad(star(1, 0), star(0, 1.161), star(-1, 0), star(0, -1.161), c)
       if (i % 44 === 0) {
@@ -216,38 +269,16 @@ export class Sky {
     )
     this.stars.renderOrder = -92
     scene.add(this.stars)
-    const islands = new Kit()
-    // A layered silhouette avoids a hard seam at the end of the playable island.
-    for (let layer = 0; layer < 3; layer++) {
-      const d = 1760 - 325 * layer,
-        steps = 224
-      const rings: V3[][] = []
-      for (let i = 0; i < steps; i++) {
-        const theta = (i / steps) * TAU
-        const rise = Math.max(
-          0,
-          Math.sin(theta * 6 + layer * 7.4) * 0.61 + Math.cos(theta * 12 + layer * 2.3) * 0.19 + 0.27 - layer * 0.23
-        )
-        const h = rise * (97 + rng() * 90) + 13 * Math.sin(theta * 17 + layer * 2) + rng() * 27 - 17 + layer * 3
-        const u = theta + (rng() - 0.5) * 0.02
-        rings.push([
-          [Math.sin(theta) * d, -38, -Math.cos(theta) * d],
-          [Math.sin(u) * (d + 56 * rng()), h, -Math.cos(u) * (d + 56 * rng())],
-          [Math.sin(theta) * (d - 36), h * 0.46, -Math.cos(theta) * (d - 36)],
-        ])
-      }
-      for (let i = 0; i < steps; i++) {
-        const [a, b, c] = rings[i],
-          [e, f, g] = rings[(i + 1) % steps]
-        const top = blend(['#f199a5', '#b7719e', '#755185'][layer], '#ffba90', rng() * 0.29)
-        const base = blend(top, '#ffbaa3', 0.54)
-        islands.quad(a, b, f, e, base, top, top, base)
-        islands.tri(b, c, g, blend(top, '#ffb898', 0.29))
-        islands.tri(b, f, g, blend(top, '#ffca98', 0.38))
-      }
-    }
-    const mountains = islands.mesh(this.farMat, false)
-    mountains.renderOrder = -85
+    const mountainsMat = new T.MeshBasicNodeMaterial({ side: T.DoubleSide, fog: false })
+    const cliff = attribute('color', 'vec3')
+    const light = max(0, dot(normalWorld, this.dir)).mul(this.halo)
+    const towardSun = max(0, dot(normalize(positionWorld.sub(cameraPosition)), this.dir))
+    const tint = mix(this.ridge.mul(cliff.b), p[8], cliff.g.mul(light).mul(0.326))
+    const veil = cliff.r.add(this.cloudiness.mul(0.193)).add(pow(towardSun, 6).mul(this.halo).mul(0.178))
+    const spray = smoothstep(-2, 28, positionWorld.y).oneMinus().mul(0.53)
+    mountainsMat.colorNode = mix(tint, airLight, veil.add(spray).clamp(0, 0.971))
+    const mountains = new T.Mesh(distantIslands(), mountainsMat)
+    mountains.renderOrder = 93
     this.far.add(mountains)
     scene.add(this.far)
     this.sun.castShadow = true
@@ -295,12 +326,13 @@ export class Sky {
     this.rim.intensity = number([0.791, 0.641, 1.13, 0.875, 0.864])
     this.skyMix.value = number([1, 0.962, 0.86, 0.469, 0.929])
     tint(this.skyTint.value, tints)
-    tint(this.farMat.color, ['#fff4ff', '#92d1ff', '#976cb7', '#332b75', '#ffebea'])
+    tint(this.ridge.value, ridgeTones)
     const phi = env.phase
     const sx = 0.69 * Math.cos(phi),
       sy = Math.sin(phi),
       sz = -0.705 - 0.102 * Math.cos(2 * phi)
     this.dir.value.set(sx, sy * 0.919, sz).normalize()
+    cloudShade.value = smooth(-0.07, 0.37, this.dir.value.y) * (0.66 + cloud * 0.32) * (1 - 0.87 * wet)
     this.moon.value.set(-sx, -sy * 0.69, -0.91).normalize()
     this.moonLight.value = smooth(0.66, 0.991, night) * (1 - cloud * 0.89)
     this.cloudiness.value = clamp(cloud + 0.36 * haze + 0.153 * dust)
@@ -311,7 +343,18 @@ export class Sky {
     this.sun.color.lerp(scratch.set('#c0d5ef'), cloud * 0.37)
     this.fill.color.lerp(this.veilTint.value, cloud * 0.377)
     this.mist.color.lerp(this.veilTint.value, cloud * 0.568).lerp(scratch.set('#edb779'), dust * 0.919)
-    this.farMat.color.lerp(this.mist.color, cloud * 0.573)
+    this.waterColor.value
+      .lerp(scratch.set(shallows[env.region]), 0.42 * env.weight * (1 - night))
+      .lerp(this.veilTint.value, cloud * 0.28)
+      .multiplyScalar(1 - cloud * 0.214)
+    const lunar = smooth(-0.104, -0.494, this.dir.value.y)
+    this.waterAxis.value.copy(this.dir.value).lerp(this.moon.value, lunar).normalize()
+    this.waterAxis.value.y = -Math.abs(this.waterAxis.value.y)
+    const sunGlare = smooth(-0.064, 0.118, this.dir.value.y) * this.halo.value
+    this.glint.value
+      .copy(this.palette[6].value)
+      .lerp(lunarTint, lunar)
+      .multiplyScalar(sunGlare + 0.48 * this.moonLight.value)
     reflectionMix.value = this.daylight.value
     reflectionTint.value.copy(this.skyTint.value).multiplyScalar(1 - cloud * 0.431)
     wetness.value = env.wet
@@ -320,7 +363,6 @@ export class Sky {
     neon.value = env.region === 3 ? env.weight : 0
     windStrength.value = env.wind
     skyHigh.value.copy(this.palette[2].value)
-    airLight.value.copy(this.mist.color)
     sunAxisWorld.value.copy(this.dir.value)
   }
   update(camera: T.Camera, center: Point, y: number, dt: number) {
@@ -329,9 +371,10 @@ export class Sky {
       this.local.sync(center, { flow: 0, weather: 0, light: this.local.preset }, 0, undefined, true)
     this.light()
     this.weather.update(camera, center, y, this.t.value, this.climate, this.mist, this.sun)
+    airLight.value.copy(this.mist.color)
     this.dome.position.copy(camera.position)
     this.stars.position.copy(camera.position)
-    this.far.position.set(camera.position.x * 0.85, 0, camera.position.z * 0.85)
+    this.far.position.set(camera.position.x * horizonParallax, 0, camera.position.z * horizonParallax)
     this.tide.value = tideLevel(this.climate.hour)
     this.water.position.set(camera.position.x, 0, camera.position.z)
     const sun = this.sun,

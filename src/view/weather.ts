@@ -84,6 +84,7 @@ function alpineSky() {
 const max = 1040
 export class Weather {
   private veil: T.Mesh
+  private veilStrength = uniform(0.195)
   private peaks = alpineSky()
   private points: T.InstancedMesh<T.PlaneGeometry, T.MeshBasicMaterial>
   private tiny = new T.Object3D()
@@ -103,7 +104,9 @@ export class Weather {
     // The lower skyline and the streamed ground converge on the same fog colour.
     const mat = new T.MeshBasicNodeMaterial({ transparent: true, side: T.BackSide, depthWrite: false, fog: false })
     mat.colorNode = uniform(mist.color)
-    mat.opacityNode = smoothstep(-103, -9, positionLocal.y).mul(smoothstep(1, 104, positionLocal.y).oneMinus())
+    mat.opacityNode = smoothstep(-103, -9, positionLocal.y)
+      .mul(smoothstep(1, 104, positionLocal.y).oneMinus())
+      .mul(this.veilStrength)
     this.veil = new T.Mesh(new T.CylinderGeometry(718, 718, 254, 112, 1, true), mat)
     this.veil.renderOrder = -80
     const map = canvasMap(64, 64, c => {
@@ -146,6 +149,12 @@ export class Weather {
         climate.mist * (id === 4 ? 0.498 : 1.183) +
         climate.rain * 0.347 +
         climate.dust * 0.742)
+    // Keep the clear-weather headlands visible above the sea. Mist, spray
+    // and airborne sand can still close the sightline in bad weather.
+    this.veilStrength.value = Math.min(
+      0.98,
+      0.195 + climate.cloud * 0.173 + climate.mist * 0.829 + climate.rain * 0.337 + climate.dust * 0.53
+    )
     this.veil.position.copy(c.position)
     this.peaks.mesh.visible = w > 0.003
     if (this.peaks.mesh.visible)
