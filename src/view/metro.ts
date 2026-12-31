@@ -2,6 +2,8 @@ import * as T from 'three/webgpu'
 import { Batch, Kit, blend, canvasMap, shade, type Paint } from './kit'
 import { randomSeed, TAU, type V3, mod, type Point } from '../core/math'
 import type { ObjectMap } from '../core/objects'
+import { Facade, awning } from './facade'
+import { marquee, displayInterior, glazing } from './facade-display'
 
 const coal = '#24273d',
   iron = '#445066',
@@ -71,34 +73,49 @@ function tower(i: number) {
   k.box(shade(c, 0.61), [0, h + 0.358, 0], [26.11, 0.815, 24.112])
   k.box(c, [0, h + 1.804, 1.46], [20.584, 3.124, 16.432])
   k.box(iron, [4.265, h + 4.593, -0.982], [7.195, 2.727, 8.674])
+  // The central roof covers both sides of the tower.
+  if (i === 3 || i === 6 || i === 7) {
+    k.box(iron, [0, h + 6.437, 0], [16.778, 11.116, 14.115])
+    k.box(c, [0, h + 12, 0], [12.49, 4.27, 11.036])
+    lit.box(trim, [0, h + 11.939, 0], [16.926, 0.634, 14.264])
+    for (let n = -2; n <= 2; n++) k.box(white, [n * 2.951, h + 7.186, 0], [0.417, 8.76, 14.243])
+  } else {
+    for (const z of [-4.67, 1.29]) {
+      k.tube(iron, [-4.636, h + 4.179, z], 1.998, 1.998, 2.168, 8)
+      k.tube(coal, [-4.636, h + 5.31, z], 1.851, 1.851, 0.239, 8)
+    }
+  }
   for (const side of [-1, 1]) {
+    const front = side === 1 ? 'front' : 'rear'
+    const window = new Facade(k, 12, front),
+      strip = new Facade(lit, 12, front)
     for (const x of [-10, -5, 0, 5, 10]) {
-      k.box(iron, [x, 2.71, side * 12.036], [4.75, 4.119, 0.134])
-      k.box(blend(glass, c, 0.318), [x, 2.621, side * 12.136], [4.434, 3.867, 0.127])
+      window.panel(iron, x, 2.71, 0.046, 4.75, 4.119)
+      window.glass(blend(glass, c, 0.318), x, 2.621, 0.136, 4.434, 3.867)
       for (const s of [-1, 1]) k.box(coal, [x + s * 2.27, 2.523, side * 12.263], [0.194, 4.099, 0.155])
-      k.box(white, [x, 2.581, side * 12.202], [0.071, 3.951, 0.084])
-      lit.box(rng() < 0.5 ? trim : warm, [x, 4.403, side * 12.274], [4.1, 0.113, 0.078])
+      window.panel(white, x, 2.581, 0.202, 0.071, 3.951)
+      strip.panel(rng() < 0.5 ? trim : warm, x, 4.403, 0.274, 4.1, 0.113)
     }
     k.box('#504353', [0, 5.451, side * 12.22], [25.896, 1.72, 0.471])
     k.box(white, [0, 4.47, side * 12.73], [25.816, 0.214, 1.736])
     lit.box(trim, [0, 4.347, side * 13.556], [25.751, 0.082, 0.096])
-    for (let l = 0; l < 16; l++) {
-      const x = (l - 7.5) * 1.553
-      if (classic || hotel)
-        k.box(l % 2 ? trim : white, [x, 4.243, side * 13.641], [1.541, 0.124, 1.506], [side * 0.353, 0, 0])
-    }
+    if (classic || hotel) awning(k, 0, 4.524, side * 12.912, 24.85, side * 1.449, 0.508, 17, white, trim, hotel)
+    else
+      for (const x of [-9.593, -4.844, 4.844, 9.593]) {
+        window.panel(iron, x, 5.479, 0.472, 3.677, 1.327)
+        for (let j = -1; j <= 1; j++) window.panel(coal, x, 5.479 + j * 0.277, 0.491, 3.247, 0.109)
+      }
+    const flank = new Facade(k, 13, side === 1 ? 'right' : 'left')
     for (const z of [-9, -3, 3, 9]) {
-      k.box(iron, [side * 12.992, 3.414, z], [0.092, 4.615, 5.173])
+      flank.panel(iron, z, 3.414, 0.046, 5.174, 4.615)
+      flank.glass(glass, z, 3.411, 0.093, 4.691, 4.087)
+      flank.panel(iron, z, 3.411, 0.134, 0.117, 4.105)
+      flank.panel(white, z, 4.616, 0.139, 4.651, 0.114)
       k.box(c, [side * 13.09, 3.421, z + 2.422], [0.254, 5.857, 0.239])
     }
     const roof = 8.331 + rng() * 10
     k.tube(iron, [side * 6.743, h + roof * 0.5, 3.414], 0.097, 0.311, roof, 6)
     lit.ball('#ff3563', [side * 6.743, h + roof, 3.414], [0.286, 0.463, 0.286])
-    if (i === 3 || i === 6 || i === 7) {
-      k.box(iron, [0, h + 6.437, 0], [16.778, 11.116, 14.115])
-      k.box(c, [0, h + 12, 0], [12.49, 4.27, 11.036])
-      lit.box(trim, [0, h + 11.939, 0], [16.926, 0.634, 14.264])
-    }
   }
   const storeys = Math.floor((h - 7) / 3.778)
   for (let face = 0; face < 4; face++) {
@@ -140,9 +157,24 @@ function tower(i: number) {
           const lamp = rng() > 0.74 ? trim : warm
           line(lit, x, y, paneW, paneH, 0.097, shade(lamp, 0.357), shade(lamp, 0.915))
         } else line(k, x, y, paneW, paneH, 0.098, shade(tint, 0.621), tint)
-        if (j < 5 || classic) {
+        if (j < 4 || classic) {
           line(k, x, y, 0.082, paneH, 0.137, iron)
           line(k, x, y + 0.756, paneW, 0.081, 0.138, iron)
+          if (j < 3) {
+            if (brightness > 0.782)
+              line(k, x - paneW * 0.339, y, paneW * 0.104, paneH, 0.119, shade(iron, 0.53), iron)
+            else
+              k.quad(
+                p(x - 0.451 * paneW, y - 0.313 * paneH, 0.122),
+                p(x - 0.271 * paneW, y - 0.313 * paneH, 0.122),
+                p(x + 0.216 * paneW, y + 0.493 * paneH, 0.122),
+                p(x + 0.035 * paneW, y + 0.493 * paneH, 0.122),
+                shade(tint, 0.951),
+                tint,
+                shade(tint, 1.582),
+                shade(tint, 1.537)
+              )
+          }
         }
       }
     }
@@ -287,28 +319,7 @@ export function metroProps() {
 }
 
 function signboard(i: number) {
-  const map = canvasMap(768, 164, c => {
-    c.fillStyle = '#161a37'
-    c.fillRect(0, 0, 768, 164)
-    c.strokeStyle = lights[i]
-    c.lineWidth = 9
-    c.beginPath()
-    c.roundRect(8, 8, 752, 148, 22)
-    c.stroke()
-    c.fillStyle = lights[i]
-    c.font = '900 89px "Noto SC", "Microsoft YaHei",sans-serif'
-    c.textAlign = 'center'
-    c.fillText(names[i], 388, 115)
-    for (const x of [79, 687]) {
-      c.save()
-      c.translate(x, 83)
-      c.rotate(0.767)
-      c.fillRect(-25, -25, 50, 50)
-      c.fillStyle = '#fcf3d5'
-      c.fillRect(-13, -13, 26, 26)
-      c.restore()
-    }
-  })
+  const map = canvasMap(768, 164, c => marquee(c, names[i], i, lights[i]))
   return new T.MeshBasicMaterial({ map })
 }
 // Draw shop interiors at atlas resolution. Each front has a different window rhythm,
@@ -349,7 +360,7 @@ function shopWindows(variant: number) {
         c.fillStyle = light
         c.fillRect(a - 48, b - 48, 96, 96)
       }
-      if (!door) {
+      if (!door && !displayInterior(c, variant, x, bay, tone)) {
         const shelves = variant % 3 === 1 || variant >= 8
         if (shelves) {
           for (let row = 0; row < 3; row++) {
@@ -382,7 +393,7 @@ function shopWindows(variant: number) {
             c.fillRect(x + 12 + j * 40, 116, 17, 12)
           }
         }
-      } else {
+      } else if (door) {
         c.fillStyle = '#11303f99'
         c.fillRect(x, 0, 193, 176)
         c.fillStyle = '#201f34'
@@ -395,6 +406,7 @@ function shopWindows(variant: number) {
         c.fillRect(x + 80, 103, 3, 23)
         c.fillRect(x + 109, 103, 3, 23)
       }
+      glazing(c, x)
       c.fillStyle = '#bbecff1f'
       c.beginPath()
       c.moveTo(x + 103, 0)

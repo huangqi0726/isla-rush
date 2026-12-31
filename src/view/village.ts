@@ -3,6 +3,8 @@ import { Kit, shade, canvasMap, unlit } from './kit'
 import { TAU, type V3 } from '../core/math'
 import { wheelSite } from '../core/places'
 import { elevation } from '../core/land'
+import { Facade, awning } from './facade'
+import { showcase, shopBoard } from './facade-shops'
 
 const white = '#fff1ce',
   oak = '#95523b',
@@ -21,23 +23,7 @@ const colors = [
 export const stores = ['CAFÉ  84', 'HOTEL', 'FRUTAS', 'SURF CLUB', 'GARAGE']
 const signs: T.Texture[] = []
 export function shopSign(style: number) {
-  if (!signs[style])
-    signs[style] = canvasMap(512, 96, c => {
-      c.fillStyle = '#382238'
-      c.fillRect(0, 0, 512, 96)
-      c.strokeStyle = '#ffbb59'
-      c.lineWidth = 4
-      c.strokeRect(6, 6, 500, 84)
-      c.fillStyle = '#fff3be'
-      c.textAlign = 'center'
-      c.font = 'italic 900 62px Arial'
-      c.fillText(stores[style], 256, 71)
-      for (const x of [31, 481]) {
-        c.beginPath()
-        c.arc(x, 48, 7, 0, TAU)
-        c.fill()
-      }
-    })
+  if (!signs[style]) signs[style] = canvasMap(512, 96, c => shopBoard(c, style, stores[style]))
   return signs[style]
 }
 function panes(
@@ -51,17 +37,18 @@ function panes(
   side: number,
   lit: boolean
 ) {
-  const glass = lit ? '#ffd681' : '#42627a'
+  const glass = lit ? '#ffcd7a' : '#396183'
+  const f = new Facade(k, Math.abs(z), side > 0 ? 'front' : 'rear')
   k.box(c, [x, y, z], [w + 0.274, h + 0.316, 0.228])
-  k.box(glass, [x, y, z + 0.123 * side], [w, h, 0.13], [0, 0, 0], -0.298)
-  k.box(white, [x, y, z + 0.196 * side], [0.076, h, 0.079])
-  k.box(white, [x, y + 0.124, z + 0.197 * side], [w, 0.062, 0.082])
+  f.glass(glass, x * side, y, 0.134, w, h, lit)
+  f.panel(white, x * side, y, 0.165, 0.062, h)
+  f.panel(white, x * side, y + 0.23, 0.168, w, 0.058)
   k.box(white, [x, y - h / 2 - 0.09, z + 0.139 * side], [w + 0.481, 0.163, 0.533])
   for (const s of [-1, 1]) {
     const px = x + s * (w * 0.5 + 0.296)
     k.box(c, [px, y, z + 0.032 * side], [0.284, h + 0.191, 0.148])
     for (let j = -2; j <= 2; j++)
-      k.box(shade(c, 1.277), [px, y + j * 0.287, z + 0.119 * side], [0.236, 0.082, 0.076])
+      f.panel(shade(c, 0.71), px * side, y + j * 0.29, 0.128, 0.228, 0.139, shade(c, 1.47))
   }
 }
 function planter(k: Kit, x: number, y: number, z: number, s: number) {
@@ -91,13 +78,15 @@ export function shop(style: number) {
     k.box(white, [0, yy, 0], [w * 2 + 0.242, 0.206, z * 2 + 0.241])
     k.box(roof, [0, yy - 0.161, 0], [w * 2 + 0.193, 0.098, z * 2 + 0.197])
     for (const s of [-1, 1]) {
+      const wallFace = new Facade(k, w, s === 1 ? 'right' : 'left')
       for (const xx of [-3.037, 0, 3.037]) {
         if (!(i === 1 && s === 1))
           panes(k, xx, yy - 1.487, s * z, 1.332, 1.638, trim, s, (i + style + Math.round(xx)) % 3 === 0)
-        if (i === 1 && s === 1) continue
-        k.box(trim, [s * w, yy - 1.488, xx * 0.732], [0.174, 1.873, 1.596])
-        k.box('#456077', [s * (w + 0.041), yy - 1.487, xx * 0.732], [0.149, 1.63, 1.384])
-        k.box(white, [s * (w + 0.156), yy - 1.486, xx * 0.732], [0.094, 1.674, 0.084])
+        const u = -s * xx * 0.732
+        wallFace.panel(trim, u, yy - 1.488, 0.074, 1.596, 1.873)
+        wallFace.glass('#466881', u, yy - 1.487, 0.091, 1.384, 1.63)
+        wallFace.panel(white, u, yy - 1.486, 0.136, 0.082, 1.674)
+        wallFace.panel(white, u, yy - 1.124, 0.141, 1.37, 0.072)
         k.box(white, [s * (w + 0.156), yy - 2.414, xx * 0.732], [0.361, 0.14, 1.827])
       }
     }
@@ -117,6 +106,16 @@ export function shop(style: number) {
     for (let j = 0; j < 10; j++) k.box('#635259', [0, 0.557 + j * 0.244, z + 0.177], [6.405, 0.211, 0.098])
     k.box(gold, [0, 1.657, z + 0.232], [6.422, 0.153, 0.062])
     k.box(roof, [0, h + 0.467, 0], [w * 2 + 0.569, 1.246, z * 2 + 0.57])
+    const front = new Facade(k, z)
+    for (let i = -2; i <= 2; i++) {
+      front.panel(black, i * 1.182, 2.231, 0.251, 1.091, 0.451)
+      front.glass('#36678a', i * 1.182, 2.231, 0.279, 0.934, 0.351)
+    }
+    for (const s of [-1, 1]) {
+      for (let j = 0; j < 4; j++) front.panel(j % 2 ? gold : black, s * 3.717, 0.592 + j * 0.301, 0.382, 0.333, 0.3)
+      k.box(black, [s * 2.891, 3.63, z + 0.216], [0.817, 0.511, 0.154])
+      for (let j = -1; j <= 1; j++) front.panel('#9d7872', s * 2.891, 3.632 + j * 0.12, 0.311, 0.677, 0.054)
+    }
     for (const s of [-1, 1]) {
       k.box(oak, [s * 3.714, 2, z + 0.141], [0.334, 5.492, 0.408])
       k.box(black, [s * 3.42, 4.02, z + 0.703], [0.667, 0.286, 0.842])
@@ -124,23 +123,38 @@ export function shop(style: number) {
     }
   } else {
     k.box(trim, [0, 1.639, z + 0.093], [1.765, 3.23, 0.198])
-    k.box('#47566b', [0, 1.767, z + 0.206], [1.467, 2.42, 0.12])
+    const door = new Facade(k, z)
+    door.glass('#385777', 0, 1.767, 0.234, 1.467, 2.42)
+    door.panel('#3f3240', 0, 1.903, 0.278, 0.91, 0.319)
+    door.panel('#f4c86a', 0, 1.924, 0.296, 0.663, 0.078)
     k.box(white, [0, 1.81, z + 0.314], [0.078, 2.44, 0.079])
     k.box(gold, [0.176, 1.565, z + 0.383], [0.102, 0.286, 0.079])
-    for (const s of [-1, 1]) panes(k, s * 2.847, 1.86, z, 1.914, 1.663, trim, 1, true)
+    for (const s of [-1, 1]) showcase(k, style, z, s, trim)
     k.box(white, [0, 0.204, z + 1.137], [9.764, 0.408, 2.756])
     k.box('#c0825f', [0, 0.061, z + 2.75], [9.981, 0.156, 0.574])
-    for (let i = 0; i < 15; i++) {
-      const x = (i - 7) * 0.606,
-        col = i % 2 ? white : tent
-      k.box(col, [x, 3.093, z + 0.938], [0.606, 0.108, 2.067], [0.314, 0, 0])
-      k.box(col, [x, 2.628, z + 1.9], [0.606, 0.287, 0.103])
-    }
+    awning(
+      k,
+      0,
+      3.416,
+      z + 0.007,
+      9.109,
+      1.927,
+      0.638,
+      style === 2 ? 11 : 15,
+      tent,
+      style === 1 ? roof : white,
+      style === 0 || style === 2
+    )
+    k.box(style === 1 ? gold : trim, [0, 2.785, z + 1.942], [9.167, 0.072, 0.072])
     for (const s of [-1, 1]) {
       k.box(trim, [s * 4.377, 1.41, z + 1.866], [0.086, 2.795, 0.086])
       planter(k, s * 3.853, 0.391, z + 1.367, 0.985)
     }
     k.box(black, [0, 3.514, z + 1.931], [4.721, 0.995, 0.211])
+    for (const s of [-1, 1]) {
+      k.beam(trim, [s * 1.814, 3.819, z], [s * 1.814, 3.831, z + 1.928], 0.084)
+      k.box(white, [s * 4.501, h * 0.5 + 0.532, z + 0.039], [0.133, h - 0.854, 0.158])
+    }
     if (style !== 1) {
       for (const s of [-1, 1])
         k.box(roof, [0, h + 0.688, s * 1.894], [w * 2 + 0.764, 0.246, 4.223], [s * 0.347, 0, 0])

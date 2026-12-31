@@ -1,6 +1,8 @@
 import { Kit, shade } from './kit'
 import { van } from './van'
 import { TAU, type V3 } from '../core/math'
+import { Facade, awning } from './facade'
+import { disc } from './facade-town'
 const wine = '#a22c39',
   red = '#ee4a33',
   yellow = '#ffc839',
@@ -154,29 +156,77 @@ function stall(style: number) {
   const k = new Kit(),
     lit = new Kit(),
     shadeColor = [red, green, indigo][style]
+  const counter = new Facade(k, 0.555)
   for (const s of [-1, 1]) {
-    for (const f of [-1, 1]) k.box(timber, [s * 1.384, 1.41, f * 0.512], [0.089, 2.816, 0.106])
-    k.tube(ink, [s * 1.398, 0.303, -0.152], 0.272, 0.281, 0.112, 12, side)
-    lit.tube('#ff8838', [s * 1.317, 1.966, 0.54], 0.184, 0.196, 0.568, 10)
-    k.tube(ink, [s * 1.317, 1.63, 0.54], 0.133, 0.146, 0.113, 8)
+    for (const f of [-1, 1]) {
+      const z = f * 0.512,
+        top = 2.729 - (0.379 * (z + 1.026)) / 2.083
+      k.box(timber, [s * 1.384, top * 0.5, z], [0.089, top, 0.106])
+    }
+    k.tube(ink, [s * 1.398, 0.303, -0.152], 0.272, 0.281, 0.112, 8, side)
+    k.tube(silver, [s * 1.398, 0.303, -0.152], 0.139, 0.139, 0.119, 6, side)
+    if (style === 0) {
+      lit.tube('#ff8838', [s * 1.317, 1.966, 0.54], 0.184, 0.196, 0.568, 7)
+      k.tube(ink, [s * 1.317, 1.63, 0.54], 0.133, 0.146, 0.113, 6)
+    }
   }
   k.box(wood, [0, 0.656, 0], [2.793, 0.798, 1.116])
   k.box(cream, [0, 1.084, 0], [3.061, 0.127, 1.361])
+  awning(k, 0, 2.729, -1.026, 3.079, 2.083, 0.379, 9, shadeColor, style === 0 ? wine : cream, style === 1)
+  lit.box('#ffdb93', [0, 2.28, 0.445], [2.727, 0.076, 0.079])
   for (let i = -4; i <= 4; i++) {
-    const x = i * 0.342
-    k.box(i % 2 ? shadeColor : cream, [x, 2.496, 0], [0.343, 0.081, 2.126], [0.187, 0, 0])
-    k.box(i % 2 ? shadeColor : cream, [x, 2.232, 1.043], [0.342, 0.242, 0.062])
-    if (style === 1) {
-      for (let j = -1; j <= 1; j++)
-        k.ball([red, yellow, '#91be3c'][Math.floor((i + 4) / 3)], [x, 1.299, j * 0.354], [0.187, 0.205, 0.188])
-    } else {
-      k.tube(i % 2 ? cream : red, [x, 1.292, 0.235], 0.126, 0.081, 0.271, 8)
-      k.box(shade(timber, 0.86), [x, 0.684, 0.555], [0.161, 0.608, 0.078])
+    const x = i * 0.294
+    counter.panel(shade(timber, 0.71), x, 0.674, 0.019, 0.234, 0.616, timber)
+    if (style === 0) {
+      counter.panel(i % 2 ? wine : red, x, 2.124, 0.146, 0.273, 0.411)
+      counter.panel(cream, x, 2.127, 0.163, 0.087, 0.194)
+    }
+  }
+  if (style === 0) {
+    // Hot counter, stockpot and three bowls ready for service.
+    k.box(ink, [-0.798, 1.237, -0.032], [0.689, 0.18, 0.731])
+    k.tube('#5e7181', [-0.798, 1.554, -0.032], 0.314, 0.285, 0.446, 8)
+    k.tube(silver, [-0.798, 1.802, -0.032], 0.221, 0.331, 0.094, 8)
+    k.box(ink, [-0.798, 1.874, -0.032], [0.172, 0.093, 0.115])
+    for (let i = 0; i < 3; i++) {
+      const x = -0.126 + 0.491 * i
+      k.tube(i % 2 ? red : cream, [x, 1.259, 0.201], 0.211, 0.119, 0.204, 7)
+      k.tube('#ed953c', [x, 1.373, 0.201], 0.187, 0.187, 0.027, 7)
+      k.ball(cream, [x - 0.07, 1.399, 0.271], [0.061, 0.028, 0.068])
+      for (const dx of [-0.03, 0.03]) k.beam(timber, [x + dx, 1.386, 0.076], [x + 0.123 + dx, 1.681, -0.021], 0.021)
+    }
+  } else if (style === 1) {
+    for (let i = -1; i <= 1; i++) {
+      const x = i * 0.883
+      k.box(timber, [x, 1.208, 0], [0.836, 0.139, 1.096])
+      k.box(wood, [x, 1.331, 0.538], [0.807, 0.229, 0.081])
+      for (let j = 0; j < 8; j++) {
+        const y = j < 6 ? 1.393 : 1.627
+        const dx = j < 6 ? ((j % 3) - 1) * 0.256 : j === 6 ? -0.132 : 0.132
+        const z = j < 6 ? (j < 3 ? -0.232 : 0.186) : 0.01
+        k.ball([red, yellow, '#91be3c'][i + 1], [x + dx, y, z], [0.145, 0.156, 0.157])
+      }
+      k.ball('#438644', [x, 1.759, 0], [0.148, 0.048, 0.074], [0.03, 0.38, 0.27])
+      counter.panel(cream, x, 1.313, 0.049, 0.284, 0.129)
+      counter.panel(red, x, 1.312, 0.063, 0.183, 0.034)
     }
   }
   if (style === 2) {
-    k.box(ink, [0, 1.807, -0.477], [1.71, 0.956, 0.115])
-    for (let j = 0; j < 4; j++) lit.box(cream, [0, 1.48 + 0.212 * j, -0.393], [1.314 - 0.128 * j, 0.06, 0.019])
+    k.box(ink, [0.649, 1.826, -0.477], [1.221, 0.812, 0.115])
+    for (let j = 0; j < 4; j++)
+      lit.box(cream, [0.649, 1.591 + 0.151 * j, -0.393], [0.901 - 0.086 * j, 0.052, 0.021])
+    k.box(silver, [-0.632, 1.374, -0.1], [0.882, 0.452, 0.444])
+    k.box(red, [-0.632, 1.673, 0], [0.979, 0.221, 0.67])
+    k.box(ink, [-0.632, 1.17, 0.277], [1.016, 0.109, 0.361])
+    const gauge = new Facade(k, 0.344)
+    disc(gauge, ink, -0.632, 1.68, 0.012, 0.103)
+    disc(gauge, white, -0.632, 1.68, 0.027, 0.075)
+    for (const x of [-0.853, -0.451]) k.tube(ink, [x, 1.493, 0.241], 0.075, 0.045, 0.132, 6)
+    for (let i = 0; i < 4; i++) {
+      const x = 0.071 + i * 0.289
+      k.tube(i % 2 ? white : indigo, [x, 1.309, 0.334], 0.128, 0.096, 0.293, 7)
+      k.tube(i % 2 ? ink : white, [x, 1.469, 0.334], 0.131, 0.131, 0.049, 7)
+    }
   }
   return { k, lit }
 }

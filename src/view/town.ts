@@ -3,6 +3,8 @@ import { builtHeights } from '../core/city'
 import { randomSeed, type V3, TAU } from '../core/math'
 import { Batch, Kit, blend, canvasMap, shade } from './kit'
 import type { ObjectMap } from '../core/objects'
+import { awning, Facade } from './facade'
+import { disc, shopInterior } from './facade-town'
 const ink = '#222338',
   iron = '#585763',
   silver = '#94989a',
@@ -17,7 +19,6 @@ const ink = '#222338',
   night = '#334059',
   lime = '#80ae48',
   rose = '#ff99ba'
-const axis: V3 = [1.571, 0, 0]
 const facades = ['#ad7357', '#cec8b2', '#a3bac1', '#c68b5f', '#889da9', '#ebd6be', '#68564c', '#918a89']
 const commerce = [
   ['小春食堂', '焼き鳥', 'KOHARU', '#db4331'],
@@ -36,9 +37,10 @@ const commerce = [
 const jp = '"Yu Gothic",Meiryo,"Microsoft YaHei","Noto SC",sans-serif'
 function ac(k: Kit, x: number, y: number, z: number) {
   k.box('#bdc0b2', [x, y, z], [1.341, 0.763, 0.537])
-  k.tube(iron, [x - 0.152, y, z + 0.29], 0.327, 0.327, 0.068, 12, axis)
-  for (let i = -2; i <= 2; i++) k.box(silver, [x - 0.151, y + i * 0.111, z + 0.339], [0.512, 0.029, 0.028])
-  k.box(cream, [x + 0.411, y, z + 0.284], [0.231, 0.668, 0.076])
+  const f = new Facade(k, z)
+  disc(f, iron, x - 0.152, y, 0.289, 0.327)
+  for (let i = -2; i <= 2; i++) f.panel(silver, x - 0.152, y + i * 0.111, 0.303, 0.498, 0.03)
+  f.panel(cream, x + 0.411, y, 0.298, 0.231, 0.668)
 }
 function vending() {
   const k = new Kit(),
@@ -99,10 +101,12 @@ function cablePole() {
   return k
 }
 function lantern(k: Kit, lit: Kit, x: number, y: number, z: number, i: number) {
-  lit.tube(i % 3 ? '#ff512f' : '#ffce80', [x, y, z], 0.204, 0.21, 0.578, 10)
-  for (const f of [-1, 1]) k.tube(ink, [x, y + f * 0.323, z], 0.167, 0.169, 0.071, 8)
-  k.box(ink, [x, y, z + 0.209], [0.15, 0.036, 0.025])
-  k.box(ink, [x, y + 0.046, z + 0.215], [0.031, 0.168, 0.026])
+  lit.tube(i % 3 ? '#ff512f' : '#ffce80', [x, y, z], 0.204, 0.21, 0.578, 7, [0, 0, 0], 0.289)
+  for (const f of [-1, 1]) k.tube(ink, [x, y + f * 0.323, z], 0.167, 0.169, 0.071, 6)
+  const face = new Facade(k, z)
+  face.panel(ink, x, y, 0.209, 0.15, 0.036)
+  face.panel(ink, x, y + 0.046, 0.214, 0.031, 0.168)
+  k.box(ink, [x, 3.652, z], [0.038, 0.369, 0.038])
 }
 function home(i: number) {
   const k = new Kit(),
@@ -110,26 +114,48 @@ function home(i: number) {
     c = [rice, '#e3b387', '#bac6bd', '#a68267', '#e6cbab'][i]
   const roof = [night, '#526060', '#596780', '#4a4f59', '#82504b'][i]
   const h = i === 2 ? 9.3 : 6.8
+  const front = new Facade(k, 4.84),
+    light = new Facade(lit, 4.84),
+    back = new Facade(k, 4.84, 'rear')
   k.box('#77726b', [0, -1.18, 0], [9.192, 3.302, 9.751])
   k.box(c, [0, h * 0.5, 0], [8.964, h, 9.673], [0, 0, 0], 0.228)
   for (const f of [-1, 1]) {
     k.box(roof, [f * 2.475, h + 0.852, 0], [5.367, 0.417, 10.87], [0, 0, -0.409 * f])
-    for (let j = 0; j < 10; j++)
-      k.box(
-        shade(roof, j % 2 ? 0.822 : 1.057),
-        [f * (0.274 + j * 0.507), h + 2.062 - j * 0.219, 0],
-        [0.54, 0.079, 10.984],
-        [0, 0, -0.402 * f]
-      )
+    // Folded strips retain the overlapping tile edges without stacking
+    // full boxes inside the roof slab.
+    const tile = (j: number, z: number): V3 => [f * j * 0.497, h + 2.184 - j * 0.213, z * 5.49]
+    for (let j = 0; j < 10; j++) {
+      const c = shade(roof, j % 2 ? 0.827 : 0.94)
+      k.quad(tile(j, -1), tile(j + 1, -1), tile(j + 1, 1), tile(j, 1), c, shade(c, 1.47), shade(c, 1.47), c)
+    }
+    for (const s of [-1, 1]) k.beam(roof, tile(0, s), tile(10, s), 0.209, 0.254)
     k.tri([-4.54, h, f * 4.84], [0, h + 1.986, f * 4.84], [4.54, h, f * 4.84], c)
     k.box(ink, [f * 4.127, h * 0.46, 4.863], [0.16, h + 0.583, 0.224])
     k.box(iron, [f * 4.95, h - 0.103, 0], [0.141, 0.139, 10.826])
-    for (const j of [-2, 1.7]) {
-      k.box('#465465', [f * 4.497, 4.469, j], [0.12, 1.578, 2.361])
-      k.box(white, [f * 4.589, 4.469, j], [0.08, 1.619, 0.083])
-      k.box(roof, [f * 4.665, 5.361, j], [0.712, 0.127, 2.724])
+    const side = new Facade(k, 4.493, f > 0 ? 'right' : 'left')
+    for (const z of [-2, 1.7]) {
+      const u = -z * f
+      side.panel(ink, u, 4.469, 0.024, 2.436, 1.751)
+      side.glass('#435e77', u, 4.469, 0.039, 2.273, 1.568)
+      side.panel(white, u, 4.469, 0.079, 0.071, 1.573)
+      side.panel(white, u, 4.832, 0.085, 2.304, 0.054)
+      k.box(roof, [f * 4.665, 5.361, z], [0.712, 0.127, 2.724])
+      if (f === 1)
+        for (const y of h > 8 ? [1.95, 4.61, 7.269] : [1.95, 4.61]) {
+          back.panel(roof, u, y, 0.029, 2.436, 1.753)
+          back.glass('#3a5975', u, y, 0.047, 2.239, 1.575)
+          back.panel(white, u, y, 0.08, 0.068, 1.581)
+          back.panel(white, u, y + 0.33, 0.087, 2.261, 0.051)
+          back.panel(roof, u, y - 0.94, 0.091, 2.604, 0.147)
+        }
     }
   }
+  for (const wall of [back, front]) {
+    wall.panel(roof, 0, h + 0.568, 0.04, 1.094, 0.714)
+    for (let j = -1; j <= 1; j++) wall.panel(silver, 0, h + 0.568 + j * 0.181, 0.069, 0.822, 0.052)
+  }
+  k.box(iron, [3.97, h * 0.49, -4.945], [0.151, h * 0.991, 0.153])
+  k.box(iron, [2.96, 1.012, -4.97], [0.826, 1.339, 0.263])
   k.box(roof, [0, h + 2.128, 0], [0.349, 0.156, 11.03])
   k.box(bark, [-2.846, 1.676, 4.84], [2.193, 3.144, 0.233])
   for (let l = 0; l < 9; l++) k.box(wood, [-3.68 + l * 0.213, 1.783, 4.981], [0.071, 2.591, 0.045])
@@ -140,15 +166,21 @@ function home(i: number) {
       if (f === 0 && x < 0) continue
       const y = 1.95 + f * 2.621
       k.box(bark, [x, y, 4.918], [3.038, 2.186, 0.161])
-      k.box('#456076', [x, y, 5.019], [2.911, 2.047, 0.113])
-      if ((i + f) % 3 === 0) lit.box('#ffc894', [x + 0.618, y, 5.084], [1.341, 1.969, 0.033])
-      for (const sx of [-1, 0, 1]) k.box(cream, [x + sx * 1.31, y, 5.111], [0.068, 2.119, 0.062])
-      k.box(cream, [x, y + 0.482, 5.117], [2.997, 0.066, 0.061])
+      front.glass('#415e75', x, y, 0.177, 2.911, 2.047)
+      if ((i + f) % 3 === 0) light.glass('#ffc894', x + 0.655, y, 0.203, 1.292, 1.969, true)
+      for (const sx of [-1, 0, 1]) front.panel(cream, x + sx * 1.327, y, 0.249, 0.069, 2.119)
+      front.panel(cream, x, y + 0.482, 0.262, 2.936, 0.067)
       k.box(roof, [x, y + 1.18, 5.257], [3.343, 0.124, 0.749], [0.107, 0, 0])
     }
   k.box(iron, [0, 3.564, 5.287], [7.717, 0.149, 0.874])
   k.box(iron, [0, 4.247, 5.741], [7.717, 0.092, 0.092])
-  for (let j = 0; j < 21; j++) k.box(iron, [j * 0.378 - 3.76, 3.91, 5.741], [0.057, 0.674, 0.065])
+  for (let j = 0; j < 21; j++) {
+    const x = j * 0.378 - 3.76
+    if (j % 5 === 0) k.box(iron, [x, 3.91, 5.741], [0.081, 0.693, 0.088])
+    else front.panel(iron, x, 3.91, 0.902, 0.066, 0.671, silver)
+  }
+  k.box(bark, [-1.423, 2.308, 4.957], [0.31, 0.67, 0.224])
+  lit.box('#ffd17b', [-1.423, 2.303, 5.108], [0.207, 0.466, 0.162])
   if (i === 0 || i === 3) {
     for (let j = 0; j < 3; j++)
       k.box([cream, teal, rose][j], [j * 0.79 - 1, 4.471, 5.725], [0.609, 0.922, 0.017], [0.037, 0, 0.035])
@@ -183,42 +215,7 @@ function shop(i: number, under = false) {
   k.box(c, [0, h * 0.5, 0], [w * 2 - 0.22, h, d * 2], [0, 0, 0], 0.276)
   k.box(ink, [0, 2.153, d], [w * 2 - 0.212, 4.328, 0.217])
   k.box('#513636', [0, 1.776, d + 0.165], [w * 2 - 0.48, 3.465, 0.106])
-  for (const x of [-1, 1]) {
-    const hu = under ? 1.946 : 2.47
-    lit.box(
-      under ? '#ff973b' : i % 3 ? '#edbd82' : '#73a3a9',
-      [x * w * 0.46, 1.856, d + 0.229],
-      [w * 0.759, hu, 0.044]
-    )
-    for (let u = -2; u <= 2; u++)
-      k.box(under ? bark : iron, [x * w * 0.46 + u * w * 0.18, 1.795, d + 0.303], [0.108, 2.933, 0.078])
-    for (let j = 0; j < 3; j++) {
-      const ex = x * w * 0.46 + (j - 1) * w * 0.258
-      if (i % 3 === 1) {
-        k.box(ink, [ex, 1.948, d + 0.279], [w * 0.222, 1.018, 0.03])
-        for (let row = 0; row < 4; row++)
-          lit.box('#fed998', [ex, 2.278 - 0.183 * row, d + 0.297], [w * (0.179 - 0.022 * row), 0.053, 0.028])
-      } else if (i % 3 === 2) {
-        for (let f = 0; f < 3; f++) {
-          const h = 1.383 + f * 0.316
-          k.box(bark, [ex, h, d + 0.281], [w * 0.246, 0.052, 0.041])
-          for (let slot = 0; slot < 4; slot++)
-            k.box(
-              [wood, teal, red, bark, cream][(f + slot + j) % 5],
-              [ex + 0.271 * (slot - 1.5), h + 0.137, d + 0.302],
-              [0.217, 0.217, 0.052]
-            )
-        }
-      } else {
-        k.box(wood, [ex, 1.417, d + 0.294], [w * 0.159, 0.353, 0.164])
-        k.tube(cream, [ex, 1.751, d + 0.399], 0.133, 0.11, 0.217, 7)
-        k.box(ink, [ex, 2.271, d + 0.336], [0.382, 0.219, 0.217])
-      }
-    }
-    k.box(wood, [x * w * 0.46, 1.137, d + 0.434], [w * 0.849, 0.216, 0.476])
-    k.box(ink, [x * (w - 0.228), 2.142, d + 0.25], [0.361, 4.362, 0.619])
-    k.box(cream, [x * (w - 0.228), 0.829, d + 0.578], [0.214, 0.941, 0.133])
-  }
+  shopInterior(k, lit, i, w, d, trim)
   k.box('#34304b', [0, 4.747, d + 0.213], [w * 2, 1.992, 0.554])
   if (under || i % 2 === 0) {
     for (let j = 0; j < 8; j++) {
@@ -232,10 +229,7 @@ function shop(i: number, under = false) {
       k.box(cream, [x, 3.14, d + 0.374], [0.127, 0.459, 0.057], [0.091, 0, -0.32])
     }
     for (let j = 0; j < 6; j++) lantern(k, lit, (j - 2.5) * (w * 0.32), 3.157, d + 1.187, j + i)
-  } else {
-    for (let j = 0; j < 14; j++)
-      k.box(j % 2 ? trim : white, [(j - 6.5) * (w / 7), 3.491, d + 0.827], [w / 7, 0.118, 1.643], [0.292, 0, 0])
-  }
+  } else awning(k, 0, 3.731, d + 0.08, w * 2, 1.57, 0.477, 14, white, trim, i === 1 || i === 7)
   k.box(ink, [0, 3.913, d + 0.664], [2 * w, 0.209, 1.441])
   lit.box('#fff4ae', [0, 3.788, d + 1.306], [w * 1.897, 0.065, 0.064])
   if (under) {
@@ -248,25 +242,53 @@ function shop(i: number, under = false) {
   const floors = Math.floor((h - 5.268) / 3.396)
   const step = (h - 5.514) / floors
   const rng = randomSeed(i * 462 + 12)
-  for (let f = 0; f < floors; f++) {
-    const y = 5.731 + (f + 0.5) * step
+  const front = new Facade(k, d),
+    rear = new Facade(k, d, 'rear'),
+    warm = new Facade(lit, d)
+  const sides = [new Facade(k, w, 'left'), new Facade(k, w, 'right')]
+  for (let level = 0; level < floors; level++) {
+    const y = 5.731 + (level + 0.5) * step
     k.box(shade(c, 0.671), [0, y + step * 0.401, d + 0.091], [2 * w, 0.234, 0.491])
     for (let j = -1; j <= 1; j++) {
       const x = j * 3.324
-      k.box(iron, [x, y, d + 0.073], [3.162, step * 0.681, 0.171])
+      front.panel(iron, x, y, 0.139, 3.162, step * 0.681)
       const bright = rng() > 0.407
-      const tone = bright ? shade(i % 3 === 0 ? '#85b3d4' : '#ffdda0', 0.416 + rng() * 0.42) : '#395169'
-      const pane = bright ? lit : k
-      pane.box(tone, [x, y, d + 0.187], [2.977, step * 0.615, 0.086])
-      k.box(silver, [x, y, d + 0.269], [0.08, step * 0.624, 0.051])
-      k.box(iron, [x, y + 0.571, d + 0.256], [3.127, 0.113, 0.052])
+      if (bright)
+        warm.glass(
+          shade(i % 3 === 0 ? '#85b3d4' : '#ffdda0', 0.416 + rng() * 0.42),
+          x,
+          y,
+          0.186,
+          2.977,
+          step * 0.615,
+          true
+        )
+      else front.glass('#395169', x, y, 0.186, 2.977, step * 0.615)
+      front.panel(silver, x, y, 0.255, 0.079, step * 0.626)
+      front.panel(iron, x, y + 0.457, 0.267, 3.101, 0.097)
+      rear.panel(iron, x, y, 0.032, 2.431, step * 0.567)
+      rear.glass('#3a546b', x, y, 0.051, 2.239, step * 0.511)
+      rear.panel(silver, x, y, 0.073, 0.073, step * 0.509)
     }
-    for (const s of [-1, 1]) {
-      k.box(iron, [s * (w - 0.083), y, -0.617], [0.093, step * 0.562, d * 1.375])
-      k.box(rice, [s * w, y, 0.371], [0.108, step * 0.697, 0.185])
-      k.box(ink, [s * w, y - step * 0.425, 0.841], [0.184, 0.171, 6.387])
+    for (const wall of sides) {
+      wall.panel(iron, 0, y, 0.029, 8.617, step * 0.605)
+      for (const x of [-2.795, 0, 2.795]) {
+        wall.glass('#3d556c', x, y, 0.05, 2.66, step * 0.534)
+        wall.panel(silver, x, y + 0.329, 0.078, 2.701, 0.081)
+      }
+      wall.panel(rice, 0, y - step * 0.336, 0.053, 8.841, 0.103)
     }
-    if (f % 2 === 0) ac(k, 4.518, y - 0.868, d + 0.515)
+    if (level % 2 === 0) ac(k, 4.518, y - 0.868, d + 0.515)
+  }
+  rear.panel(iron, 0, 2.133, 0.041, 3.929, 3.84)
+  for (let j = 0; j < 9; j++) rear.panel(silver, 0, 0.69 + 0.344 * j, 0.059, 3.427, 0.081)
+  for (const f of [-1, 1]) {
+    const side = sides[f === 1 ? 1 : 0]
+    k.box(iron, [f * (w - 0.327), h * 0.5, -d - 0.08], [0.153, h, 0.191])
+    k.box(cream, [f * (w - 0.164), h - 0.362, 0], [0.292, 0.242, d * 2])
+    side.panel(shade(c, 0.681), 0, 2.418, 0.034, 8.68, 3.692)
+    side.glass('#34536f', 0, 2.639, 0.056, 8.423, 2.993)
+    for (const x of [-2.8, -1.4, 0, 1.4, 2.8]) side.panel(iron, x, 2.641, 0.086, 0.127, 3.13)
   }
   k.box(cream, [0, h + 0.161, 0], [2 * w, 0.367, d * 2 + 0.329])
   k.box(iron, [0.253, h + 0.987, -1.134], [5.154, 2.137, 4.554])
@@ -277,19 +299,47 @@ function shop(i: number, under = false) {
     for (const s of [-1, 1]) k.box(iron, [-3.53 + s * 0.794, h + 0.989, 3.08], [0.119, 2.346, 0.149])
   }
   k.box(cream, [0, h - 0.238, d + 0.143], [w * 2 - 0.844, 0.259, 0.44])
+  if (hasPoster(i)) {
+    const y = h - 3.282
+    k.box(ink, [0.698, y, d + 0.756], [8.94, 5.59, 0.294])
+    for (const f of [-1, 1]) {
+      k.box(iron, [0.698 + f * 3.141, y, d + 0.314], [0.227, 5.481, 0.653])
+      k.box(silver, [0.698, y + f * 2.776, d + 0.839], [8.98, 0.124, 0.229])
+    }
+  }
   const depth = heights[i]
   if (depth) {
     k.box(ink, [-w + 0.586, 6.239 + depth * 0.5, d + 1.168], [0.542, depth, 2.132])
     for (let n = 0; n < 2; n++)
       k.box(iron, [-w + 0.575, n ? 6.214 + depth : 6.217, d + 0.917], [0.762, 0.114, 2.513])
   } else {
-    k.tube(trim, [-w + 0.586, 8.031, d + 1.579], 1.46, 1.46, 0.632, 24, [0, 0, 1.571])
-    lit.tube(cream, [-w + 0.586, 8.031, d + 1.579], 1.191, 1.191, 0.644, 24, [0, 0, 1.571])
-    k.tube(trim, [-w + 0.586, 8.031, d + 1.579], 0.734, 0.736, 0.657, 18, [0, 0, 1.571])
+    k.tube(trim, [-w + 0.586, 8.031, d + 1.579], 1.46, 1.46, 0.632, 18, [0, 0, 1.571])
+    for (const sign of [-1, 1]) {
+      const side = sign > 0 ? 'right' : 'left',
+        wall = sign * (-w + 0.586),
+        z = -sign * (d + 1.579)
+      const glyph = new Facade(k, wall, side)
+      disc(new Facade(lit, wall, side), cream, z, 8.031, 0.344, 1.207, 18)
+      if (i === 1) {
+        // A porcelain cup on the coffee-shop blade sign.
+        disc(glyph, trim, z + 0.539, 7.96, 0.366, 0.291)
+        disc(new Facade(lit, wall, side), cream, z + 0.539, 7.96, 0.385, 0.141)
+        glyph.panel(trim, z, 7.893, 0.412, 1.02, 0.653)
+        glyph.panel(trim, z, 7.427, 0.418, 1.424, 0.104)
+        for (const f of [-1, 1]) glyph.panel(trim, z + f * 0.181, 8.548, 0.418, 0.131, 0.389)
+      } else {
+        disc(glyph, trim, z, 8.32, 0.366, 0.469)
+        disc(new Facade(lit, wall, side), cream, z, 8.32, 0.389, 0.287)
+        glyph.panel(trim, z, 7.781, 0.411, 1.413, 0.931)
+        glyph.panel(white, z, 7.838, 0.433, 0.791, 0.132)
+      }
+    }
     k.box(ink, [-w + 0.586, 8.031, d + 0.322], [0.413, 0.421, 0.887])
   }
   return { k, lit }
 }
+
+const hasPoster = (i: number) => i !== 0 && i !== 3 && i !== 5
 
 export function localModels() {
   const kit: Record<string, Kit> = {},
@@ -474,9 +524,8 @@ function lettering(n: number) {
           (side * Math.PI) / 2,
           [406, 5, 103, 501]
         )
-    if (n !== 0 && n !== 3 && n !== 5)
-      slab(0.698, builtHeights[n] - 3.282, d + 0.949, 8.681, 5.343, 0, [3, 123, 386, 226])
-  } else slab(-1.22, 1.771, d + 0.38, 1.294, 0.52, 0, [3, 374, 386, 133])
+    if (hasPoster(n)) slab(0.698, builtHeights[n] - 3.282, d + 0.949, 8.681, 5.343, 0, [3, 123, 386, 226])
+  } else slab(0, 1.973, d + 0.53, 1.048, 0.434, 0, [3, 374, 386, 133])
   geom.setAttribute('position', new T.Float32BufferAttribute(xyz, 3))
   geom.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   geom.setIndex(indices)
