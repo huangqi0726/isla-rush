@@ -429,7 +429,7 @@ export class Hud {
           ? run.gate === race.gates.length - 1
             ? '终点'
             : '检查点'
-          : nav!.label
+          : (nav!.cruise ? '巡游 · ' : '') + nav!.label
       e['guide-icon'].style.transform = 'rotate(' + (h - Math.PI * 0.5) + 'rad)'
       put(
         e['guide-content'],

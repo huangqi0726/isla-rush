@@ -99,6 +99,7 @@ options.push(
   ['花海村', '涧虹', 124],
   ['山巅远眺', '渣焰', 177]
 )
+options.push(...sim.map.living.map((q, i): [string, string, number] => [q.name, 'stop', i]))
 options.forEach(([name], i) => site.add(new Option(name, String(i))))
 let auto = false
 app.controls.poll = () =>
@@ -117,7 +118,20 @@ app.controls.poll = () =>
 function locationChanged() {
   const [, road, s] = options[site.selectedIndex]
   auto = false
-  if (road === 'field') {
+  if (road === 'stop') {
+    const p = sim.map.living[s]
+    const d = Number(search.get('back') ?? 21),
+      side = Number(search.get('lane') ?? 0)
+    sim.teleport({
+      x: p.x - Math.sin(p.h) * d + Math.cos(p.h) * side,
+      z: p.z + Math.cos(p.h) * d + Math.sin(p.h) * side,
+      h: p.h,
+    })
+    if (search.has('impact')) {
+      sim.locals = []
+      sim.car.speed = Math.min(89, Math.max(0, Number(search.get('impact')) || 24))
+    }
+  } else if (road === 'field') {
     const f = wildPlaces[s],
       d = search.get('trail')
     sim.teleport(d === null ? f.pose : f.paths[Number(search.get('branch') || 0)].at(Number(d)))
@@ -180,7 +194,11 @@ if (search.has('trial')) await sim.personal.load()
 if (search.has('ghost')) lap(sim, 3, 0)
 if (search.has('touch')) document.body.classList.add('touch')
 locationChanged()
-if (search.has('map')) app.act('map')
+if (search.has('map') || search.has('stops')) app.act('map')
+if (search.has('stops')) {
+  if (sim.intro) app.act('area-0')
+  app.act('stops')
+}
 if (search.has('passport')) app.act('post-' + Number(search.get('passport')))
 if (search.has('garage')) app.act('garage')
 let capture = false

@@ -7,6 +7,7 @@ import type { Driver } from './drive'
 
 export type SectionGoal = { id: string; index: number }
 export type Guidance = {
+  cruise?: boolean
   point: Point
   label: string
   route: Path

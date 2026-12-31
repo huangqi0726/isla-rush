@@ -47,6 +47,12 @@ class Approach {
     let free = true
     this.map.around(p.x, p.z, o => {
       if (!free || o.from > y + 3.72) return
+      // A row of roadside furniture does not seal off a city block. Keep
+      // routing around rough ground and woods when drawing a cross-country line.
+      if (o.looseId !== undefined) {
+        const { motion } = this.map.loose.items[o.looseId]
+        if (o.kind === 'cityTree' || (motion !== 'roll' && motion !== 'bend')) return
+      }
       // A turning pickup fits inside a 2.95 m disc, including both bumpers.
       if (signedDistance(o, p.x, p.z) < clearance) free = false
     })

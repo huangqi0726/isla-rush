@@ -115,6 +115,39 @@
   outline: 0.19rem solid var(--ink);
   outline-offset: 0.095rem;
 }
+.routes .stop-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 0.32rem;
+  overscroll-behavior: contain;
+}
+.stop-list .track.spot {
+  display: grid;
+  grid-template-columns: 1.93rem minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  padding: 0.39rem 0.31rem;
+  column-gap: 0.53rem;
+  row-gap: 0.05rem;
+  line-height: 1.23;
+}
+.stop-list .track.spot > i {
+  grid-row: span 2;
+  width: 1.93rem;
+  height: 1.93rem;
+}
+.stop-list .track.spot b {
+  font-size: 0.95rem;
+}
+.stop-list .track.spot small {
+  margin: 0;
+  opacity: 0.72;
+  font-size: 0.74rem;
+}
+.stop-list + .journal-cta {
+  display: none;
+}
 .place .jump:hover,
 .to-world:hover {
   background: #ffdd56;
@@ -359,5 +392,69 @@
   }
   .world .place {
     border-radius: 0.526rem;
+  }
+}
+@media (max-height: 470px) and (orientation: landscape), (max-width: 860px) {
+  #overlay .routes header .tabs {
+    gap: 0.385rem;
+    padding-inline: 0;
+  }
+  #overlay .routes .tabs button {
+    font-size: 0.94rem;
+    padding-inline: 0.1rem;
+  }
+  .stop-list .track.spot {
+    grid-template-rows: auto;
+    padding: 0.27rem 0.24rem;
+    column-gap: 0.31rem;
+    grid-template-columns: 1.64rem minmax(0, 1fr);
+  }
+  .stop-list .track.spot > i {
+    width: 1.64rem;
+    height: 1.64rem;
+    grid-row: auto;
+  }
+  .stop-list .track.spot b {
+    font-size: 0.845rem;
+  }
+  .stop-list .track.spot small {
+    display: none;
+  }
+}
+@media (orientation: portrait), (max-width: 730px) and (min-height: 550px) {
+  .book:has(.stop-list) {
+    height: 94dvh;
+    overflow: hidden;
+  }
+  .book:has(.stop-list) .routes {
+    display: flex;
+    flex: 1;
+    gap: 0.32rem;
+    min-height: 0;
+    padding: 0.87rem 0.91rem;
+  }
+  .routes .eventlist.stop-list {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    touch-action: pan-y;
+  }
+  .routes:has(.stop-list) .info {
+    margin: 0.13rem 0 0.64rem;
+    padding-top: 0.52rem;
+  }
+  .routes:has(.stop-list) header {
+    margin: 0 !important;
+  }
+}
+@media (max-height: 700px) and (orientation: portrait) {
+  .routes:has(.stop-list) .info p,
+  .routes:has(.stop-list) .map-help,
+  .routes:has(.stop-list) .place-name small {
+    display: none;
+  }
+  .routes:has(.stop-list) .place.region-cover {
+    min-height: 3.02rem;
+    margin-bottom: 0;
   }
 }

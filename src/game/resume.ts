@@ -10,14 +10,17 @@ import { boards, gateways, races, ramps } from './data'
 import type { SectionGoal } from './guidance'
 import { journeyNames, outposts } from './journeys'
 import type { Simulation } from './sim'
+import { waystops } from '../core/living-sites'
+import { stopByPoint } from './stops'
 
-type Goal = { point: Point; label: string; section?: SectionGoal }
+type Goal = { point: Point; label: string; section?: SectionGoal; cruise?: boolean }
 type Direction = 1 | -1
 export type Trip = Goal & { pose: Sample; region: number; path: Path; direction: Direction }
 
 // Never read display text, world geometry or a vehicle transform from storage.
 // Retain object identity for wildAt() and the race / outpost priority rules.
 const targets = [
+  ...waystops.map(stop => ({ id: 'stop:' + stop.key, point: stop.pose, label: stop.name })),
   ...wildPlaces.map(f => ({ id: 'wild:' + f.kind, point: f.pose, label: f.name })),
   ...landmarks.filter(l => !wildAt(l.pose)).map(l => ({ id: 'place:' + l.name, point: l.pose, label: l.name })),
   ...races.map(r => ({ id: 'race:' + r.id, point: r.spawn, label: r.name })),
@@ -28,6 +31,11 @@ const targets = [
 function readGoal(raw: unknown): Goal | undefined {
   if (typeof raw === 'string') return targets.find(t => t.id === raw)
   if (!Array.isArray(raw)) return
+  if (raw.length === 2 && raw[0] === 'cruise') {
+    const stop = waystops.find(s => s.key === raw[1])
+    if (stop) return { point: stop.pose, label: stop.name, cruise: true }
+    return
+  }
   if (raw[0] === 'pin' && raw.length === 3) {
     const [, x, z] = raw
     if ([x, z].every(n => Number.isFinite(n) && Math.abs(n) < EDGE)) return { point: { x, z }, label: '地图路标' }
@@ -89,6 +97,8 @@ export function captureTrip(sim: Simulation): string | null {
   const site = wildAt(point)
   if (!section && dist(car, point) < (site ? 11 : 17)) return null
   let goal: unknown = targets.find(t => t.point === point)?.id ?? ['pin', point.x, point.z]
+  const stop = stopByPoint.get(point)
+  if (stop && nav.cruise) goal = ['cruise', stop.key]
   if (section) {
     const road = roads.find(r => r.id === section.id)
     if (!road || sim.save.explored[section.id]?.includes(section.index)) return null
@@ -148,8 +158,10 @@ export function resumeTrip(sim: Simulation, trip: Trip): void {
   const p = safeStop(sim, path, trip.pose.s, direction)
   if (!p) return
   sim.teleport(p)
-  if (path instanceof Road) sim.setWaypoint(point, label, section)
-  else {
+  if (path instanceof Road) {
+    sim.setWaypoint(point, label, section)
+    if (trip.cruise && sim.nav && sim.nav.point === point) sim.nav.cruise = true
+  } else {
     // Keep the authored path, including its identity. A second save while
     // still at the road junction must not lose the player's choice of A/B.
     sim.nav = { point, label, route: path, distance: path.length - p.s }

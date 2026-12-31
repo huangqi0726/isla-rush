@@ -5,6 +5,8 @@ import { wildAt } from '../core/backcountry'
 import { snapField } from '../core/approaches'
 import { terrainY } from '../core/land'
 import { landmarks } from '../core/places'
+import { livingThemes, waystops } from '../core/living-sites'
+import { nextStop, stopByPoint, stopProgress } from '../game/stops'
 import { passport, journeyReport, keepsakes, showCard, getCard } from './journal'
 import { REGIONS, regionAt } from '../core/world'
 import { gateways } from '../game/data'
@@ -22,6 +24,7 @@ const cards = import.meta.glob<string>('../art/cards/*.webp', { eager: true, que
 const cover = (id: number) =>
   `--tone:${REGIONS[id].color};--vista:url('${cards['../art/cards/' + id + '.webp'] || ''}')`
 const network = roads.reduce((sum, r) => sum + r.length, 0)
+type MapPage = 'events' | 'scenes' | 'stunts' | 'wild' | 'stops'
 export const cameraNames = ['追逐', '微缩', '低机位', '车头']
 const qualities = ['流畅', '均衡', '精致'],
   difficulty = ['休闲', '标准', '高手']
@@ -192,13 +195,19 @@ export class Panels {
     const a = this.hud.atlas,
       s = this.sim.save
     const coverage = surveyed(s.explored, a.region)
-    const locations = a.challenges ? stunts : landmarks,
+    const locations = a.stops ? waystops : a.challenges ? stunts : landmarks,
       region = REGIONS[a.region]
+    const progress = stopProgress(a.region, s.stops)
     const items =
       a.exhibit || a.challenges
         ? locations
             .map((r, i) => {
-              if (!a.contains(r.pose) || (a.exhibit && !!wildAt(r.pose) !== a.wild)) return ''
+              if (!a.contains(r.pose) || (a.exhibit && !a.stops && !!wildAt(r.pose) !== a.wild)) return ''
+              if (a.stops) {
+                const stop = waystops[i],
+                  known = s.stops.includes(stop.key)
+                return `<button data-act="landmark-${i}" class="track spot stop" style="--track:${known ? '#82ebc1' : '#ff996e'}"><i>${stop.variant + 1}</i><b>${stop.name}</b><small>${known ? '已探访' : stop.road ? '路旁' : '野外'}</small></button>`
+              }
               const t = stunts[i],
                 known = s.visited[i]
               const color = a.challenges ? t.color : known ? '#82ebc1' : '#ffda59'
@@ -219,11 +228,11 @@ export class Panels {
     <div class="chart"><canvas id="chart" width="1450" height="1450" aria-label="风屿全图，可点击道路放置导航点"></canvas>
       <button class="to-world" data-act="world">${icon('left')} 世界地图</button><span class="compass">N</span>
       <button class="find-road" data-act="discover-${a.region}" title="绿色为已经开过的路 · ${km(coverage.driven)} / ${km(coverage.total)}" ${coverage.percent === 100 ? 'disabled' : ''}><i></i>已探索 ${coverage.percent}% ${coverage.percent < 100 ? '<strong>找条新路 ↗</strong>' : '· 全路网'} </button>
-      <div class="legend"><span><b></b>奖励牌 ${s.boards.filter(Boolean).length}/${boards.length}</span><span><b></b>赛事 ${starCount(s.medals)}/${races.length * 3} ★</span><span><b></b>特技 ${totalStuntStars(s)}/${stunts.length * 3} ★</span></div>
+      <div class="legend">${a.stops ? `<span>${livingThemes[a.region]}</span><span>本岛 ${progress.count}/${progress.total}</span><span>全岛探访 ${s.stops.length}/${waystops.length}</span>` : `<span><b></b>奖励牌 ${s.boards.filter(Boolean).length}/${boards.length}</span><span><b></b>赛事 ${starCount(s.medals)}/${races.length * 3} ★</span><span><b></b>特技 ${totalStuntStars(s)}/${stunts.length * 3} ★</span>`}</div>
     </div>
     <div class="routes ${a.exhibit ? 'tour-list' : ''}"><div class="place region-cover" style="${cover(a.region)}"><button class="place-name" data-act="world"><b>${region.name}</b><small>${region.subtitle}</small></button><button class="jump" data-act="jump-${a.region}">进入地区 ${icon('right')}</button></div>
-    <header><div class="tabs"><button data-act="events" class="${!a.exhibit && !a.challenges ? 'here' : ''}">赛事</button><button data-act="stunts" class="${a.challenges ? 'here' : ''}">特技</button><button data-act="wild" class="${a.wild ? 'here' : ''}">越野</button><button data-act="scenes" class="${a.exhibit && !a.wild ? 'here' : ''}">打卡</button></div>${ctl('back', 'close', '返回 Esc', 'dot close')}</header>
-      <div class="eventlist ${a.challenges ? 'challenges' : ''}">${items}</div>
+    <header><div class="tabs"><button data-act="events" class="${!a.exhibit && !a.challenges ? 'here' : ''}">赛事</button><button data-act="stunts" class="${a.challenges ? 'here' : ''}">特技</button><button data-act="wild" class="${a.wild ? 'here' : ''}">越野</button><button data-act="scenes" class="${a.exhibit && !a.wild && !a.stops ? 'here' : ''}">打卡</button><button data-act="stops" class="${a.stops ? 'here' : ''}">探访</button></div>${ctl('back', 'close', '返回 Esc', 'dot close')}</header>
+      <div class="eventlist ${a.stops ? 'stop-list' : a.challenges ? 'challenges' : ''}">${items}</div>
       <button data-act="post-${a.region}" class="journal-cta">${icon('book')} 公路护照 <span>${s.stamps[a.region] ? '已盖章' : '本地挑战'}</span>${icon('right')}</button>
       <div class="selection"></div>
       <div class="map-help"><button data-act="route-${a.region}">导航至${region.name}</button> ${this.sim.nav ? '<button data-act="clear">取消导航</button>' : '<button data-act="tour-' + a.region + '">环岛观光 ' + icon('arrow') + '</button>'}</div>
@@ -257,27 +266,31 @@ export class Panels {
       this.select(-1)
     }
     this.select(a.selection)
-    if (a.selection >= 0) {
+    if (a.selection >= 0 || a.pin) {
       const item = this.el.querySelector<HTMLElement>('.track.selected'),
         list = this.el.querySelector<HTMLElement>('.eventlist')!
       if (item && list.scrollHeight > list.clientHeight)
         list.scrollTop = Math.max(0, item.offsetTop - list.offsetTop - list.clientHeight + item.clientHeight)
     }
   }
-  private initializePage(page: 'events' | 'scenes' | 'stunts' | 'wild') {
+  private initializePage(page: MapPage) {
     const a = this.hud.atlas
-    a.exhibit = page === 'scenes' || page === 'wild'
+    a.stops = page === 'stops'
+    a.exhibit = page === 'scenes' || page === 'wild' || a.stops
     a.wild = page === 'wild'
     a.challenges = page === 'stunts'
-    a.pin = a.challenges
-      ? (stunts.find(t => a.contains(t.pose))?.pose ?? null)
-      : a.exhibit
-        ? ((
-            landmarks.find(
-              (t, i) => a.contains(t.pose) && !!wildAt(t.pose) === a.wild && !this.sim.save.visited[i]
-            ) ?? landmarks.find(t => a.contains(t.pose) && !!wildAt(t.pose) === a.wild)
-          )?.pose ?? null)
-        : null
+    a.pin = a.stops
+      ? ((nextStop(a.region, this.sim.car, this.sim.save.stops) ?? waystops.find(s => s.region === a.region))
+          ?.pose ?? null)
+      : a.challenges
+        ? (stunts.find(t => a.contains(t.pose))?.pose ?? null)
+        : a.exhibit
+          ? ((
+              landmarks.find(
+                (t, i) => a.contains(t.pose) && !!wildAt(t.pose) === a.wild && !this.sim.save.visited[i]
+              ) ?? landmarks.find(t => a.contains(t.pose) && !!wildAt(t.pose) === a.wild)
+            )?.pose ?? null)
+          : null
     const near = this.sim.near
     a.selection =
       page === 'events'
@@ -286,19 +299,21 @@ export class Panels {
           : races.findIndex(r => r.region === a.region)
         : -1
   }
-  switchMap(page: 'events' | 'scenes' | 'stunts' | 'wild') {
+  switchMap(page: MapPage) {
     this.initializePage(page)
     this.map()
   }
   mark(i: number) {
-    this.hud.atlas.pin = (this.hud.atlas.challenges ? stunts : landmarks)[i].pose
+    const a = this.hud.atlas
+    a.pin = (a.stops ? waystops : a.challenges ? stunts : landmarks)[i].pose
     this.select(-1)
+    if (a.stops) this.el.querySelector<HTMLElement>('.track.selected')?.scrollIntoView({ block: 'nearest' })
   }
   select(i: number) {
     const a = this.hud.atlas,
       sim = this.sim,
       s = sim.save
-    const places = a.challenges ? stunts : landmarks
+    const places = a.stops ? waystops : a.challenges ? stunts : landmarks
     const r = a.exhibit || a.challenges ? undefined : races[i]
     a.selection = r ? i : -1
     if (r) a.pin = null
@@ -332,8 +347,15 @@ export class Panels {
       }
     }
     const stunt = stunts.find(t => t.pose === a.pin)
+    const stop = a.pin ? stopByPoint.get(a.pin) : undefined
+    const progress = stop && stopProgress(stop.region, s.stops)
     const wild = a.pin && wildAt(a.pin)
-    if (wild) label = wild.description
+    if (stop) {
+      text = stop.name
+      label = s.stops.includes(stop.key)
+        ? livingThemes[stop.region] + ' · 已收录，可随时再访。'
+        : '首访补满氮气，+100 XP。本岛最后一站 +500 XP。'
+    } else if (wild) label = wild.description
     else if (a.pin && !landmarks.some(t => t.pose === a.pin) && nearestRoad(a.pin).error > 18)
       label = '路线末段为越野方向提示，留意坡度和水域。'
     const pb = r
@@ -342,11 +364,13 @@ export class Panels {
         : r.solo
           ? '目标 ' + r.solo + ' 秒'
           : '尚无成绩'
-      : wild
-        ? '海拔 ' + Math.round(terrainY(wild.pose.x, wild.pose.z)) + ' m · ' + wild.paths.length + ' 条路线'
-        : a.exhibit
-          ? '打卡 ' + s.visited.filter(Boolean).length + ' / ' + landmarks.length
-          : ''
+      : progress
+        ? '本岛 ' + progress.count + ' / ' + progress.total
+        : wild
+          ? '海拔 ' + Math.round(terrainY(wild.pose.x, wild.pose.z)) + ' m · ' + wild.paths.length + ' 条路线'
+          : a.exhibit
+            ? '打卡 ' + s.visited.filter(Boolean).length + ' / ' + landmarks.length
+            : ''
     const record = r ? sim.personal.get(r, s.model) : null
     const trialButton = r
       ? '<button type="button" class="action quiet go-trial" title="晴天单车 · 与同车型最佳影子竞速" data-act="trial">' +
@@ -368,26 +392,34 @@ export class Panels {
       '</small></span></button>'
     const actions = r
       ? trialButton + btn('start', 'flag', '开始比赛', 'action primary')
-      : wild
-        ? wild.paths
-            .map((path, i) => shortcut('trail-' + i, '入口 ' + (i ? 'B' : 'A'), km(path.length), i === 0))
-            .join('')
-        : stunt
-          ? stunt.group === 'ramps'
-            ? btn('travel', 'boost', '跳台助跑', 'action primary')
-            : shortcut('travel', '正向助跑', km(planStunt(stunt).approachPath.length), true) +
-              shortcut('reverse', '反向助跑', km(planStunt(stunt, -1).approachPath.length))
-          : btn('travel', 'boost', '快速前往', 'action primary')
+      : progress && stop
+        ? shortcut('travel', '附近出发', stop.road ? '公路旁' : '越野入口', progress.count === progress.total) +
+          (progress.count < progress.total ? shortcut('cruise', '本岛巡游', '连续导航', true) : '')
+        : wild
+          ? wild.paths
+              .map((path, i) => shortcut('trail-' + i, '入口 ' + (i ? 'B' : 'A'), km(path.length), i === 0))
+              .join('')
+          : stunt
+            ? stunt.group === 'ramps'
+              ? btn('travel', 'boost', '跳台助跑', 'action primary')
+              : shortcut('travel', '正向助跑', km(planStunt(stunt).approachPath.length), true) +
+                shortcut('reverse', '反向助跑', km(planStunt(stunt, -1).approachPath.length))
+            : btn('travel', 'boost', '快速前往', 'action primary')
     const changeCar = r
       ? `<button type="button" class="race-car" data-act="garage" title="赛前换车" aria-label="赛前换车，当前${sim.spec.name}">${icon('garage')}${sim.spec.name}${icon('right')}</button>`
       : ''
     selected.innerHTML = `<div class="info"><div><b>${r?.name ?? text}</b><small>${pb}</small>${changeCar}</div><p>${r?.solo && s.ghost ? '青色影子会重现你的最快一趟，过检查点可见时间差。' : (r?.description ?? label)}</p></div>
     <div class="duo map-actions">${navButton}${actions}</div>`
   }
-  travel(nav: boolean, alternative = false) {
+  travel(nav: boolean, alternative = false, cruise = false) {
     const a = this.hud.atlas,
       r = races[a.selection],
       sim = this.sim
+    const stop = a.pin && stopByPoint.get(a.pin)
+    if (stop) {
+      sim.visitStop(stop, !nav && !cruise, cruise)
+      return
+    }
     const goal = stunts.find(t => t.pose === a.pin)
     if (!r && goal) {
       const reverse =
@@ -515,6 +547,7 @@ export class Panels {
     this.el.innerHTML = `<div class="card manual">${title('驾驶指南', 'FIELD GUIDE')}
     <div class="manual-keys">${hints.map(([key, label]) => '<div><kbd>' + key + '</kbd><span>' + label + '</span></div>').join('')}</div>
     <div class="instructions">
+      <p>按 M 选择“探访”，橙色菱形是附近尚未到过的地点。开启“本岛巡游”后，自己驾驶到站就会自动指引下一站。首次到访可补满氮气，撞开小路桩、花箱和草捆也能补充少量氮气。顶住硬物时，给油或倒车并打方向就能转出。</p>
     <p>主菜单点“快速比赛”或按 E 直接参加落日海岸，手柄按 RB。按 B 翻开公路护照。完成七座岛的挑战，收集车顶纪念品。集齐最初五岛的印章可获得金冠。按 F 可以拍一张明信片，放进对应地区的相册。</p>
     <p>地图上的绿色线条标出开过的路，点“找条新路”可导航到未探索的地方。按 M 打开地图，选择“越野”可选入口 A 或 B 自由登顶。林中可开到镜湖岸边，靠近观景点按 F 拍照。选择地区可在地图底部开启跨岛导航。选一场比赛，或开到彩旗拱门附近按 E。依次穿过亮色检查旗，错过时按 R 返回赛道。</p>
     <p>选择“个人计时”可在固定白昼晴天单车练习。每辆车分别保存影子和三个分段。使用倒带或复位后仍可完赛，本次成绩不计入纪录。</p>

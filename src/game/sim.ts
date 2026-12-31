@@ -3,6 +3,7 @@ import { tideHere, crater, tidalBasin } from '../core/outer-islands'
 import { Climate } from './climate'
 import { dist, bearing, km, type Point } from '../core/math'
 import { displace, type Knock } from './knock'
+import { nextStop, stopAt, stopByPoint, stopProgress, type Stop } from './stops'
 import { wildPlaces, nearVista } from '../core/backcountry'
 import { routeToPoint } from '../core/approaches'
 import { nearestRoad, spawn, type Pose } from '../core/roads'
@@ -374,6 +375,57 @@ export class Simulation {
   private routeTo(point: Point) {
     return routeToPoint(this.car, point, this.map)
   }
+  visitStop(stop: Stop, nearby = false, cruise = false) {
+    if (this.inEvent) return
+    if (nearby) {
+      const q = nearestRoad(stop.pose)
+      this.teleport(q.road.at(Math.max(1, q.s - 35)))
+    }
+    this.setWaypoint(stop.pose, stop.name)
+    if (cruise && this.nav?.point === stop.pose) {
+      this.nav.cruise = true
+      this.notify('本岛巡游', stop.name + ' · 抵达后自动导航至下一站')
+    }
+    this.persist()
+  }
+  private discoverStop() {
+    const d = this.car
+    if (d.air > 2.2) return
+    const stop = stopAt(d)
+    if (!stop) return
+    const seen = this.save.stops
+    const first = !seen.includes(stop.key)
+    if (first) seen.push(stop.key)
+    const guided = this.nav?.point === stop.pose
+    if (guided) {
+      const next = this.nav?.cruise ? nextStop(stop.region, d, seen) : undefined
+      if (next) {
+        // Continue a free drive without reopening the panel, cutting the camera
+        // or resetting the player's input. Only the route and the pin change.
+        const route = this.routeTo(next.pose)
+        this.nav = { point: next.pose, label: next.name, route, distance: route.length, cruise: true }
+        this.navCooldown = 0.26
+      } else this.nav = null
+      this.arrived = stop.pose
+      if (!first) {
+        this.notify('已抵达', stop.name, 1.3)
+        this.fx('pass')
+        this.persist()
+      }
+    }
+    if (!first) return
+    const { count, total } = stopProgress(stop.region, seen)
+    const complete = count === total
+    const xp = complete ? 500 : 100
+    d.nitro = 1
+    this.notify(
+      complete ? REGIONS[stop.region].name + ' · 全部探访' : '探访 ' + stop.name,
+      (complete ? stop.name : '本岛 ' + count + ' / ' + total) + '  ·  氮气补满  ·  +' + xp + ' XP',
+      3.1
+    )
+    this.addXP(xp)
+    this.fx(complete ? 'win' : 'xp', d)
+  }
   setWaypoint(point: Point, label: string, section?: SectionGoal) {
     const stunt = stunts.find(t => t.pose === point)
     if (stunt) {
@@ -578,6 +630,7 @@ export class Simulation {
       this.fx('xp')
     }
     if (this.race) return
+    this.discoverStop()
     if (!this.zone) {
       this.zone = enterDrift(d, prev)
       if (this.zone) this.toast.time = 0
@@ -633,7 +686,10 @@ export class Simulation {
     }
     if (this.nav && (this.navCooldown -= dt) < 0) {
       const nav = this.nav
-      const state = guideStep(nav, d, this.save.explored, p => this.routeTo(p))
+      const state =
+        d.air > 2.2 && stopByPoint.has(nav.point)
+          ? 'active'
+          : guideStep(nav, d, this.save.explored, p => this.routeTo(p))
       if (state === 'arrived' || state === 'discovered') {
         this.arrived = nav.point
         if (!this.zone && this.toast.time < 0.216)

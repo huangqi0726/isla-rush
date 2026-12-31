@@ -324,8 +324,12 @@ export class Session {
       case 'wild':
       case 'events':
       case 'stunts':
+      case 'stops':
       case 'scenes':
         pan.switchMap(k)
+        break
+      case 'cruise':
+        pan.travel(false, false, true)
         break
       case 'landmark':
         pan.mark(n)

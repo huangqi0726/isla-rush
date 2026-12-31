@@ -2,6 +2,7 @@ import { adventures, foundMark, targetOf, outposts } from '../game/journeys'
 import { stunts, zones } from '../game/stunts'
 import { wildAt } from '../core/backcountry'
 import { landmarks } from '../core/places'
+import { waystops } from '../core/living-sites'
 import { roads, type Path } from '../core/roads'
 import { type Point, TAU, randomSeed, clamp, dist } from '../core/math'
 import { EDGE, REGIONS, regionAt } from '../core/world'
@@ -353,6 +354,7 @@ export class Atlas {
         : REGIONS[this.region]
   }
   exhibit = false
+  stops = false
   wild = false
   challenges = false
   pin: Point | null = null
@@ -652,6 +654,8 @@ export class Atlas {
         stroke(c, zone.path, '#ca82ea', unit * 0.413)
       }
       stunts.forEach((a, i) => add('place', a.pose, i, 1.19))
+    } else if (this.stops) {
+      waystops.forEach((stop, i) => add('place', stop.pose, i, 1.19))
     } else if (this.exhibit) {
       landmarks.forEach((a, i) => {
         const site = wildAt(a.pose)
@@ -668,13 +672,14 @@ export class Atlas {
         add('place', a.pose, i, 1.19)
       })
     } else races.forEach((r, i) => add('event', r.spawn, i, 1.26))
-    if (!this.challenges) {
+    if (!this.challenges && !this.stops) {
       traps.forEach((a, i) => add('trap', a.pose, i, 0.663))
       ramps.forEach(([p], i) => add('ramp', p, i, 0.663))
     }
-    boards.forEach((a, i) => {
-      if (!sim.save.boards[i]) add('board', a, i, 0.329)
-    })
+    if (!this.stops)
+      boards.forEach((a, i) => {
+        if (!sim.save.boards[i]) add('board', a, i, 0.329)
+      })
     const chosen = this.pin && wildAt(this.pin)
     if (chosen && this.wild) {
       for (const [idx, path] of chosen.paths.entries()) {
@@ -719,13 +724,22 @@ export class Atlas {
           flag(c, m, i === index ? unit * 1.17 : unit, races[i].color, i === index, sim.save.medals[i] > 0)
           break
         case 'place': {
-          const color = this.challenges ? stunts[i].color : sim.save.visited[i] ? '#82f0c4' : '#ffdc57'
+          const stop = this.stops ? waystops[i] : undefined
+          const color = stop
+            ? sim.save.stops.includes(stop.key)
+              ? '#82f0c4'
+              : '#ff996e'
+            : this.challenges
+              ? stunts[i].color
+              : sim.save.visited[i]
+                ? '#82f0c4'
+                : '#ffdc57'
           if (this.pin === m.point) dot(c, m.x, m.z, unit * 1.58, '#fff3cb88', cream, unit * 0.139)
           dot(c, m.x, m.z + unit * 0.112, unit * 1.041, ink)
           dot(c, m.x, m.z, unit, color, ink, unit * 0.137)
           c.fillStyle = ink
           c.font = '900 ' + unit * 1.056 + 'px Arial,sans-serif'
-          c.fillText(String(i + 1), m.x, m.z + unit * 0.068)
+          c.fillText(String((stop?.variant ?? i) + 1), m.x, m.z + unit * 0.068)
           break
         }
         case 'trap':
@@ -861,6 +875,24 @@ export class Atlas {
       for (let i = 0; i < landmarks.length; i++)
         if (!sim.save.visited[i] && reserve(landmarks[i].pose, 9.5))
           dot(c, landmarks[i].pose.x, landmarks[i].pose.z, 8, cream, ink, 2.54)
+      for (const stop of waystops) {
+        const p = stop.pose
+        if (
+          Math.abs(p.x - d.x) > radius ||
+          Math.abs(p.z - d.z) > radius ||
+          sim.save.stops.includes(stop.key) ||
+          !reserve(p, 11.5)
+        )
+          continue
+        c.save()
+        c.translate(p.x, p.z)
+        c.rotate(d.h + Math.PI * 0.25)
+        c.fillStyle = ink
+        c.fillRect(-9, -9, 18, 18)
+        c.fillStyle = '#ff996e'
+        c.fillRect(-6.7, -6.7, 13.4, 13.4)
+        c.restore()
+      }
     }
     if (!sim.inEvent && !sim.tour)
       for (const a of sim.locals) if (dist(a, d) < 195) dot(c, a.x, a.z, 4.45, '#fff', ink, 1.657)

@@ -5,6 +5,7 @@ import { parseGhost, type Ghost } from './ghost'
 import { zones } from './stunts'
 import { landmarks } from '../core/places'
 import { clamp } from '../core/math'
+import { stopKeys } from './stops'
 
 export type Preferences = {
   sound: boolean
@@ -35,6 +36,7 @@ export type SaveData = {
   ghost: Ghost | null
   drifts: number[]
   visited: boolean[]
+  stops: string[]
   explored: Explored
   trip: string | null
   prefs: Preferences
@@ -59,6 +61,7 @@ export function defaultSave(): SaveData {
     drifts: zones.map(() => 0),
     boards: boards.map(() => false),
     visited: landmarks.map(() => false),
+    stops: [],
     explored: {},
     trip: null,
     prefs: {
@@ -125,6 +128,9 @@ function decodeSave(json: string | null) {
     data.explored = parseExplored(val.explored)
     data.trip = typeof val.trip === 'string' && val.trip.length <= 1024 ? val.trip : null
     data.visited = data.visited.map((_, i) => val.visited?.[i] === true)
+    if (Array.isArray(val.stops)) {
+      for (const key of val.stops) if (stopKeys.has(key) && !data.stops.includes(key)) data.stops.push(key)
+    }
     data.paints = data.paints.map((x, i) => index(val.paints?.[i], x, paints.length - 1))
     for (const k of ['sound', 'music', 'guide'] as const) data.prefs[k] = val.prefs?.[k] !== false
     for (const k of ['light', 'quality', 'difficulty', 'camera', 'flow', 'weather'] as const)
