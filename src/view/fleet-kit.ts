@@ -1,5 +1,6 @@
+import { CoachKit, coachSkin } from './coachwork'
 import { Kit, blend, shade, type Paint } from './kit'
-import { TAU, type V3 } from '../core/math'
+import { type V3 } from '../core/math'
 export interface BodySpec {
   width: number
   length: number
@@ -12,7 +13,6 @@ export interface BodySpec {
   frontRoof: number
   frontPillar: number
 }
-export type WheelStyle = 'classic' | 'trail' | 'touring' | 'aero'
 export interface Panels {
   body: Kit
   glass: Kit
@@ -35,12 +35,14 @@ export const ruby = '#ff1735'
 export const sides = [-1, 1] as const
 
 /** Cross-sections in [z, bottom, shoulder, top, half-width] order, front to rear.
- * The rounded edges are flat facets, to match the original fleet. */
+ * Close-up cars have rolled edges and tangent-continuous panels. */
 type Section = [number, number, number, number, number]
 export function loft(k: Kit, paint: Paint, profile: Section[]) {
   const flank = shade(paint, 0.82),
     edge = blend(paint, ivory, 0.135)
   const colours = [shade(paint, 0.43), flank, paint, edge, paint, edge, paint, flank, shade(paint, 0.43), coal]
+  const smooth = k instanceof CoachKit
+  const sections: V3[][] = []
   let last: V3[] | undefined
   for (const [z, y, mid, h, w] of profile) {
     const low = y + Math.min(0.078, (mid - y) * 0.72),
@@ -57,7 +59,8 @@ export function loft(k: Kit, paint: Paint, profile: Section[]) {
       [w * 0.97, low, z],
       [w * 0.85, y, z],
     ]
-    if (last) {
+    if (smooth) sections.push(slice)
+    else if (last) {
       for (let j = 0; j < slice.length; j++) {
         const n = (j + 1) % slice.length
         k.quad(last[j], last[n], slice[n], slice[j], colours[j])
@@ -75,10 +78,11 @@ export function loft(k: Kit, paint: Paint, profile: Section[]) {
     }
     last = slice
   }
+  if (smooth) coachSkin(k, sections, colours)
 }
 
 export function wheelHouses({ body: k, size: { wheelZ, width: w, radius: r }, low }: Panels, edge: Paint) {
-  const steps = low ? 8 : 13
+  const steps = low ? 8 : 28
   for (const side of sides)
     for (const z of [-wheelZ, wheelZ]) {
       const point = (v: number, dr: number, dx: number): V3 => [
@@ -159,64 +163,4 @@ export function outlet(k: Kit, x: number, y: number, z: number) {
   k.tube(steel, [x, y, z - 0.101], 0.104, 0.112, 0.183, 10, nose)
   k.tube(chrome, [x, y, z - 0.021], 0.108, 0.114, 0.033, 10, nose)
   k.tube(tyre, [x, y, z - 0.002], 0.083, 0.085, 0.014, 10, nose)
-}
-
-// All wheels rotate about local X; the two faces share geometry for both sides.
-export function fleetWheel(style: WheelStyle, r: number, low: boolean) {
-  const k = new Kit()
-  const offroad = style === 'trail',
-    classic = style === 'classic',
-    aero = style === 'aero'
-  const half = offroad ? 0.234 : aero ? 0.178 : 0.174
-  const segments = low ? 12 : 24,
-    metal = classic ? chrome : offroad ? amber : aero ? '#899ec4' : '#b6cbdb'
-  k.tube(tyre, [0, 0, 0], r - 0.022, r - 0.022, half * 1.84, segments, axle)
-  if (offroad && !low) {
-    const n = 24
-    for (let i = 0; i < n; i++) {
-      const a = (i * TAU) / n
-      for (const side of sides)
-        k.box(
-          i % 2 ? coal : '#1b1c2d',
-          [half * 0.54 * side, (r - 0.03) * Math.sin(a), (r - 0.03) * Math.cos(a)],
-          [half * 1.047, 0.126, 0.052],
-          [-a, 0, side * 0.187]
-        )
-    }
-  } else k.tube('#1e1e30', [0, 0, 0], r, r, half * (offroad ? 1.92 : 1.33), segments, axle)
-  for (const side of sides) {
-    const disk = (x: number, radius: number, c: Paint, depth = 0.013, facets = segments) =>
-      k.tube(c, [side * x, 0, 0], r * radius, r * radius, depth, facets, axle)
-    if (low) {
-      disk(half + 0.015, aero ? 0.78 : 0.67, metal)
-      disk(half + 0.035, 0.54, tyre)
-      for (let j = 0; j < 3; j++)
-        k.box(metal, [side * (half + 0.048), 0, 0], [0.023, 0.067, r * 1.16], [(j * Math.PI) / 3, 0, 0])
-      continue
-    }
-    disk(half * 0.91, 0.928, tyre, 0.055)
-    disk(half + 0.009, classic ? 0.722 : aero ? 0.843 : 0.717, classic ? ivory : slate)
-    disk(half + 0.019, classic ? 0.66 : aero ? 0.781 : 0.676, metal)
-    disk(half + 0.03, aero ? 0.712 : 0.59, tyre)
-    const n = classic ? 5 : offroad ? 6 : aero ? 11 : 8
-    if (aero) disk(half + 0.039, 0.644, '#393249')
-    for (let i = 0; i < n; i++) {
-      const a = (i * TAU) / n,
-        position = aero ? 0.477 : 0.385
-      k.box(
-        metal,
-        [side * (half + 0.041), r * position * Math.sin(a), r * position * Math.cos(a)],
-        [0.035, classic ? 0.089 : offroad ? 0.081 : 0.042, r * (aero ? 0.387 : 0.529)],
-        [-a + (aero ? 0.35 : 0.07), 0, 0]
-      )
-      if (offroad) diskBolt(k, side * (half + 0.045), a, r * 0.635)
-    }
-    disk(half + 0.061, 0.267, metal, 0.028, 12)
-    disk(half + 0.078, 0.18, aero ? '#6efffc' : classic ? '#9f3d31' : tyre, 0.021, 10)
-    for (let i = 0; i < 5; i++) diskBolt(k, side * (half + 0.086), (i * TAU) / 5, r * 0.199)
-  }
-  return k.geometry()
-}
-function diskBolt(k: Kit, x: number, a: number, r: number) {
-  k.tube(ivory, [x, Math.sin(a) * r, Math.cos(a) * r], 0.014, 0.014, 0.019, 5, axle)
 }

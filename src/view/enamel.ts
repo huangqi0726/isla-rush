@@ -64,7 +64,7 @@ function reflected() {
   return { fresnel, env: env.add(streak), ray }
 }
 export function glazed() {
-  const mat = new T.MeshPhongNodeMaterial({ side: T.DoubleSide })
+  const mat = new T.MeshPhongNodeMaterial({ side: T.DoubleSide, transparent: true, depthWrite: false })
   const r = reflected(),
     base = attribute('color', 'vec3')
   const angle = r.ray.y.add(positionGeometry.x.mul(0.183)).add(positionGeometry.z.mul(0.273))
@@ -72,12 +72,15 @@ export function glazed() {
   const trim = smoothstep(0.781, 0.802, pulse).mul(smoothstep(0.88, 0.91, pulse).oneMinus())
   const uv = vec2(positionGeometry.x.add(positionGeometry.z).mul(0.449), positionGeometry.y.mul(0.58))
   const drop = smoothstep(0.758, 0.83, texture(grain(), uv).r).mul(wetness)
-  mat.colorNode = base.mul(0.418)
+  mat.colorNode = base.mul(0.291)
+  // Face-on the cabin is legible through smoked glass. At grazing angles
+  // the curved outer skin primarily reflects the sky and street lights.
+  mat.opacityNode = r.fresnel.mul(0.37).add(0.46).add(wetness.mul(0.057)).clamp(0.45, 0.91)
   const film = smoothstep(1.413, 2.142, positionGeometry.y).mul(0.481).add(0.574)
   mat.emissiveNode = vec3(0.006, 0.012, 0.028)
     .add(
       r.env
-        .mul(r.fresnel.mul(0.429).add(0.178))
+        .mul(r.fresnel.mul(0.39).add(0.139))
         .mul(film)
         .mul(vec3(0.621, 0.916, 1.37))
     )
@@ -93,7 +96,7 @@ export function enamel() {
   const r = reflected(),
     base = attribute('color', 'vec3')
   const paint = smoothstep(0.047, 0.213, max(max(base.r, base.g), base.b))
-  const edge = r.fresnel.mul(0.237).add(0.035).add(wetness.mul(0.046))
+  const edge = r.fresnel.mul(0.348).add(0.061).add(wetness.mul(0.046))
   const clear = paint.mul(0.78).add(0.217)
   const pigment = base.mul(paint.mul(0.096).add(1.028))
   const uv = vec2(
@@ -102,8 +105,8 @@ export function enamel() {
   )
   const flecks = texture(grain(), uv.mul(0.216)).g
   mat.colorNode = pigment.mul(flecks.sub(0.5).mul(0.047).add(1))
-  mat.shininessNode = paint.mul(69).add(22)
-  mat.specularNode = vec3(0.113, 0.109, 0.103).mul(clear)
+  mat.shininessNode = paint.mul(98).add(29)
+  mat.specularNode = vec3(0.189, 0.177, 0.17).mul(clear)
   mat.emissiveNode = r.env
     .mul(clear.mul(edge))
     .add(pigment.mul(nightLight.mul(0.108).add(0.023)))

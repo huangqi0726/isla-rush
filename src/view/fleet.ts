@@ -1,4 +1,4 @@
-import { fleetWheel, type Panels, type WheelStyle } from './fleet-kit'
+import { type Panels } from './fleet-kit'
 import { iron, voyage } from './fleet-road'
 import { kestrel, pulse } from './fleet-special'
 
@@ -6,7 +6,6 @@ import { kestrel, pulse } from './fleet-special'
 // Lens positions and decals follow each car's bumper and door surfaces.
 type Style = Panels['size'] & {
   build: (panels: Panels) => void
-  wheels: WheelStyle
   badge: [x: number, y: number, z: number, size: number]
   plate: [y: number, z: number]
   front: [x: number, y: number, z: number]
@@ -16,7 +15,6 @@ type Style = Panels['size'] & {
 export const fleetShapes: Style[] = [
   {
     build: iron,
-    wheels: 'classic',
     width: 1.114,
     length: 2.335,
     wheelZ: 1.441,
@@ -38,7 +36,6 @@ export const fleetShapes: Style[] = [
   },
   {
     build: kestrel,
-    wheels: 'trail',
     width: 1.136,
     length: 2.132,
     wheelZ: 1.514,
@@ -60,7 +57,6 @@ export const fleetShapes: Style[] = [
   },
   {
     build: voyage,
-    wheels: 'touring',
     width: 1.075,
     length: 2.368,
     wheelZ: 1.464,
@@ -82,7 +78,6 @@ export const fleetShapes: Style[] = [
   },
   {
     build: pulse,
-    wheels: 'aero',
     width: 1.19,
     length: 2.355,
     wheelZ: 1.482,
@@ -106,5 +101,4 @@ export const fleetShapes: Style[] = [
 
 export function buildFleetBody(size: Style, panels: Omit<Panels, 'size'>) {
   size.build({ ...panels, size })
-  return fleetWheel(size.wheels, size.radius, panels.low)
 }

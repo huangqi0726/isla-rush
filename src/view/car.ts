@@ -1,5 +1,9 @@
+import { CoachKit, Windscreen, coachSkin } from './coachwork'
+import { drivingCabin } from './cabin'
+import { optics } from './optics'
 import { enamel, glazed } from './enamel'
-import { fox, tyreLetters } from './fox'
+import { fox } from './fox'
+import { wheelDetail, wheelGeometry, tyreScript } from './wheel-detail'
 import { buildFleetBody, fleetShapes } from './fleet'
 import type { BodySpec } from './fleet-kit'
 import * as T from 'three/webgpu'
@@ -8,82 +12,12 @@ import { type V3, TAU } from '../core/math'
 import { carSpecs, paints } from '../game/data'
 
 const black = '#17162b',
-  rubber = '#211d30',
   ink = '#29253b',
   rim = '#b4bfce',
   glass = '#1c2846',
   warm = '#fff1c5'
-const axle: V3 = [0, 0, Math.PI / 2],
-  longitudinal: V3 = [Math.PI / 2, 0, 0]
-const tau = TAU
+const longitudinal: V3 = [Math.PI / 2, 0, 0]
 const pos = (x: number, y: number, z: number): V3 => [x, y, z]
-
-function tyre(radius: number, num: number, low: boolean) {
-  const k = new Kit(),
-    w = num === 3 ? 0.477 : 0.426,
-    r = radius
-  k.tube(black, [0, 0, 0], r, r, w * 0.84, low ? 12 : 24, axle)
-  for (const dir of [-1, 1]) {
-    const face = dir * w * 0.477
-    k.tube(rubber, [dir * w * 0.45, 0, 0], r * 0.966, r * 0.966, 0.05, low ? 12 : 24, axle)
-    k.tube('#343040', [face, 0, 0], r * 0.83, r * 0.83, 0.043, 16, axle)
-    k.tube('#121522', [face + dir * 0.015, 0, 0], r * 0.74, r * 0.74, 0.047, 16, axle)
-    const r1 = num === 3 ? 0.718 : 0.661
-    k.tube(num === 1 ? warm : rim, [dir * w * 0.542, 0, 0], r * r1, r * r1, 0.04, 16, axle)
-    k.tube(ink, [dir * w * 0.574, 0, 0], r * r1 * 0.91, r * r1 * 0.91, 0.024, 16, axle)
-    if (!low) {
-      k.tube('#606072', [dir * w * 0.592, 0, 0], r * 0.408, r * 0.408, 0.015, 16, axle)
-      k.box('#f34b2f', [dir * w * 0.606, r * 0.026, -r * 0.341], [0.037, 0.16, 0.09])
-    }
-    const spokes = num === 1 ? 9 : num === 3 ? 7 : 5
-    for (let i = 0; i < spokes; i++) {
-      const t = (i * tau) / spokes,
-        d = r * r1 * 0.49
-      k.box(
-        num === 1 ? warm : num === 3 ? '#626071' : '#e6d9b7',
-        [dir * w * 0.62, Math.sin(t) * d, Math.cos(t) * d],
-        [0.045, num === 1 ? 0.046 : 0.067, r * r1 * 0.85],
-        [-t + 0.14, 0, 0]
-      )
-    }
-    if (!low)
-      for (let i = 0; i < 8; i++) {
-        const a = (i * TAU) / 8
-        k.tube(
-          rim,
-          [dir * w * 0.71, Math.sin(a) * r * 0.159, Math.cos(a) * r * 0.159],
-          0.012,
-          0.012,
-          0.028,
-          6,
-          axle
-        )
-        k.box(
-          '#544752',
-          [dir * w * 0.514, Math.sin(a) * r * 0.826, Math.cos(a) * r * 0.826],
-          [0.014, 0.083, 0.021],
-          [-a, 0, 0]
-        )
-      }
-    k.tube(ink, [dir * w * 0.671, 0, 0], r * 0.199, r * 0.199, 0.036, 10, axle)
-    k.tube('#ed9b3a', [dir * w * 0.709, 0, 0], r * 0.103, r * 0.103, 0.03, 8, axle)
-  }
-  if (!low) {
-    const count = 28
-    for (let j = 0; j < count; j++) {
-      const t = (j * tau) / count
-      for (const s of [-1, 1]) {
-        k.box(
-          j % 2 ? rubber : '#252233',
-          [w * 0.246 * s, (r - 0.003) * Math.sin(t), (r - 0.003) * Math.cos(t)],
-          [w * 0.49, 0.062, 0.021],
-          [-t, 0, s * 0.21]
-        )
-      }
-    }
-  }
-  return k.geometry()
-}
 
 function rearPlate(num: number) {
   return canvasMap(256, 76, ctx => {
@@ -171,6 +105,7 @@ const shapes: BodySpec[] = [
     frontPillar: -1.706,
   },
 ]
+export const vehicleDimensions: readonly BodySpec[] = [...shapes, ...fleetShapes]
 /** Hand-built longitudinal sections keep the arches, sill, canopy and rear panel distinct. */
 function shell(
   k: Kit,
@@ -235,15 +170,18 @@ function shell(
     section(l - 0.2, w, b + 0.02, bottom + 0.018, b - 0.169),
     section(l, w * 0.943, b, bottom + 0.064, b - 0.182),
   ]
-  for (let i = 1; i < slices.length; i++) {
-    const a = slices[i - 1],
-      b = slices[i]
-    for (let j = 0; j < a.length; j++) {
-      const j1 = (j + 1) % a.length
-      const tone = [dark, side, c, accent, c, accent, c, side, dark, black][j]
-      k.quad(a[j], a[j1], b[j1], b[j], tone)
+  const colours = [dark, side, c, accent, c, accent, c, side, dark, black]
+  if (!low) coachSkin(k, slices, colours)
+  else
+    for (let i = 1; i < slices.length; i++) {
+      const a = slices[i - 1],
+        b = slices[i]
+      for (let j = 0; j < a.length; j++) {
+        const j1 = (j + 1) % a.length
+        const tone = colours[j]
+        k.quad(a[j], a[j1], b[j1], b[j], tone)
+      }
     }
-  }
   k.box(c, [0, (b + bottom) / 2 + 0.024, l - 0.056], [w * 1.75, b - bottom - 0.065, 0.116])
   k.box(c, [0, (f + bottom) / 2 + 0.025, -l + 0.06], [w * 1.68, f - bottom - 0.073, 0.126])
   // Glazing sits behind a painted cage. Reflections are two-tone glass facets.
@@ -288,11 +226,12 @@ function shell(
     // Fenders and separate cutouts make the wheels readable against the warm body.
     for (const zz of [z, -z]) {
       const trim = r + 0.138
-      for (let i = 0; i < 8; i++) {
+      const sections = low ? 8 : 28
+      for (let i = 0; i < sections; i++) {
         const polygon = (angle: number, rad: number, width: number) =>
           pos(signX * width, r + Math.sin(angle) * rad, zz + Math.cos(angle) * rad)
-        const t = (i * Math.PI) / 8,
-          t2 = ((i + 1) * Math.PI) / 8
+        const t = (i * Math.PI) / sections,
+          t2 = ((i + 1) * Math.PI) / sections
         k.quad(
           polygon(t, trim, w + 0.035),
           polygon(t2, trim, w + 0.035),
@@ -533,18 +472,18 @@ export class Vehicle {
     public paint = paints[0],
     public low = false
   ) {
-    const k = new Kit(),
-      lights = new Kit(),
-      brakes = new Kit()
+    const build = low ? Kit : CoachKit
+    const k = new build(),
+      lights = new build(),
+      brakes = new build()
     const style = fleetShapes[model - shapes.length]
-    this.shape = style ?? shapes[model]
+    this.shape = vehicleDimensions[model]
     const { length: l, width: w, wheelZ: z, radius: r } = this.shape
-    const windows = new Kit()
-    let wheel: T.BufferGeometry
-    if (style) wheel = buildFleetBody(style, { body: k, glass: windows, headlights: lights, brakes, paint, low })
-    else if (model === 2) wheel = fox(k, windows, lights, brakes, this.body, paint, low)
+    const windows = low ? new Kit() : new Windscreen()
+    const wheel = wheelGeometry(model, r, low)
+    if (style) buildFleetBody(style, { body: k, glass: windows, headlights: lights, brakes, paint, low })
+    else if (model === 2) fox(k, windows, lights, brakes, this.body, paint, low)
     else {
-      wheel = tyre(r, model, low)
       shell(k, windows, lights, brakes, this.body, model, paint, low)
     }
     if (style && !low) {
@@ -574,24 +513,41 @@ export class Vehicle {
         })
       : enamel()
     this.body.add(windows.mesh(low ? paintMat : glazed(), false))
+    if (!low) {
+      optics(model, this.shape, k, lights, brakes)
+      const cabin = drivingCabin(model, this.shape, paint)
+      this.body.add(
+        cabin.mesh(
+          new T.MeshPhongMaterial({ vertexColors: true, side: T.DoubleSide, shininess: 16, specular: 0x292431 }),
+          false
+        )
+      )
+    }
     const bright = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(2.195, 1.426, 1.066) })
     this.body.add(k.mesh(paintMat), lights.mesh(bright, false), brakes.mesh(this.brakeMat, false))
     this.root.add(this.body)
+    const wheelMat = new T.MeshPhongMaterial({
+      vertexColors: true,
+      side: T.DoubleSide,
+      shininess: 37,
+      specular: new T.Color(0.064, 0.061, 0.07),
+    })
+    const detail = low ? undefined : wheelDetail(model, r)
     for (const dir of [-1, 1])
       for (const side of [-1, 1]) {
         const sus = new T.Group()
-        const tyre = new T.Mesh(
-          wheel,
-          new T.MeshPhongMaterial({ vertexColors: true, shininess: 12, specular: new T.Color(0.033, 0.029, 0.034) })
-        )
-        if (model === 2 && !low) {
-          const label = sign(tyreLetters(), [side * 0.317, 0, 0], 1.249, 1.249, side * Math.PI * 0.5)
-          tyre.add(label)
+        const tyre = new T.Mesh(wheel, wheelMat)
+        tyre.rotation.y = side < 0 ? Math.PI : 0
+        sus.add(tyre)
+        if (detail) {
+          const brake = new T.Mesh(detail.brake, wheelMat)
+          brake.rotation.y = tyre.rotation.y
+          sus.add(brake)
+          tyre.add(tyreScript(model, r, detail.width))
         }
         tyre.castShadow = true
         tyre.receiveShadow = true
         sus.position.set(side * (w - 0.081), r, dir * z)
-        sus.add(tyre)
         this.root.add(sus)
         this.wheels.push(sus)
       }
@@ -639,7 +595,7 @@ export class Vehicle {
     const mats = new Set<T.Material>()
     this.root.traverse(obj => {
       if (obj instanceof T.Mesh || obj instanceof T.Sprite) {
-        if (obj instanceof T.Mesh) obj.geometry.dispose()
+        if (obj instanceof T.Mesh && !obj.geometry.userData.sharedWheel) obj.geometry.dispose()
         if (obj.material !== unlit && obj.material !== undefined && !Array.isArray(obj.material))
           mats.add(obj.material)
       }

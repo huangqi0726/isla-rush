@@ -14,61 +14,7 @@ const axis: V3 = [0, 0, Math.PI * 0.5],
   nose: V3 = [Math.PI * 0.5, 0, 0]
 const zWheel = 1.53
 
-function wheels(low: boolean) {
-  const k = new Kit()
-  k.tube(black, [0, 0, 0], 0.594, 0.594, 0.514, 20, axis)
-  const count = low ? 15 : 22
-  for (let i = 0; i < count; i++) {
-    const t = (i / count) * TAU
-    for (const s of [-1, 1]) {
-      k.box(
-        '#231d2b',
-        [s * 0.137, Math.sin(t) * 0.599, Math.cos(t) * 0.599],
-        [0.292, low ? 0.181 : 0.134, 0.073],
-        [-t, 0, -s * 0.25]
-      )
-      if (!low)
-        k.box(
-          '#2a212e',
-          [s * 0.254, Math.sin(t + 0.04) * 0.556, Math.cos(t + 0.04) * 0.556],
-          [0.103, 0.09, 0.108],
-          [-t - 0.04, 0, -s * 0.14]
-        )
-    }
-  }
-  for (const s of [-1, 1]) {
-    const disk = (x: number, r: number, c: Paint, depth = 0.029, segments = 20) =>
-      k.tube(c, [s * x, 0, 0], r, r, depth, segments, axis)
-    disk(0.247, 0.547, '#221a29', 0.064)
-    disk(0.281, 0.478, '#332633')
-    disk(0.292, 0.411, black)
-    disk(0.307, 0.361, '#895347')
-    disk(0.315, 0.337, '#ed8243')
-    disk(0.329, 0.307, '#5c3f41')
-    disk(0.341, 0.271, liner)
-    disk(0.366, 0.134, '#6b4950', 0.064, 10)
-    disk(0.413, 0.097, black, 0.074, 10)
-    disk(0.457, 0.058, '#f39740', 0.021, 8)
-    for (let i = 0; i < 8; i++) {
-      const t = (i / 8) * TAU
-      k.box(
-        '#ab6446',
-        [s * 0.363, Math.sin(t) * 0.208, Math.cos(t) * 0.208],
-        [0.057, 0.072, 0.146],
-        [-t + 0.16, 0, 0]
-      )
-      if (!low) {
-        k.tube(bolt, [s * 0.407, Math.sin(t) * 0.119, Math.cos(t) * 0.119], 0.014, 0.014, 0.026, 6, axis)
-        for (const a of [t, t + 0.39])
-          k.tube(bolt, [s * 0.346, Math.sin(a) * 0.32, Math.cos(a) * 0.32], 0.013, 0.013, 0.028, 5, axis)
-        k.box('#4b3841', [s * 0.302, Math.sin(t) * 0.444, Math.cos(t) * 0.444], [0.012, 0.173, 0.022], [-t, 0, 0])
-      }
-    }
-  }
-  return k.geometry()
-}
-
-let emblem: T.Texture, tag: T.Texture, badge: T.Texture, tyreLabel: T.Texture, tail: T.Texture
+let emblem: T.Texture, tag: T.Texture, badge: T.Texture, tail: T.Texture
 function hardware(k: Kit, lamps: Kit, brakes: Kit, group: T.Group, paint: Paint) {
   const chrome = '#bdc9d2',
     gold = '#ed9935',
@@ -183,32 +129,6 @@ function hardware(k: Kit, lamps: Kit, brakes: Kit, group: T.Group, paint: Paint)
   for (const s of [-1, 1]) group.add(sign(badge, [s * 1.033, 1.081, 0.396], 0.255, 0.112, s * Math.PI * 0.5))
 }
 const inkBlack = '#1c1624'
-export function tyreLetters() {
-  tyreLabel ??= canvasMap(512, 512, c => {
-    c.textAlign = 'center'
-    c.textBaseline = 'middle'
-    c.fillStyle = '#f6e0b1'
-    c.font = '900 26px sans-serif'
-    c.translate(256, 256)
-    for (const [n, word] of ['RUSH   TRAIL', 'ALL TERRAIN'].entries()) {
-      for (let j = 0; j < word.length; j++) {
-        c.save()
-        c.rotate((j - word.length * 0.5) * 0.104 + n * Math.PI)
-        c.fillText(word[j], 0, -191)
-        c.restore()
-      }
-    }
-    for (const f of [-1, 1])
-      for (let j = 0; j < 3; j++) {
-        c.save()
-        c.rotate(f * 1.571 + 0.077 * (j - 1))
-        c.fillStyle = '#ea9f59'
-        c.fillRect(-4, -199, 8, 18)
-        c.restore()
-      }
-  })
-  return tyreLabel
-}
 function stickers(group: T.Group) {
   emblem ??= canvasMap(384, 290, c => {
     c.beginPath()
@@ -446,5 +366,4 @@ export function fox(k: Kit, windows: Kit, lights: Kit, brakes: Kit, group: T.Gro
       group.add(tail)
     }
   }
-  return wheels(low)
 }
