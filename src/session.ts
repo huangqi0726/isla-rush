@@ -150,7 +150,7 @@ export class Session {
       if (name) {
         event.preventDefault()
         this.act(name)
-        button?.blur()
+        if (event.detail > 0 || !button?.closest('.garage-card')) button?.blur()
       } else if (event.target === this.hud.overlay && sim.panel !== 'results') sim.back()
     })
     window.addEventListener('resize', () => {
@@ -296,10 +296,9 @@ export class Session {
         sim.setWaypoint(outposts[n], adventures[n].name)
         break
       case 'charm':
-        if (canEquip(sim.save, n)) {
-          sim.save.charm = n
-          pan.garage()
-        }
+        if (!canEquip(sim.save, n) || n === sim.save.charm) return
+        sim.save.charm = n
+        pan.syncGarage()
         break
       case 'continueTrip': {
         if (sim.intro && !sim.panel) {
@@ -446,12 +445,14 @@ export class Session {
         if (sim.race) sim.startRace((races.indexOf(sim.race) + 1) % races.length)
         break
       case 'car':
-        sim.swapCar(n)
-        pan.garage()
-        break
+        if (!sim.swapCar(n)) return
+        pan.syncGarage()
+        this.lastPaint = 0
+        return // swapCar already persisted the selection.
       case 'paint':
+        if (sim.save.paints[sim.save.model] === n) return
         sim.save.paints[sim.save.model] = n
-        pan.garage()
+        pan.syncGarage()
         break
       case 'camera':
         p.camera = (p.camera + 1) % 4

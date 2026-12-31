@@ -540,13 +540,14 @@ export class Simulation {
     } else this.notify('已回到赛道', '', 1.1)
   }
   swapCar(model: number) {
-    if (!unlocked(this.save, model)) return
+    if (model === this.save.model || !unlocked(this.save, model)) return false
     this.save.model = model
     this.car = driver(this.car)
     resolveObstacles(this.car, this.map, model)
     this.car = driver(this.car)
     this.clearMoment()
     this.persist()
+    return true
   }
   private addXP(n: number) {
     const locked = !unlocked(this.save, 3)

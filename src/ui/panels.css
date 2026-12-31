@@ -536,6 +536,9 @@
 .colors button .i {
   filter: drop-shadow(0 1px 0 #fff4dd8f);
 }
+.colors button:not(.selected) .i {
+  visibility: hidden;
+}
 .cars {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -419,6 +419,7 @@ export class Actors {
       this.keepsakes.detach()
       this.player.dispose()
       this.player = new Vehicle(c, p)
+      this.last = d.wheel
       this.scene.add(this.player.root)
     }
     const car = this.player

@@ -106,7 +106,8 @@ export class CameraRig {
     let ahead = toy ? 3.86 + speed * 3.556 : low ? 2.317 + speed * 2.087 : 4.123 + speed * 1.823
     let fov = (toy ? 38 : low ? 55 : 52) + speed * (toy ? 3 : 8) + this.boost * 5.3
     let h = this.yaw
-    const truck = sim.spec.clearance >= 0.25
+    // Use one framing and obstruction probe for the entire garage roster.
+    const truck = isGarage || sim.spec.clearance >= 0.25
     let focus = truck ? 1.032 : 0.857
     let side = 0
     if (start < 1) {

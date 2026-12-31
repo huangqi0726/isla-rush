@@ -65,6 +65,30 @@ for (const [mode, name] of modes.entries()) {
     assert.ok(negative && forward)
   })
 }
+test('swapping between high and low cars preserves gallery framing and repeated selection is inert', () => {
+  const { lens, input, measure } = view(0)
+  const xp = sim.save.xp
+  sim.save.xp = 8000
+  sim.open('garage')
+  input.orbit = 0.24
+  input.elevation = 0.06
+  measure()
+  const position = lens.position.clone()
+  const orientation = lens.quaternion.clone()
+  for (const model of [4, 5, 6, 7, 0, 1, 3, 2]) {
+    assert.ok(sim.swapCar(model))
+    measure()
+    assert.ok(lens.position.distanceTo(position) < 0.001, carSpecs[model].name)
+    assert.ok(lens.quaternion.angleTo(orientation) < 0.001)
+    const car = sim.car,
+      cut = sim.cameraCut
+    assert.equal(sim.swapCar(model), false)
+    assert.equal(sim.car, car)
+    assert.equal(sim.cameraCut, cut)
+  }
+  sim.save.xp = xp
+  sim.open(null)
+})
 test('releasing a manual rear view on a steep climb restores the forward boom immediately', () => {
   for (const mode of modes.keys()) {
     const { lens, measure, input } = view(mode)
