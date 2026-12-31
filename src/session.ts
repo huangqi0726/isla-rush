@@ -211,11 +211,16 @@ export class Session {
     const s = this.sim,
       pan = s.panel
     if (code === 'Escape' || code === 'KeyP') {
-      s.back()
+      if (pan === 'diary' && this.hud.overlay.querySelector('.return-note')) this.act('pages')
+      else s.back()
       return
     }
     if (pan === 'fishing') {
       if (code === 'Space' || code === 'Enter' || code === 'KeyE') this.act('fish')
+      return
+    }
+    if (pan === 'chat' && code === 'KeyN') {
+      this.act('page-' + s.speaker)
       return
     }
     if (pan === 'chat' && (code === 'KeyE' || code === 'Enter')) {
@@ -263,6 +268,10 @@ export class Session {
         this.act('pose')
         return
       }
+      if (pan === 'diary' && (code === 'Enter' || code === 'KeyE')) {
+        this.act(this.panels.followChapter())
+        return
+      }
       if (pan === 'diary' && code.startsWith('Arrow')) {
         const dir = code === 'ArrowRight' || code === 'ArrowDown' ? 1 : -1
         this.panels.diaryPage((this.panels.diaryIndex + dir + REGIONS.length) % REGIONS.length)
@@ -283,6 +292,13 @@ export class Session {
       if (pan === 'garage' && (code === 'ArrowLeft' || code === 'ArrowRight')) {
         this.act('car-' + nextCarModel(s.save, code === 'ArrowRight' ? 1 : -1))
         return
+      }
+      if (code === 'Enter' && pan === 'map' && s.prevPanel === 'diary' && !this.hud.atlas.overview) {
+        const choice = this.hud.overlay.querySelector<HTMLButtonElement>('.map-actions .primary')
+        if (choice) {
+          choice.click()
+          return
+        }
       }
       if (code === 'Enter') {
         const action =

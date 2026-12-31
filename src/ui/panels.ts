@@ -89,6 +89,20 @@ export class Panels {
   letter() {
     if (this.sim.panel === 'diary' && hasReturnLetter(this.sim.save)) this.el.innerHTML = reply()
   }
+  followChapter() {
+    if (this.el.querySelector('.return-note')) return 'pages'
+    const s = this.sim.save,
+      id = this.diaryIndex
+    if (hasReturnLetter(s)) return 'reply'
+    if (s.errand?.region === id) return 'resumeJob'
+    if (!s.favors[id]) return 'meetpage-' + id
+    if (!s.photos[id]) return 'shotpage-' + id
+    for (let next = 1; next < REGIONS.length; next++) {
+      const i = (id + next) % REGIONS.length
+      if (!s.favors[i] || !s.photos[i]) return 'page-' + i
+    }
+    return 'back'
+  }
   diaryPage(i = regionAt(this.sim.car.x, this.sim.car.z)) {
     this.diaryIndex = i
     if (this.sim.panel !== 'diary') this.sim.open('diary', this.sim.panel)
