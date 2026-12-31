@@ -378,7 +378,10 @@ export class Panels {
             : shortcut('travel', '正向助跑', km(planStunt(stunt).approachPath.length), true) +
               shortcut('reverse', '反向助跑', km(planStunt(stunt, -1).approachPath.length))
           : btn('travel', 'boost', '快速前往', 'action primary')
-    selected.innerHTML = `<div class="info"><div><b>${r?.name ?? text}</b><small>${pb}</small></div><p>${r?.solo && s.ghost ? '青色影子会重现你的最快一趟，过检查点可见时间差。' : (r?.description ?? label)}</p></div>
+    const changeCar = r
+      ? `<button type="button" class="race-car" data-act="garage" title="赛前换车" aria-label="赛前换车，当前${sim.spec.name}">${icon('garage')}${sim.spec.name}${icon('right')}</button>`
+      : ''
+    selected.innerHTML = `<div class="info"><div><b>${r?.name ?? text}</b><small>${pb}</small>${changeCar}</div><p>${r?.solo && s.ghost ? '青色影子会重现你的最快一趟，过检查点可见时间差。' : (r?.description ?? label)}</p></div>
     <div class="duo map-actions">${navButton}${actions}</div>`
   }
   travel(nav: boolean, alternative = false) {
@@ -421,21 +424,59 @@ export class Panels {
     const s = this.sim.save,
       m = s.model,
       car = carSpecs[m]
+    const available = carSpecs.filter((_, i) => unlocked(s, i)).length
+    const tab = this.el.querySelector<HTMLElement>('.garage-card')?.dataset.tab ?? 'models'
+    const focus = document.activeElement
+    const previous =
+      focus instanceof HTMLButtonElement && this.el.contains(focus) && focus.matches(':focus-visible')
+        ? focus.dataset.act
+        : null
     const stat = (txt: string, f: number) =>
       '<div class="car-rating"><span>' +
       txt +
       '</span><i><b style="width:' +
       Math.min(100, f * 100) +
       '%"></b></i></div>'
-    this.el.innerHTML = `<div class="card garage-card">${title('我的车库', 'GARAGE')}
-      <div class="car-current"><small>${car.tag}  ·  ${car.title}</small><h3>${car.name}</h3></div>
-      <div class="car-stats">${stat('极速', car.speed / 74)}${stat('加速', car.power / 15.2)}${stat('操控', car.grip * 0.84)}${stat('越野', car.trail)}</div>
-      <div class="colors">${paints.map((c, i) => '<button data-act="paint-' + i + '" aria-label="漆色 ' + (i + 1) + '" style="--color:' + c + '" class="' + (s.paints[m] === i ? 'selected' : '') + '">' + (s.paints[m] === i ? icon('check') : '') + '</button>').join('')}</div>
-      ${keepsakes(this.sim)}
-      <div class="cars">${carSpecs.map((c, i) => `<button class="${i === m ? 'selected' : ''}" data-act="car-${i}" ${unlocked(s, i) ? '' : 'disabled'}>${unlocked(s, i) ? '<i style="--color:' + paints[s.paints[i]] + '"></i>' : icon('lock')} ${c.name}</button>`).join('')}</div>
-      ${unlocked(s, 3) ? '' : '<div class="unlock">集齐 6 颗赛事星或 8,000 XP 解锁凌光 X<br>' + starCount(s.medals) + ' / 6 ★　' + s.xp.toLocaleString() + ' / 8,000 XP</div>'}
-      ${btn('drive', 'play', '驾驶这辆车', 'action primary wide')}
-    </div><div class="orbit-hint">拖动旋转 · 滚轮缩放</div>`
+    const models = carSpecs.map((c, i) => {
+      const open = unlocked(s, i)
+      const swatch = open ? '<i style="--color:' + paints[s.paints[i]] + '"></i>' : icon('lock')
+      return `<button type="button" data-act="car-${i}" class="${i === m ? 'selected' : ''}" aria-pressed="${i === m}"
+        title="${c.name} · ${c.tag}" ${open ? '' : 'disabled aria-describedby="car-unlock"'}>${swatch}${c.name}</button>`
+    })
+    this.el.innerHTML = `<div class="card garage-card" data-tab="${tab}">
+      <header><div><small>GARAGE　/　可驾驶 ${available} / ${carSpecs.length}</small><h2>我的车库</h2></div>
+        <div class="garage-tabs" role="group" aria-label="我的车库">
+          <button type="button" data-page="models" aria-pressed="${tab === 'models'}">车型 ${available}/${carSpecs.length}</button>
+          <button type="button" data-page="finish" aria-pressed="${tab === 'finish'}">漆色与装饰</button>
+        </div>${ctl('back', 'close', '返回 Esc', 'dot close')}</header>
+      <div class="car-current" aria-live="polite">
+        <div><h3>${car.name}</h3><small>${car.tag} · ${car.title}</small></div>
+        <span title="无氮气时的公路极速"><b>${Math.round(car.speed * 3.6)}</b> km/h</span>
+      </div>
+      <div class="car-stats">${stat('极速', car.speed / 74)}${stat('加速', car.power / 15.2)}${stat('操控', car.grip * 0.84)}${stat('越野', car.trail / 1.04)}</div>
+      <div class="garage-models">
+        <div class="cars" role="group" aria-label="选择车型">${models.join('')}</div>
+        ${unlocked(s, 3) ? '' : `<div id="car-unlock" class="unlock">${icon('lock')} 凌光 X　${starCount(s.medals)}/6 ★ 或 ${s.xp.toLocaleString()}/8,000 XP 解锁</div>`}
+      </div>
+      <div class="garage-finish">
+        <div class="colors" role="group" aria-label="选择车漆">${paints.map((c, i) => `<button type="button" data-act="paint-${i}" aria-label="漆色 ${i + 1}" aria-pressed="${s.paints[m] === i}" style="--color:${c}" class="${s.paints[m] === i ? 'selected' : ''}">${s.paints[m] === i ? icon('check') : ''}</button>`).join('')}</div>
+        ${keepsakes(this.sim)}
+      </div>
+      ${this.sim.prevPanel === 'map' ? btn('back', 'check', '确认并返回赛事', 'action primary wide') : btn('drive', 'play', '驾驶这辆车', 'action primary wide')}
+    </div><div class="orbit-hint">← → 换车　·　拖动旋转　·　滚轮缩放</div>`
+    const card = this.el.querySelector<HTMLElement>('.garage-card')!
+    const tabs = card.querySelectorAll<HTMLButtonElement>('[data-page]')
+    for (const button of tabs)
+      button.onclick = () => {
+        card.dataset.tab = button.dataset.page!
+        for (const item of tabs) item.setAttribute('aria-pressed', String(item === button))
+      }
+    // Keep the active option reachable after the panel is rebuilt by a paint,
+    // accessory or gamepad selection, without stealing focus from pointer users.
+    if (previous) {
+      const active = previous.startsWith('car-') ? 'car-' + m : previous
+      card.querySelector<HTMLButtonElement>(`[data-act="${active}"]`)?.focus({ preventScroll: true })
+    }
   }
   pause() {
     const r = this.sim.inEvent,
