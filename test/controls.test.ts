@@ -1,6 +1,8 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { wildPlaces } from '../src/core/backcountry'
+import { runSpeed, walkSpeed } from '../src/core/gait'
+import { roadById } from '../src/core/roads'
 import { gateways, races } from '../src/game/data'
 import { neutral } from '../src/game/drive'
 import { Controls, drivingAction, drivingHint, padShortcut, resultAction } from '../src/game/input'
@@ -42,6 +44,178 @@ function controls(t: TestContext) {
   }
   return { c: new Controls(new Surface() as unknown as HTMLCanvasElement), pad, doc, win }
 }
+
+// Use the event clock rather than real sleeps to cover both tap boundaries.
+function key(win: EventTarget, code: string, time: number, up = false, repeat = false) {
+  const e = Object.assign(new Event(up ? 'keyup' : 'keydown'), { code, repeat })
+  Object.defineProperty(e, 'timeStamp', { value: time })
+  win.dispatchEvent(e)
+}
+
+test('double-tap and hold either forward key on foot, release it to stop running', t => {
+  const { c, win } = controls(t)
+  c.onFoot = () => true
+  for (const code of ['KeyW', 'ArrowUp']) {
+    key(win, code, 0)
+    assert.deepEqual(c.poll(), { ...neutral(), throttle: 1 })
+    key(win, code, 92, true)
+    assert.deepEqual(c.poll(), neutral())
+    key(win, code, 203)
+    key(win, code, 270, false, true)
+    key(win, 'KeyA', 452)
+    for (let i = 0; i < 60; i++) assert.deepEqual(c.poll(), { ...neutral(), throttle: 1, steer: -1, boost: true })
+    key(win, code, 1400, true)
+    assert.deepEqual(c.poll(), { ...neutral(), steer: -1 })
+    key(win, 'KeyA', 1410, true)
+    key(win, code, 1431)
+    assert.deepEqual(c.poll(), { ...neutral(), throttle: 1 })
+    c.clear()
+  }
+})
+
+test('key repeats, ordinary held walks, mixed taps and interrupted taps never latch a sprint', t => {
+  const { c, win, doc } = controls(t)
+  let walking = true
+  c.onFoot = () => walking
+  key(win, 'KeyW', 0)
+  key(win, 'KeyW', 92, false, true)
+  key(win, 'KeyW', 157)
+  assert.equal(c.poll().boost, false)
+  for (const [release, next] of [
+    [457, 490],
+    [58, 451],
+    [202, 382],
+  ]) {
+    c.clear()
+    key(win, 'KeyW', 0)
+    key(win, 'KeyW', release, true)
+    key(win, 'KeyW', next)
+    assert.equal(c.poll().boost, false)
+  }
+  for (const stop of ['ArrowUp', 'KeyS', 'clear', 'door', 'blur', 'menu', 'hidden']) {
+    c.clear()
+    key(win, 'KeyW', 0)
+    key(win, 'KeyW', 64, true)
+    if (stop === 'door') c.changeVehicleMode()
+    else if (stop === 'blur') win.dispatchEvent(new Event('blur'))
+    else if (stop === 'menu') {
+      walking = false
+      c.poll()
+      walking = true
+    } else if (stop === 'hidden') {
+      Object.assign(doc, { hidden: true })
+      doc.dispatchEvent(new Event('visibilitychange'))
+      Object.assign(doc, { hidden: false })
+    } else if (stop === 'clear') c.clear()
+    else {
+      key(win, stop, 78)
+      key(win, stop, 112, true)
+    }
+    key(win, 'KeyW', 160)
+    assert.equal(c.poll().boost, false, stop)
+  }
+  walking = false
+  for (const code of ['KeyW', 'ArrowUp']) {
+    c.clear()
+    key(win, code, 0)
+    key(win, code, 70, true)
+    key(win, code, 144)
+    assert.deepEqual(c.poll(), { ...neutral(), throttle: 1 })
+  }
+})
+
+test('both Shift keys and gamepad A retain the hold-to-run path independently of the movement direction', t => {
+  const { c, win, pad } = controls(t)
+  c.onFoot = () => true
+  key(win, 'KeyD', 0)
+  for (const code of ['ShiftLeft', 'ShiftRight']) {
+    key(win, code, 38)
+    assert.deepEqual(c.poll(), { ...neutral(), steer: 1, boost: true })
+    key(win, code, 71, true)
+    assert.deepEqual(c.poll(), { ...neutral(), steer: 1 })
+  }
+  key(win, 'KeyD', 95, true)
+  pad.axes[1] = -1
+  pad.buttons[0].value = 1
+  assert.deepEqual(c.poll(), { ...neutral(), throttle: 1, boost: true })
+  pad.buttons[0].value = 0
+  assert.deepEqual(c.poll(), { ...neutral(), throttle: 1 })
+})
+
+test('touch toggles running on foot while steering independently and still holds nitro in a car', t => {
+  const { c, win, doc } = controls(t)
+  let walking = true
+  c.onFoot = () => walking
+  const press = (id: number, hold: string) => {
+    doc.dataset.hold = hold
+    doc.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch', pointerId: id }))
+  }
+  const release = (id: number, cancel = false) =>
+    win.dispatchEvent(Object.assign(new Event(cancel ? 'pointercancel' : 'pointerup'), { pointerId: id }))
+  press(1, 'KeyW')
+  press(2, 'ShiftLeft')
+  assert.equal(c.poll().boost, true)
+  release(2, true)
+  assert.equal(c.poll().boost, false)
+  press(3, 'ShiftLeft')
+  release(3)
+  assert.equal(c.runLatched, true)
+  assert.deepEqual(c.poll(), { ...neutral(), throttle: 1, boost: true })
+  press(4, 'KeyA')
+  assert.deepEqual(c.poll(), { ...neutral(), throttle: 1, boost: true, steer: -1 })
+  release(1)
+  release(4)
+  press(5, 'KeyW')
+  assert.equal(c.poll().boost, true)
+  press(6, 'ShiftLeft')
+  release(6)
+  assert.equal(c.runLatched, false)
+  assert.deepEqual(c.poll(), { ...neutral(), throttle: 1 })
+  press(7, 'ShiftLeft')
+  release(7)
+  c.changeVehicleMode()
+  walking = false
+  assert.equal(c.runLatched, false)
+  assert.deepEqual(c.poll(), neutral())
+  press(8, 'ShiftLeft')
+  assert.equal(c.poll().boost, true)
+  release(8)
+  assert.deepEqual(c.poll(), neutral())
+})
+
+test('switching devices, pausing or blurring drops the run toggle and its pending gesture', t => {
+  const { c, win, doc, pad } = controls(t)
+  c.onFoot = () => true
+  doc.dataset.hold = 'ShiftLeft'
+  const press = () =>
+    doc.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch', pointerId: 2 }))
+  const up = () => win.dispatchEvent(Object.assign(new Event('pointerup'), { pointerId: 2 }))
+  press()
+  c.clear()
+  up()
+  assert.deepEqual(c.poll(), neutral())
+  press()
+  up()
+  key(win, 'KeyW', 220)
+  assert.deepEqual(c.poll(), { ...neutral(), throttle: 1 })
+  assert.equal(c.runLatched, false)
+  c.clear()
+  press()
+  up()
+  pad.axes[1] = -1
+  assert.deepEqual(c.poll(), { ...neutral(), throttle: 1 })
+  assert.equal(c.runLatched, false)
+  pad.axes[1] = 0
+  press()
+  up()
+  win.dispatchEvent(new Event('blur'))
+  assert.equal(c.runLatched, false)
+  assert.deepEqual(c.poll(), neutral())
+  const message = '移动时按住 Shift 奔跑'
+  assert.equal(drivingHint(message, 'keyboard'), message)
+  assert.equal(drivingHint(message, 'gamepad'), '移动时按住 A 奔跑')
+  assert.equal(drivingHint(message, 'touch'), '移动时点「奔跑」切换')
+})
 
 test('Held A and B never confirm or close the results screen until released and pressed again', t => {
   const { c, pad } = controls(t)
@@ -113,6 +287,39 @@ test('Touch steering and throttle release independently and return to pad mode o
 
 const map = new Simulation().map
 const fresh = () => new Simulation(undefined, map)
+
+test('the same walker goes from walking to running and back without carrying sprint into the car', t => {
+  const s = fresh()
+  s.locals = []
+  s.teleport(roadById.Da.pose(0.5))
+  assert.ok(s.toggleWalk())
+  const { c, win } = controls(t)
+  c.onFoot = () => !!s.walker && s.driving
+  const advance = (n: number) => {
+    for (let i = 0; i < n; i++) s.tick(c.poll(0.01))
+  }
+  key(win, 'KeyW', 0)
+  advance(64)
+  assert.ok(!s.walker?.boosting && Math.abs(s.car.speed - walkSpeed) < 0.02)
+  key(win, 'ShiftRight', 640)
+  advance(84)
+  assert.ok(s.walker?.boosting && Math.abs(s.car.speed - runSpeed) < 0.02)
+  key(win, 'ShiftRight', 1480, true)
+  advance(64)
+  assert.ok(!s.walker?.boosting && Math.abs(s.car.speed - walkSpeed) < 0.02)
+  key(win, 'KeyW', 2120, true)
+  key(win, 'KeyW', 2371)
+  key(win, 'KeyW', 2423, true)
+  key(win, 'KeyW', 2498)
+  advance(84)
+  assert.ok(s.walker?.boosting && Math.abs(s.car.speed - runSpeed) < 0.02)
+  s.reset()
+  c.changeVehicleMode()
+  advance(25)
+  assert.ok(!s.walker)
+  assert.equal(s.car.speed, 0)
+  assert.equal(s.car.nitro, 1)
+})
 
 test('Keyboard, touch and RB all use the same nearby card, speed threshold and route priority', () => {
   const s = fresh()

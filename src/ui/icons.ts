@@ -1,5 +1,6 @@
 const paths: Record<string, string> = {
   walk: '<circle cx="14" cy="4" r="2"/><path d="m5 13 2-4 5-2 3 5 4 1m-7-6-2 8-5 6m5-7 5 3 1 5"/>',
+  run: '<circle cx="16" cy="4" r="2" fill="currentColor" stroke="none"/><path d="m6 10 3-3 5 1 3 4 4-2m-7-2-4 6 5 2 2 5m-7-7-3 4H2M2 5h4M2 13h3"/>',
   jump: '<path d="M4 19h16M12 16V3m-5 5 5-5 5 5"/>',
   letter: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="m3 7 9 6 9-6m-18 11 6-7m12 7-6-7"/>',
   portrait:

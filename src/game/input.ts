@@ -57,6 +57,7 @@ export function drivingHint(text: string, mode: ControlMode) {
   const pad = mode === 'gamepad'
   return text
     .replace('按 Enter 结算', pad ? '按 RB 结算' : '点「收下金币」结算')
+    .replace(/按住 Shift (?:奔跑|跑步)/, pad ? '按住 A 奔跑' : '点「奔跑」切换')
     .replace('R 复位', pad ? 'X 复位' : '点按复位')
     .replace('Z 倒带', pad ? 'LB 倒带' : '按住倒带')
 }
@@ -89,6 +90,12 @@ export class Controls {
   private heldBrake = false
   private heldStick = false
   private transitions = 0
+  private forwardTap?: { key: string; pressed: number; released?: number }
+  private runKey?: string
+  private touchRun = false
+  get runLatched() {
+    return this.touchRun
+  }
   touch = new Map<number, string>()
   private fingers = new Map<number, { x: number; y: number }>()
   private coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer:coarse)').matches
@@ -151,6 +158,30 @@ export class Controls {
       if (e.repeat) return
       this.mode = 'keyboard'
       this.onGesture()
+      if (this.onFoot() && !this.down.has(e.code)) {
+        const first = this.forwardTap
+        this.forwardTap = undefined
+        if (e.code === 'KeyS' || e.code === 'ArrowDown') this.runKey = undefined
+        // A deliberate short tap followed by a hold on the same key. A held
+        // key, auto-repeat or switching between W and ↑ cannot start a run.
+        if (
+          (e.code === 'KeyW' || e.code === 'ArrowUp') &&
+          !this.runKey &&
+          !e.shiftKey &&
+          !this.down.has('KeyS') &&
+          !this.down.has('ArrowDown')
+        ) {
+          if (
+            first?.key === e.code &&
+            first.released !== undefined &&
+            e.timeStamp >= first.released &&
+            e.timeStamp - first.released <= 265 &&
+            e.timeStamp - first.pressed <= 363
+          )
+            this.runKey = e.code
+          else this.forwardTap = { key: e.code, pressed: e.timeStamp }
+        }
+      }
       if (e.code === 'KeyL') {
         e.preventDefault()
         this.toggleFreeLook()
@@ -165,6 +196,12 @@ export class Controls {
     })
     window.addEventListener('keyup', e => {
       this.down.delete(e.code)
+      if (this.runKey === e.code) this.runKey = undefined
+      const tap = this.forwardTap
+      if (tap?.key === e.code && tap.released === undefined) {
+        if (e.timeStamp - tap.pressed <= 215 && this.onFoot()) tap.released = e.timeStamp
+        else this.forwardTap = undefined
+      }
       if (e.code === 'Escape') ignoreEscapeUntil = 0
     })
     window.addEventListener('blur', () => {
@@ -180,13 +217,15 @@ export class Controls {
     })
     document.addEventListener('pointerdown', e => {
       this.onGesture()
-      if (e.pointerType === 'touch') this.mode = 'touch'
-      else if (e.pointerType === 'mouse' && !this.touch.size) this.mode = 'keyboard'
       const el = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-hold]') : null
+      const run = el?.dataset.hold === 'ShiftLeft' && this.onFoot()
+      if (e.pointerType === 'touch' || run) this.mode = 'touch'
+      else if (e.pointerType === 'mouse' && !this.touch.size) this.mode = 'keyboard'
       if (!el?.dataset.hold) return
       e.preventDefault()
+      if (run && [...this.touch.values()].includes('RunToggle')) return
       el.setPointerCapture(e.pointerId)
-      this.touch.set(e.pointerId, el.dataset.hold)
+      this.touch.set(e.pointerId, run ? 'RunToggle' : el.dataset.hold)
       el.classList.add('held')
     })
     let lastX = 0,
@@ -212,6 +251,10 @@ export class Controls {
           this.toggleFreeLook()
         click = false
       }
+      // Commit the switch only on release. Cancellations and menu changes
+      // never leave a latched key behind on the vehicle's nitro control.
+      if (this.touch.get(e.pointerId) === 'RunToggle' && e.type === 'pointerup' && this.onFoot())
+        this.touchRun = !this.touchRun
       this.touch.delete(e.pointerId)
       if (e.target instanceof Element) e.target.closest('[data-hold]')?.classList.remove('held')
     }
@@ -325,6 +368,9 @@ export class Controls {
     if (this.freeLook) this.resetOrbit()
     this.down.clear()
     this.touch.clear()
+    this.forwardTap = undefined
+    this.runKey = undefined
+    this.touchRun = false
     this.fingers.clear()
     // Do not turn a held boost / handbrake into a new confirm / back press
     // when the finish opens the results screen. Wait for physical release.
@@ -418,6 +464,12 @@ export class Controls {
     }
     if (this.transitions !== transition)
       return { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false, rewind: false }
+    const walking = this.onFoot()
+    if (!walking || this.mode !== 'keyboard') {
+      this.forwardTap = undefined
+      this.runKey = undefined
+    }
+    if (!walking || this.mode !== 'touch') this.touchRun = false
     const held = (...keys: string[]) => keys.some(k => btns.has(k))
     this.lookBack = held('KeyQ')
     return {
@@ -425,7 +477,7 @@ export class Controls {
       brake: held('KeyS', 'ArrowDown') ? 1 : brake,
       steer: clamp(+held('KeyD', 'ArrowRight') - +held('KeyA', 'ArrowLeft') + axis, -1, 1),
       handbrake: held('Space'),
-      boost: held('ShiftLeft', 'ShiftRight'),
+      boost: held('ShiftLeft', 'ShiftRight') || (walking && (this.touchRun || held('RunToggle') || !!this.runKey)),
       rewind: held('KeyZ'),
     }
   }

@@ -59,7 +59,7 @@ const dashboard = `
   <div class="top-veil"></div>
   <button type="button" class="idtag" id="idtag" data-act="diary" aria-label="季遥的手记 N">
     <div class="level"><small>LV</small><b id="lvl">01</b></div>
-    <div class="who"><b id="vehicle"></b><div class="xp-meter"><i id="xp"></i></div></div>
+    <div class="who"><b id="vehicle"></b><small id="run-hint" hidden></small><div class="xp-meter"><i id="xp"></i></div></div>
   </button>
   <button id="forecast" class="forecast" data-act="settings" aria-label="时间与天气设置"></button>
   <div class="tools" id="drive-tools">
@@ -96,7 +96,7 @@ const dashboard = `
   <div class="tour-hud" id="tour-hud"><span>${icon('route')} 环岛观光 <b id="tour-remaining"></b></span><button data-act="tour">接管车辆</button></div>
   <div class="touchpad">
     <div>${hold('KeyA', 'left', '左转')}${hold('KeyD', 'right', '右转')}</div>
-    <div class="pedals">${hold('Space', 'brake', '漂移')}${hold('ShiftLeft', 'boost', '氮气')}${hold('KeyS', 'down', '刹车与倒车')}${hold('KeyW', 'up', '加速')}</div>
+    <div class="pedals">${hold('Space', 'brake', '漂移')}<button type="button" id="run-trigger" data-hold="ShiftLeft" aria-label="氮气">${icon('boost')}</button>${hold('KeyS', 'down', '刹车与倒车')}${hold('KeyW', 'up', '加速')}</div>
     <div class="utility">${ctl('reset', 'reset', '复位')}${hold('KeyZ', 'rewind', '倒带')}</div>
   </div>
 `
@@ -144,7 +144,7 @@ export class Hud {
   flash() {
     this.elements.pulse.animate([{ opacity: 0.754 }, { opacity: 0 }], { duration: 311, easing: 'ease-out' })
   }
-  update(sim: Simulation, now: number, mode: ControlMode = this.mode ?? 'keyboard') {
+  update(sim: Simulation, now: number, mode: ControlMode = this.mode ?? 'keyboard', runLatched = false) {
     const e = this.elements,
       d = sim.car,
       save = sim.save,
@@ -162,19 +162,28 @@ export class Hud {
       show(e['trip-key'], !touch)
       this.nearIndex = -1
       document.body.classList.toggle('touch', touch)
+      show(e['run-hint'], foot)
+      if (foot) {
+        e['run-trigger'].setAttribute('aria-label', '切换奔跑')
+        e.idtag.setAttribute('aria-describedby', 'run-hint')
+      } else {
+        e['run-trigger'].removeAttribute('aria-pressed')
+        e['run-trigger'].setAttribute('aria-label', '氮气')
+        e['run-trigger'].innerHTML = icon('boost')
+        e.idtag.removeAttribute('aria-describedby')
+      }
       html(e['home-tip'], homeTips(pad))
       html(
         e.keys,
         foot
           ? key(pad ? '左摇杆' : 'WASD', '移动') +
-              key(pad ? 'A' : 'Shift', '奔跑') +
+              (pad ? key('A', '按住奔跑') : key('W / ↑', '双击并按住跑')) +
               key(pad ? 'B' : '空格', '跳跃') +
               key(pad ? '右摇杆' : 'L', '环视')
           : driveTips(pad)
       )
       for (const [code, drive, walk] of [
         ['Space', 'brake', 'jump'],
-        ['ShiftLeft', 'boost', 'walk'],
         ['KeyW', 'up', 'up'],
         ['KeyS', 'down', 'down'],
       ]) {
@@ -182,7 +191,6 @@ export class Hud {
         button.innerHTML = icon(foot ? walk : drive)
         const names: Record<string, string[]> = {
           Space: ['漂移', '跳跃'],
-          ShiftLeft: ['氮气', '奔跑'],
           KeyW: ['加速', '向前'],
           KeyS: ['刹车与倒车', '向后'],
         }
@@ -209,6 +217,17 @@ export class Hud {
       }
     } else this.shownTrip = undefined
     if (!sim.driving) return
+    if (foot) {
+      const button = e['run-trigger']
+      if (button.getAttribute('aria-pressed') !== String(runLatched)) {
+        button.setAttribute('aria-pressed', String(runLatched))
+        button.innerHTML = runLatched ? icon('walk') + '<span>步行</span>' : icon('run') + '<span>奔跑</span>'
+      }
+      // The controls strip is hidden near NPCs, jobs and waypoints. Keep
+      // the current gait and its shortcut in the driver's existing tag.
+      const touchHint = runLatched ? (sim.walker?.boosting ? '点按步行' : '移动即跑') : '点按奔跑'
+      put(e['run-hint'], touch ? touchHint : pad ? '按住 A 奔跑' : '按住 Shift 奔跑')
+    }
     const action = drivingAction(sim)
     const board = sim.atCar
     show(
@@ -360,7 +379,9 @@ export class Hud {
     }
     if (!race) {
       put(e.lvl, String(Math.floor(save.xp / 1500) + 1).padStart(2, '0'))
-      put(e.vehicle, foot ? '季遥 · 步行' : carSpecs[save.model].name)
+      const running = !!sim.walker?.boosting
+      put(e.vehicle, foot ? (running ? '季遥 · 奔跑' : '季遥 · 步行') : carSpecs[save.model].name)
+      e.idtag.classList.toggle('running', running)
       e.xp.style.transform = 'scaleX(' + (save.xp % 1500) / 1500 + ')'
     }
     const contact = action === 'chat' ? sim.nearbyHost : undefined
@@ -567,7 +588,12 @@ export class Hud {
     }
     show(e.toast, sim.toast.time > 0 && !sim.rewind && !banner && !sim.zone)
     if (!e.toast.hidden) {
-      const content = '<b>' + sim.toast.title + '</b><small>' + sim.toast.detail + '</small>'
+      const content =
+        '<b>' +
+        sim.toast.title +
+        '</b><small>' +
+        (foot ? drivingHint(sim.toast.detail, mode) : sim.toast.detail) +
+        '</small>'
       if (content !== this.oldCue) {
         this.oldCue = content
         e.toast.innerHTML = content
