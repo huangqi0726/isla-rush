@@ -13,13 +13,19 @@ import {
   bridgePanel,
   contactSound,
   geothermal,
+  islandSounds,
   listenerRight,
   motors,
   passingTrain,
   powertrain,
+  renderSpot,
+  spotDurations,
+  spotRate,
+  streetTraffic,
   waterside,
   type Train,
   type Orientation,
+  type SpotSound,
 } from './ambience'
 import type { Cue, Simulation } from './sim'
 
@@ -40,6 +46,10 @@ function createMix(ac: AudioContext) {
   // Panels and rewind fade the entire outside world, leaving UI feedback and the radio independent.
   const world = gain(0)
   world.connect(master)
+  // A parked conversation or a borrowed rod can keep the shore audible
+  // without opening the engine, tyre and impact bus behind the panel.
+  const outdoors = gain(0)
+  outdoors.connect(master)
 
   const motor = gain(0),
     body = gain(0),
@@ -82,14 +92,16 @@ function createMix(ac: AudioContext) {
     terrain = loop(noise, 1.34, 0.84),
     grit = loop(gravel, 0, 1)
   const distant = loop(noise, 2.58, 0.72)
-  const pan = () => {
+  const pan = (bus = world) => {
     const p = ac.createStereoPanner()
-    p.connect(world)
+    p.connect(bus)
     return p
   }
   const water = pan(),
     train = pan(),
     vent = pan(),
+    foliage = pan(outdoors),
+    traffic = pan(outdoors),
     contact = pan()
   const strikes = new Map<Material, AudioBuffer>()
   // All resonances are below 1.1 kHz. Five 24 kHz clips take less than
@@ -115,6 +127,12 @@ function createMix(ac: AudioContext) {
   return {
     master,
     world,
+    outdoors,
+    spots: new Map<SpotSound, AudioBuffer>(),
+    leaves: band(distant, 741, 0.68, foliage),
+    leafPan: foliage.pan,
+    passing: band(terrain, 383, 0.78, traffic),
+    passingPan: traffic.pan,
     noise,
     strikes,
     contact,
@@ -149,6 +167,13 @@ export class AudioEngine {
   ctx?: AudioContext
   private mix?: ReturnType<typeof createMix>
   private voices = new Map<AudioScheduledSourceNode, () => void>()
+  private details = new Set<AudioScheduledSourceNode>()
+  private field?: 'drive' | 'fishing' | 'chat'
+  private fieldTime = -1
+  private fieldCut = -1
+  private nextCall = 0
+  private lastReel = -1
+  private random = randomSeed(32488)
   private halted = false
   private live = false
   private model = -1
@@ -211,9 +236,11 @@ export class AudioEngine {
     this.radio.pause()
     this.halted = true
     this.live = false
+    this.field = undefined
+    this.lastReel = -1
     if (!this.ctx) return
     const t = this.ctx.currentTime
-    for (const node of [this.mix?.master, this.mix?.world]) {
+    for (const node of [this.mix?.master, this.mix?.world, this.mix?.outdoors]) {
       node?.gain.cancelScheduledValues(t)
       node?.gain.setValueAtTime(0, t)
     }
@@ -241,22 +268,30 @@ export class AudioEngine {
     length: number,
     peak: number,
     filter?: BiquadFilterNode,
-    moving: boolean | 'impact' = false
+    moving: boolean | 'impact' | StereoPannerNode = false
   ) {
     if (!this.ctx || !this.mix || this.voices.size >= 24) return
     const level = this.ctx.createGain()
-    if (moving === 'impact') level.gain.setValueAtTime(peak, t)
+    const spot = typeof moving === 'object' ? moving : undefined
+    if (spot || moving === 'impact') level.gain.setValueAtTime(peak, t)
     else {
       level.gain.setValueAtTime(0.0001, t)
       level.gain.exponentialRampToValueAtTime(peak, t + (filter ? 0.016 : 0.008))
       level.gain.exponentialRampToValueAtTime(0.0001, t + length)
     }
     const out = filter ? source.connect(filter) : source
-    out.connect(level).connect(moving === 'impact' ? this.mix.contact : moving ? this.mix.world : this.mix.master)
+    out
+      .connect(level)
+      .connect(spot ?? (moving === 'impact' ? this.mix.contact : moving ? this.mix.world : this.mix.master))
+    if (spot) this.details.add(source)
     const release = () => {
       source.onended = null
       source.disconnect()
       filter?.disconnect()
+      if (spot) {
+        spot.disconnect()
+        this.details.delete(source)
+      }
       level.disconnect()
       this.voices.delete(source)
     }
@@ -264,6 +299,71 @@ export class AudioEngine {
     source.onended = release
     source.start(t)
     source.stop(t + length + 0.011)
+  }
+  private spot(kind: SpotSound, pan: number, volume: number) {
+    const ac = this.ctx,
+      m = this.mix
+    if (!ac || !m || !this.field || volume < 0.003 || this.voices.size >= 24 || this.details.size >= 4) return
+    let buffer = m.spots.get(kind)
+    if (!buffer) {
+      buffer = ac.createBuffer(1, Math.round(spotDurations[kind] * spotRate), spotRate)
+      renderSpot(kind, buffer.getChannelData(0))
+      m.spots.set(kind, buffer)
+    }
+    const source = ac.createBufferSource(),
+      placement = ac.createStereoPanner()
+    source.buffer = buffer
+    const rate = 0.916 + this.random() * 0.157
+    source.playbackRate.value = rate
+    placement.pan.value = clamp(pan, -0.85, 0.85)
+    placement.connect(m.outdoors)
+    this.play(source, ac.currentTime, spotDurations[kind] / rate, volume, undefined, placement)
+  }
+  private soundscape(sim: Simulation, t: number, right: Point) {
+    const m = this.mix!
+    const mode =
+      sim.rewind || sim.intro || sim.inEvent
+        ? undefined
+        : sim.panel === 'fishing' || sim.panel === 'chat'
+          ? sim.panel
+          : !sim.panel && sim.driving
+            ? 'drive'
+            : undefined
+    if (!mode && !this.field) return
+    const reset = mode !== this.field || this.fieldCut !== sim.cameraCut || t - this.fieldTime > 0.48
+    if (reset) {
+      for (const source of this.details) {
+        source.stop()
+        this.voices.get(source)?.()
+      }
+      this.field = mode
+      this.fieldCut = sim.cameraCut
+      this.nextCall = t + 3.7 + this.random() * 4.15
+      m.outdoors.gain.setTargetAtTime(mode ? 1 : 0, t, mode ? 0.041 : 0.012)
+    }
+    if (!mode || (!reset && t - this.fieldTime < 0.082)) return
+    this.fieldTime = t
+    const parked = mode !== 'drive'
+    const d = sim.car,
+      c = sim.climate
+    const place = islandSounds(d, right, c, sim.map?.living ?? [], t)
+    const passing = streetTraffic(d, right, parked || sim.tour ? [] : (sim.locals ?? []))
+    const hush = parked ? 0.103 * place.sea * (0.826 + 0.174 * Math.sin(t * 0.934)) : 0
+    const target = (p: AudioParam, x: number, tau = 0.116) => {
+      if (reset) p.setValueAtTime(x, t)
+      else if (this.targets.get(p) !== x) p.setTargetAtTime(x, t, tau)
+      this.targets.set(p, x)
+    }
+    target(m.leaves.gain, place.wind + hush)
+    target(m.leaves.hz, place.wind ? 661 + 483 * c.wind : 426)
+    target(m.leafPan, hush ? -0.18 : 0.42 * Math.sin(t * 0.471) * right.x)
+    target(m.passing.gain, passing.gain, 0.074)
+    target(m.passing.hz, passing.hz, 0.082)
+    target(m.passingPan, passing.pan, 0.059)
+    if (t >= this.nextCall) {
+      this.nextCall = t + 8.6 + this.random() * 11.37
+      this.spot(place.call, place.pan, place.level * (parked ? 0.69 : 1))
+    }
   }
   private beep(f: number, to: number, l: number, v: number, type: OscillatorType = 'sine', moving = false) {
     if (!this.ctx) return
@@ -309,6 +409,19 @@ export class AudioEngine {
   cue(c: Cue, power = 1, car?: Driver) {
     if (!this.enabled || !this.ctx || this.halted || document.hidden) return
     switch (c) {
+      case 'floatSplash':
+      case 'fishBite':
+      case 'fishLeap':
+      case 'reel': {
+        if (this.field !== 'fishing') return
+        if (c === 'reel') {
+          if (this.ctx.currentTime - this.lastReel < 0.115) return
+          this.lastReel = this.ctx.currentTime
+          this.spot(c, 0.28, 0.154 * clamp(power))
+        } else if (c === 'fishLeap') this.spot(c, -0.123, 0.286 * clamp(power))
+        else this.spot(c, -0.042, c === 'fishBite' ? 0.224 : 0.214)
+        return
+      }
       case 'horn':
         if (this.ctx.currentTime - this.lastHorn < 0.3) return
         this.lastHorn = this.ctx.currentTime
@@ -384,6 +497,8 @@ export class AudioEngine {
 
     const t = a.currentTime,
       d = sim.car
+    const right = listenerRight(d.h, orientation)
+    this.soundscape(sim, t, right)
     if (!sim.driving || sim.rewind) {
       if (this.live) g.world.gain.setTargetAtTime(0, t, 0.011)
       this.live = false
@@ -459,7 +574,6 @@ export class AudioEngine {
     param(g.rain.gain, c.rain * (0.119 + 0.041 * fast), 0.18)
     if (c.rain > 0.001) param(g.rain.hz, 1518 + fast * 762 + Math.sin(t * 1.373) * 133, 0.12)
 
-    const right = listenerRight(d.h, orientation)
     this.right = right
     const rubbing = scrapeLevel(d)
     if (rubbing > 0) {

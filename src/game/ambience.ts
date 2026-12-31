@@ -1,8 +1,9 @@
 import { crater, springs } from '../core/outer-islands'
 import { falls } from '../core/features'
 import { coastDistance } from '../core/land'
-import { clamp, dist, mix, smooth, type Point } from '../core/math'
+import { clamp, dist, mix, randomSeed, smooth, TAU, type Point } from '../core/math'
 import { bridges } from '../core/roads'
+import { citizens } from '../core/residents'
 import { waterfront } from '../core/world'
 import type { Climate } from './climate'
 import type { Driver } from './drive'
@@ -244,4 +245,177 @@ export function waterside(car: Driver, right: Point, climate: Climate, t: number
     foam: (swell * wave * 0.16 + cascade * 0.17) * (1 - 0.17 * climate.night),
     pan: mix(pan * 0.6, fallsPan * 0.78, cascade),
   }
+}
+
+type PassingCar = Point & { h: number; v: number; speed?: number; wide: number }
+
+// Follow only the closest audible moving vehicle. Project onto camera right,
+// not vehicle right: orbiting the car must reverse a passing sound naturally.
+export function streetTraffic(car: Driver, right: Point, locals: readonly PassingCar[]) {
+  let level = 0,
+    pan = 0,
+    hz = 403
+  for (const p of locals) {
+    const dx = p.x - car.x,
+      dz = p.z - car.z
+    if (Math.abs(dx) > 37 || Math.abs(dz) > 37) continue
+    const speed = Math.abs(p.speed ?? p.v)
+    const range = Math.hypot(dx, dz)
+    const weight = smooth(37, 4, range) ** 2 * smooth(1.5, 17, speed)
+    if (weight <= level) continue
+    const radial = (Math.sin(p.h) * dx - Math.cos(p.h) * dz) / Math.max(range, 4)
+    level = weight
+    pan = 0.78 * clamp((dx * right.x + dz * right.z) / Math.max(4, range), -1, 1)
+    hz = (p.wide ? 268 : 393) * (1.12 - 0.117 * radial)
+  }
+  return { pan, hz, gain: level * 0.126 * smooth(56, 17, Math.abs(car.speed)) }
+}
+
+const counters = citizens.filter(person => person.region === 3 || person.region === 5).map(person => person.pose)
+
+// Regional details are sparse. Only a real nearby stall makes a sound; park
+// and shore wildlife withdraw at night, in a downpour and at motorway speed.
+export function islandSounds(car: Driver, right: Point, climate: Climate, sites: readonly Point[], t: number) {
+  const quiet = smooth(42, 8, Math.abs(car.speed)) * (1 - 0.87 * climate.rain) * (1 - 0.71 * climate.dust)
+  const daylight = smooth(0.876, 0.26, climate.night)
+  const inland = climate.region === 4 || climate.region === 5
+  const forest = inland ? climate.weight * (climate.region === 4 ? 1 : 0.65) : 0
+  const sea =
+    inland || climate.region === 2
+      ? 0
+      : smooth(62, 12, car.y) * smooth(136, 19, Math.abs(coastDistance(car.x, car.z)))
+  let nearest = 34,
+    stallPan = 0
+  for (const area of [sites, counters])
+    for (const site of area) {
+      const dx = site.x - car.x,
+        dz = site.z - car.z
+      if (Math.abs(dx) > nearest || Math.abs(dz) > nearest) continue
+      const range = Math.hypot(dx, dz)
+      if (range >= nearest) continue
+      nearest = range
+      stallPan = (0.68 * (dx * right.x + dz * right.z)) / Math.max(range, 5)
+    }
+  const rustle = 0.714 + 0.198 * Math.sin(0.74 * t) + 0.088 * Math.sin(1.491 * t + 0.67)
+  const wind = forest * quiet * (0.013 + 0.061 * climate.wind) * rustle
+  const vendor = smooth(34, 6, nearest) * quiet * (climate.region === 3 ? 1 : 0.56 * daylight)
+  const bird = daylight * quiet * (1 - 0.76 * climate.wind) * Math.max(forest, sea)
+  const call = vendor > bird * 0.415 ? 'stall' : forest > sea ? 'warbler' : 'gull'
+  return {
+    wind,
+    sea,
+    pan:
+      call === 'stall'
+        ? stallPan
+        : call === 'gull' && sea > 0
+          ? 0.66 *
+            clamp(
+              (coastDistance(car.x - right.x * 9, car.z - right.z * 9) -
+                coastDistance(car.x + right.x * 9, car.z + right.z * 9)) /
+                18,
+              -1,
+              1
+            )
+          : 0.59 * (Math.cos(0.071 * t) * right.x + Math.sin(0.071 * t) * right.z),
+    call,
+    level: call === 'stall' ? vendor * 0.095 : bird * (call === 'warbler' ? 0.034 : 0.046),
+  } as const
+}
+
+// Short, mono samples rendered on first use at 24 kHz. The whole cache is
+// under 240 KiB. All envelopes start and end at zero, including a gear tooth.
+export const spotDurations = {
+  floatSplash: 0.261,
+  fishBite: 0.346,
+  reel: 0.217,
+  fishLeap: 0.591,
+  gull: 0.579,
+  warbler: 0.281,
+  stall: 0.251,
+}
+export type SpotSound = keyof typeof spotDurations
+export const spotRate = 24000
+export function renderSpot(kind: SpotSound, samples: Float32Array) {
+  const random = randomSeed(Math.round(spotDurations[kind] * 4373))
+  samples.fill(0)
+  // A changing cavity resonance plus a filtered, turbulent attack. The same
+  // impulse describes the tiny teeth of the reel at much shorter durations.
+  const impulse = (start: number, seconds: number, hz: number, sweep: number, ring: number, noise: number) => {
+    const offset = Math.round(start * spotRate),
+      n = Math.round(seconds * spotRate)
+    let phase = 0,
+      lo = 0,
+      body = 0
+    for (let j = 0; j < n && offset + j < samples.length; j++) {
+      const x = j / n
+      phase += (TAU * (hz + sweep * x)) / spotRate
+      lo += (random() * 2 - 1 - lo) * 0.354
+      body += (lo - body) * 0.047
+      const env = Math.min(1, j / 23) * Math.exp(-5.72 * x) * (1 - x)
+      samples[offset + j] += env * (Math.sin(phase) * ring + (lo - body) * noise)
+    }
+  }
+  if (kind === 'reel') {
+    for (let j = 0; j < 8; j++) {
+      const strength = (j % 2 ? 0.71 : 0.96) * (1 - j / 14)
+      impulse(0.0153 * j + 0.00113 * j * j, 0.037, 840 + random() * 240, -413, 0.28 * strength, 0.781 * strength)
+    }
+  } else if (kind === 'stall') {
+    // A muted wooden knock and a lighter metal lid settling on the counter.
+    impulse(0, 0.132, 226, -73, 0.317, 0.671)
+    impulse(0.078, 0.152, 1211, -171, 0.096, 0.276)
+    impulse(0.106, 0.133, 741, -146, 0.147, 0.293)
+  } else if (kind === 'gull' || kind === 'warbler') {
+    const gull = kind === 'gull'
+    let phase = 0,
+      air = 0
+    for (let i = 0; i < samples.length; i++) {
+      const u = i / samples.length
+      const shape = Math.sin(Math.PI * u)
+      const hz = gull
+        ? 712 + 493 * shape - 278 * u + 26 * Math.sin(71 * u)
+        : 1526 + 766 * Math.sin(u * 3.921) + 146 * Math.sin(u * 26.2)
+      phase += (TAU * hz) / spotRate
+      air += (random() * 2 - 1 - air) * 0.414
+      const grain = gull ? 0.77 + 0.135 * Math.sin(u * 173) : 0.74 + 0.19 * Math.sin(u * 22)
+      samples[i] =
+        shape ** 2 * (Math.sin(phase) * grain + air * 0.253 + (gull ? 0.118 * Math.sin(phase * 2.053) : 0))
+    }
+  } else {
+    const leap = kind === 'fishLeap',
+      bite = kind === 'fishBite'
+    impulse(
+      0,
+      leap ? 0.531 : 0.172,
+      leap ? 116 : 214,
+      leap ? -66 : -109,
+      leap ? 0.348 : 0.281,
+      leap ? 1.354 : 0.818
+    )
+    if (bite) {
+      impulse(0.037, 0.143, 382, 997, 0.544, 0.287)
+      impulse(0.132, 0.179, 814, -371, 0.391, 0.141)
+    } else {
+      if (leap) impulse(0.174, 0.359, 243, -102, 0.151, 1.031)
+      for (let j = 0; j < (leap ? 18 : 6); j++)
+        impulse(
+          0.016 + random() * (leap ? 0.431 : 0.143),
+          0.087 + random() * 0.047,
+          372 + random() * 673,
+          527 + random() * 952,
+          0.136,
+          0.214
+        )
+    }
+  }
+  // Dampen the high-frequency edge of water spray and the spool's repeated
+  // clicks before normalising. A slower playback rate can soften them further.
+  let peak = 0.01,
+    soft = 0
+  for (let i = 0; i < samples.length; i++) {
+    soft += (samples[i] - soft) * 0.584
+    samples[i] = soft * Math.min(1, i / 31, (samples.length - i - 1) / 132)
+    peak = Math.max(peak, Math.abs(samples[i]))
+  }
+  for (let i = 0; i < samples.length; i++) samples[i] *= 0.84 / peak
 }

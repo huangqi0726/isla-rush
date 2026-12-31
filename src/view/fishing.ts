@@ -52,6 +52,7 @@ export class Fishing {
   private gear?: ReturnType<typeof fishingGear>
   private active = false
   private queued = false
+  private ratchet = 0
   private follow = 0
   constructor(
     private scene: T.Scene,
@@ -59,8 +60,17 @@ export class Fishing {
   ) {}
 
   press() {
-    if (this.active) this.game.press()
-    else this.queued = true
+    if (!this.active) {
+      this.queued = true
+      return
+    }
+    const { phase, progress, tension } = this.game
+    this.game.press()
+    if (phase === 'bite') this.ratchet = 0.579
+    else if (phase === 'reel') {
+      if (progress < this.game.progress) this.ratchet = 1
+      else if (tension < this.game.tension) this.ratchet = 0.3
+    }
   }
 
   update(dt: number, sim: PierSession): FishCatch | undefined {
@@ -77,12 +87,19 @@ export class Fishing {
     }
     const step = clamp(dt, 0, 0.125)
     const phase = this.game.phase
+    const before = this.game.age
     const catchOfDay = this.game.tick(step)
-    if (phase === 'wait' && this.game.phase === 'bite') sim.fx('tick')
+    if (phase === 'cast' && this.game.phase === 'wait') sim.fx('floatSplash')
+    if (phase === 'wait' && this.game.phase === 'bite') sim.fx('fishBite')
+    if (this.ratchet) {
+      sim.fx('reel', undefined, this.ratchet)
+      this.ratchet = 0
+    }
+    if (phase === 'land' && before < 0.22 && this.game.age >= 0.22)
+      sim.fx('fishLeap', undefined, clamp(0.524 + this.game.lengthMetres * 0.56))
     if (catchOfDay) {
       sim.save.fish[catchOfDay.index] = catchOfDay.best
       sim.persist()
-      sim.fx('pass')
     }
     gear.root.visible = true
     gear.update(this.game, step)
@@ -94,6 +111,7 @@ export class Fishing {
     this.queued = false
     if (!this.active) return
     this.active = false
+    this.ratchet = 0
     this.follow = 0
     if (this.gear) this.gear.root.visible = false
     this.game.reset()
