@@ -8,6 +8,10 @@ export const hulls = [
   { width: 1.224, length: 2.307, height: 1.957 },
   { width: 1.421, length: 2.58, height: 2.51 },
   { width: 1.333, length: 2.51, height: 1.4 },
+  { width: 1.307, length: 2.466, height: 1.567 },
+  { width: 1.388, length: 2.247, height: 2.133 },
+  { width: 1.285, length: 2.493, height: 1.969 },
+  { width: 1.385, length: 2.488, height: 1.318 },
 ]
 export type Hull = (typeof hulls)[number]
 export interface Body extends Point {
