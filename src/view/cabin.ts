@@ -12,6 +12,31 @@ const vent = new T.TorusGeometry(0.043, 0.009, 5, 14)
 const shifter = new T.SphereGeometry(0.036, 9, 6)
 const cross: V3 = [Math.PI / 2, 0, 0]
 
+// The mesh, the sitting driver and both hand targets use one set of
+// measurements. Low sports cars put the steering hub below the window sill.
+export function drivingPosition(model: number, size: BodySpec) {
+  const pickup = model === 2,
+    buggy = model === 5,
+    proto = model === 7
+  const deck = pickup ? 1.482 : proto ? 0.815 : buggy ? 1.104 : size.deck + 0.025
+  const high = pickup ? 2.13 : size.roof - (proto ? 0.071 : 0.115)
+  const half = proto ? 0.466 : buggy ? 0.632 : pickup ? 0.886 : size.width - 0.186
+  const seatZ = pickup ? 0.151 : proto ? 0.248 : Math.min(0.373, size.rearRoof - 0.164)
+  const seatX = proto ? 0 : buggy ? 0.345 : half * 0.49
+  const unit = [0.914, 0.962, 1, 0.847, 0.91, 1, 0.992, 0.811][model]
+  const wheel = proto ? 0.756 : pickup ? 1.12 : buggy ? 0.922 : model === 3 ? 0.891 : 1
+  const steering = buggy ? -0.334 : seatZ - 0.64
+  const cy = deck + 0.035 - (model === 3 ? 0.127 : model === 0 || model === 4 ? 0.071 : 0)
+  const hip = high - ([0, 3, 4, 7].includes(model) ? 0.857 : model === 2 ? 0.94 : 0.898) * unit
+  const handwheel = {
+    x: 0,
+    y: (cy - hip) / unit,
+    z: (steering - seatZ + 0.17) / unit,
+    radius: (0.172 * wheel) / unit,
+  }
+  return { deck, high, half, seatX, seatZ, unit, wheel, steering, cy, hip, handwheel }
+}
+
 /** Cabin above the beltline of the exterior model. The width of each
  * cockpit is taken at the narrow roof pillar, including the open buggy. */
 export function drivingCabin(model: number, size: BodySpec, paint: Paint) {
@@ -21,16 +46,12 @@ export function drivingCabin(model: number, size: BodySpec, paint: Paint) {
     proto = model === 7
   const hatch = model === 1 || model === 6
   const classic = model === 4
-  const deck = pickup ? 1.482 : proto ? 0.815 : buggy ? 1.104 : size.deck + 0.025
-  const high = pickup ? 2.13 : size.roof - (proto ? 0.071 : 0.115)
+  const { deck, high, half, seatZ, seatX, wheel, steering, cy } = drivingPosition(model, size)
   const head = high - deck
-  const half = proto ? 0.466 : buggy ? 0.632 : pickup ? 0.886 : size.width - 0.186
   const near = pickup ? -1.092 : buggy ? -0.872 : proto ? -0.822 : size.frontPillar + 0.096
   const far = pickup ? 0.615 : buggy ? 0.874 : proto ? 0.952 : size.rearPillar - 0.072
-  const seatZ = pickup ? 0.151 : proto ? 0.248 : Math.min(0.373, size.rearRoof - 0.164)
   const accent = classic ? '#b67a53' : buggy ? '#ff7a36' : proto ? '#42e3ce' : blend(paint, '#ede3b5', 0.19)
   const trim = classic ? '#71463b' : leather
-  const seatX = buggy ? 0.345 : half * 0.49
   const dashZ = near + (pickup ? 0.245 : proto ? 0.31 : buggy ? 0.22 : 0.329)
   if (!buggy) {
     // Deep padded parcel shelf, dash bolster and rear bulkhead.
@@ -109,20 +130,17 @@ export function drivingCabin(model: number, size: BodySpec, paint: Paint) {
     }
   }
   // Cluster and steering column. Set slightly to the left as seen from the rear.
-  const col = proto ? 0 : -seatX
-  const wheel = proto ? 0.756 : pickup ? 1.12 : buggy ? 0.922 : 1
-  const cy = deck + 0.035
-  const steering = buggy ? -0.334 : seatZ - 0.64
+  const col = -seatX
   k.tube(leather, [col, cy, (dashZ + steering) / 2], 0.033, 0.046, Math.abs(steering - dashZ), 12, cross)
-  k.bevel(trim, [col, cy + 0.018, dashZ - 0.039], [0.375 * wheel, 0.124 * wheel, 0.151], 0.053)
+  k.bevel(trim, [col, deck + 0.032, dashZ - 0.039], [0.375 * wheel, 0.124 * wheel, 0.151], 0.053)
   k.geom(wheelRim, classic ? '#8b573d' : '#141624', [col, cy, steering], [wheel, wheel, wheel], [-0.376, 0, 0])
   k.tube('#454c5d', [col, cy, steering - 0.019], wheel * 0.059, wheel * 0.046, 0.081, 14, cross)
   for (const sign of [-1, 1]) {
     k.beam(silver, [col, cy, steering], [col + sign * 0.164 * wheel, cy + 0.016, steering - 0.009], 0.021)
-    k.geom(vent, silver, [col + sign * 0.076 * wheel, cy + 0.041, dashZ + 0.036], [wheel, wheel, wheel])
+    k.geom(vent, silver, [col + sign * 0.076 * wheel, deck + 0.076, dashZ + 0.036], [wheel, wheel, wheel])
     k.tube(
       '#132133',
-      [col + sign * 0.076 * wheel, cy + 0.041, dashZ + 0.038],
+      [col + sign * 0.076 * wheel, deck + 0.076, dashZ + 0.038],
       0.037 * wheel,
       0.038 * wheel,
       0.009,
@@ -131,8 +149,8 @@ export function drivingCabin(model: number, size: BodySpec, paint: Paint) {
     )
     k.beam(
       '#51bfdd',
-      [col + sign * 0.076 * wheel, cy + 0.041, dashZ + 0.045],
-      [col + sign * 0.054 * wheel, cy + 0.062, dashZ + 0.045],
+      [col + sign * 0.076 * wheel, deck + 0.076, dashZ + 0.045],
+      [col + sign * 0.054 * wheel, deck + 0.097, dashZ + 0.045],
       0.005
     )
   }

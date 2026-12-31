@@ -34,7 +34,7 @@ const features = [
 
 type Ring = [number, number, number, Paint, number?]
 // Cross sections in height, half-width, depth and fore/aft offset.
-function form(k: Kit, n: number, rings: Ring[]) {
+export function form(k: Kit, n: number, rings: Ring[]) {
   let prior: V3[] = []
   for (const [j, [y, w, d, c, z = 0]] of rings.entries()) {
     const row = Array.from({ length: n }, (_, i): V3 => {

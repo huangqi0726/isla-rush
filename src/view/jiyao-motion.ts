@@ -16,27 +16,27 @@ const wheelTilt = -0.376 // physical mounting angle in cabin.ts
 // relative to the hips and the normal gaze compensation, respectively.
 const portraits = [
   {
-    span: 0.139,
-    step: 0.112,
+    span: 0.165,
+    step: 0.086,
     drop: 0.009,
-    shift: 0.064,
+    shift: 0.021,
     yaw: 0.164,
-    tilt: 0.071,
-    chest: [0.012, 0.218, -0.054],
+    tilt: 0.016,
+    chest: [-0.031, 0.256, -0.016],
     pitch: 0.032,
     roll: -0.031,
     smile: 1,
   },
   {
-    span: 0.121,
-    step: -0.144,
+    span: 0.148,
+    step: -0.096,
     drop: 0.019,
-    shift: -0.041,
+    shift: -0.018,
     yaw: -0.102,
-    tilt: -0.048,
+    tilt: -0.019,
     chest: [-0.052, -0.162, 0.079],
     pitch: 0.011,
-    roll: 0.078,
+    roll: 0.054,
     smile: 1.023,
   },
   {
@@ -137,8 +137,8 @@ export class JiYaoMotion {
     const air = p.action === 'jump'
     const tuck = air ? clamp(1 - ((p.vy ?? 0) / 4.28) ** 2) : 0
     const preset = portraits[this.portrait]
-    const x = preset ? f * preset.span : f * mix(0.127, 0.102, w) + this.lean * 0.064
-    const depth = preset ? f * preset.step : air ? f * 0.184 : mix(f * 0.082, z, w)
+    const x = preset ? f * preset.span : f * mix(0.152, 0.112, w) + this.lean * 0.064
+    const depth = preset ? f * preset.step : air ? f * 0.184 : mix(f * 0.057, z, w)
     const toe = air ? -0.5 + f * 0.22 : pitch * w
     const ground = p.ground
     const sample = ground && !air
@@ -179,9 +179,9 @@ export class JiYaoMotion {
       ? 0
       : hipHeight - 0.047 * w - 0.03 * r + 0.023 * w * Math.sin(2 * a - 1.317) - 0.121 * clamp(p.landing ?? 0)
     if (preset) y = hipHeight - preset.drop
-    const shift = preset?.shift ?? (driver ? 0 : mix(0.028 + 0.009 * Math.sin(t * 0.817), 0.028 * swing, w))
+    const shift = preset?.shift ?? (driver ? 0 : mix(0.012 + 0.008 * Math.sin(t * 0.817), 0.019 * swing, w))
     const yaw = preset?.yaw ?? -stride * w * 0.134 - 0.046 * (1 - w)
-    hips.rotation.set(0, yaw, preset?.tilt ?? (driver ? 0 : 0.031 * swing * w + 0.041 * (1 - w)), 'YXZ')
+    hips.rotation.set(0, yaw, preset?.tilt ?? (driver ? 0 : 0.021 * swing * w + 0.015 * (1 - w)), 'YXZ')
     // Lower the hips over a crest before solving either leg. An uphill
     // ankle can plant without pulling the downhill boot into the ground.
     for (const { f, leg } of sides) {
@@ -210,10 +210,11 @@ export class JiYaoMotion {
     chest.rotation.set(
       driver ? -0.054 - lowSeat * 0.219 : bob,
       driver ? -0.047 * turn : 0.092 * (1 - w) + 0.137 * stride * w + (talk ? 0.056 * Math.sin(t * 1.321) : 0),
-      driver ? -0.056 * turn : -0.049 * swing * w - 0.162 * this.lean + 0.01 * rest - 0.037 * (1 - w),
+      driver ? -0.056 * turn : -0.049 * swing * w - 0.162 * this.lean + 0.01 * rest - 0.018 * (1 - w),
       'YXZ'
     )
     if (preset) chest.rotation.set(preset.chest[0], preset.chest[1], preset.chest[2], 'YXZ')
+    if (p.action === 'ready') chest.rotation.y += 0.022 * Math.sin(1.42 * t)
     const nod = talk ? 0.061 * Math.sin(t * 3.937) : 0.013 * rest
     const yawGoal = -clamp(p.lookYaw ?? turn * 0.271, -1.113, 1.113)
     const pitchGoal = clamp(p.lookPitch ?? -0.044, -0.618, 0.673) + nod
@@ -229,7 +230,8 @@ export class JiYaoMotion {
     }
     if (expression) {
       const blink = mod(t + 0.78, 4.139)
-      expression.eyes.scale.y = preset ? 1 : 0.061 + 0.939 * smooth(0.006, 0.093, Math.abs(blink - 1.449))
+      expression.eyes.scale.y =
+        p.action === 'portrait' ? 1 : 0.061 + 0.939 * smooth(0.006, 0.093, Math.abs(blink - 1.449))
       expression.mouth.geometry = expression.smiles[this.portrait] ?? expression.neutral
       expression.strap.visible = this.portrait === 2
       expression.mouth.scale.y =
@@ -238,12 +240,6 @@ export class JiYaoMotion {
         -0.067 - 0.548 * w - 0.347 * r + 0.086 * Math.sin(8 * t),
         this.sway * 0.279,
         -0.14 + 0.18 * this.sway + 0.053 * Math.cos(t * 6.34),
-        'YXZ'
-      )
-      expression.hair.rotation.set(
-        head.rotation.x * -0.67 - 0.132 * w - 0.291 * r + 0.091 * Math.cos(2 * a) * w,
-        -head.rotation.y * 0.493,
-        this.sway * 0.363 + 0.028 * Math.sin(2.12 * t),
         'YXZ'
       )
     }
@@ -257,10 +253,10 @@ export class JiYaoMotion {
       return
     }
     const u = this.raise
-    const stow = this.a.set(-0.182, -0.021, -0.084).applyQuaternion(chest.quaternion).add(chest.position)
+    const stow = this.a.set(-0.201, -0.021, -0.091).applyQuaternion(chest.quaternion).add(chest.position)
     const turn = this.rotation.multiplyQuaternions(chest.quaternion, head.quaternion)
     const origin = this.eye.copy(head.position).applyQuaternion(chest.quaternion).add(chest.position)
-    const active = this.b.set(-0.015, -0.029, -0.157).applyQuaternion(turn).add(origin)
+    const active = this.b.set(-0.015, -0.029, -0.171).applyQuaternion(turn).add(origin)
     camera.position.copy(stow).lerp(active, u)
     camera.position.z -= 0.291 * Math.sin(u * Math.PI)
     camera.quaternion
@@ -277,7 +273,7 @@ export class JiYaoMotion {
       idle = p.action === 'idle'
     const reach = talk ? (0.5 + 0.5 * Math.sin(t * 2.536 + f * 1.52)) ** 2 : 0
     const start = this.first
-      .set(f * 0.169, shoulder, 0)
+      .set(f * (driver ? 0.169 : 0.195), shoulder, 0)
       .applyQuaternion(chest.quaternion)
       .add(chest.position)
     const wrist = this.target
@@ -309,13 +305,13 @@ export class JiYaoMotion {
       wrist.copy(contact).sub(this.a.copy(grip.position).applyQuaternion(hold))
     } else if (this.portrait >= 0) {
       if (f < 0) {
-        wrist.set(-0.239, -0.065, 0.041)
+        wrist.set(-0.267, -0.053, 0.031)
         hold.setFromEuler(this.euler.set(0.172, 1.21, 0.044, 'ZXY'))
       } else if (this.portrait === 0) {
-        wrist.set(0.218, 0.143, -0.062)
+        wrist.set(0.237, 0.116, -0.067)
         hold.setFromEuler(this.euler.set(0.676, -1.222, -0.843, 'ZXY'))
       } else {
-        wrist.set(0.374, 0.639, -0.172)
+        wrist.set(0.404, 0.661, -0.168)
         hold.setFromEuler(this.euler.set(Math.PI - 0.161, 0.139, -0.219, 'ZXY'))
       }
       wrist.applyQuaternion(chest.quaternion).add(chest.position)
@@ -326,11 +322,11 @@ export class JiYaoMotion {
       const bent = run * (0.198 - 0.114 * swing)
       const travel = swing * w * (0.216 + 0.018 * run)
       const lift = 0.067 * swing * swing * w + bent
-      wrist.set(f * (0.229 + 0.016 * w), -0.071 + lift + rest, -0.049 + travel - 0.058 * run)
+      wrist.set(f * (0.256 + 0.009 * w), -0.071 + lift + rest, -0.049 + travel - 0.058 * run)
       if (talk) wrist.lerp(this.b.set(f * 0.293, 0.306, -0.319), reach)
       if (idle) {
         wrist.x += 0.012 * Math.cos(t * 0.887 + f)
-        if (f < 0) wrist.lerp(this.b.set(-0.238, 0.012, 0.079), 0.676 + 0.14 * Math.cos(t * 0.644))
+        if (f < 0) wrist.lerp(this.b.set(-0.263, -0.016, 0.043), 0.676 + 0.14 * Math.cos(t * 0.644))
       }
       if (p.action === 'jump') wrist.set(0.377 * f, 0.258 + f * 0.137, 0.205 * f)
       if (p.action === 'fish')
@@ -360,12 +356,13 @@ export class JiYaoMotion {
   }
   update(p: JiYaoPose, dt: number) {
     // A frame saved twice must not depend on where a walk or blink stopped.
-    this.portrait = p.action === 'portrait' && !this.rig.driver ? clamp(Math.trunc(p.portrait ?? 0), 0, 2) : -1
-    const t = this.portrait >= 0 ? 1.31 : p.time
+    const still = p.action === 'portrait' && !this.rig.driver
+    this.portrait = still ? clamp(Math.trunc(p.portrait ?? 0), 0, 2) : p.action === 'ready' ? 0 : -1
+    const t = still ? 1.31 : p.time
     const moving = p.action === 'walk' || p.action === 'run'
     const speed = moving ? Math.abs(p.speed ?? (p.action === 'run' ? 6.12 : 2.52)) : 0
     const step = stepLength(speed)
-    const first = !this.initialized || dt <= 0 || this.portrait >= 0
+    const first = !this.initialized || dt <= 0 || still
     const blend = first ? 1 : 1 - Math.exp(-Math.min(0.125, dt) * 14)
     if (moving) {
       const delta =

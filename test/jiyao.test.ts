@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
 import * as T from 'three/webgpu'
+import { drivingPosition } from '../src/view/cabin'
+import { vehicleDimensions } from '../src/view/car'
 import { stepLength } from '../src/core/gait'
 import { JiYao, type JiYaoPose } from '../src/view/jiyao'
 
@@ -70,21 +72,18 @@ test('every planted sole follows the terrain during walking, running and a chang
 
 test('hands grip a tilted physical steering rim throughout a turn', () => {
   const driver = new JiYao('driver')
-  // Cover the eight fitted cockpits, from the short buggy column to the
-  // low-slung racing seat with its rim just below eye level.
-  for (const [y, z, radius] of [
-    [0.617, -0.514, 0.188],
-    [0.457, -0.489, 0.179],
-    [0.327, -0.47, 0.1926],
-    [0.702, -0.555, 0.203],
-    [0.624, -0.516, 0.189],
-    [0.289, -0.534, 0.1586],
-    [0.447, -0.474, 0.173],
-    [0.534, -0.58, 0.16],
-  ]) {
-    const wheel = { x: 0, y, z, radius }
+  // Share the production cabin coordinates. With the driver looking
+  // through the windshield, the wheel should be below his sightline.
+  for (const [model, size] of vehicleDimensions.entries()) {
+    const { hip, high, deck, unit, cy, handwheel: wheel } = drivingPosition(model, size)
+    const { radius } = wheel
     for (const steer of [-1, -0.5, 0, 0.5, 1]) {
       driver.update({ action: 'drive', time: 1, wheel, steer }, 1 / 60)
+      const eye = hip + unit * mesh(driver, 'head').getWorldPosition(v).y
+      const top = hip + unit * new T.Box3().setFromObject(mesh(driver, 'head'), true).max.y
+      assert.ok(eye > deck + 0.072, 'eyes below dash on car ' + model)
+      assert.ok(eye > cy + radius * unit * Math.cos(0.376) + 0.018, 'steering rim blocks car ' + model)
+      assert.ok(top < high, 'hair clips roof on car ' + model)
       for (const id of ['right-grip', 'left-grip']) {
         mesh(driver, id).getWorldPosition(v)
         v.sub(new T.Vector3(wheel.x, wheel.y, wheel.z))
@@ -108,7 +107,7 @@ test('the camera moves from belt to eye, the fishing grip remains in world space
   const waist = person.cameraLens.getWorldPosition(new T.Vector3())
   person.update({ action: 'photo', time: 2.1, lookYaw: 0.284, lookPitch: -0.152 }, 0)
   assert.ok(person.cameraLens.getWorldPosition(v).y - waist.y > 0.49)
-  for (const action of ['idle', 'talk', 'run', 'jump', 'walk', 'fish'] as JiYaoPose['action'][]) {
+  for (const action of ['idle', 'ready', 'talk', 'run', 'jump', 'walk', 'fish'] as JiYaoPose['action'][]) {
     for (let i = 0; i < 32; i++) {
       person.update({ action, time: 3 + i * 0.032, vy: 3.74 - i * 0.238, turn: 0.47, speed: 4.14 }, 0.032)
       root.updateMatrixWorld(true)
@@ -172,4 +171,17 @@ test('all three portraits hold an open-eyed expression and a planted stance at s
   assert.ok(!mesh(actor, 'rangefinder-strap').visible)
   assert.ok(mesh(actor, 'eyes').scale.y < 0.1)
   actor.dispose()
+})
+
+test('the harbour idle breathes and blinks but never drops the camera from its strap', () => {
+  const model = new JiYao()
+  model.update({ action: 'ready', time: 0.669 }, 0)
+  const closed = mesh(model, 'eyes').scale.y
+  const yaw = mesh(model, 'head').rotation.y
+  model.update({ action: 'ready', time: 2.44 }, 0.017)
+  assert.ok(closed < 0.11 && mesh(model, 'eyes').scale.y > 0.93)
+  assert.notEqual(mesh(model, 'head').rotation.y, yaw)
+  const v = new T.Vector3()
+  assert.ok(model.cameraLens.getWorldPosition(v).y < 1)
+  model.dispose()
 })

@@ -3,7 +3,7 @@ import { attribute } from 'three/tsl'
 import { nightLight } from './surfaces'
 import { type Kit } from './kit'
 import { arm, boot, glove, leg, lensFront, rangefinder, rangefinderStrap } from './jiyao-body'
-import { jiYaoHead, ponytail, portraitSmile } from './jiyao-portrait'
+import { jiYaoHead, portraitSmile } from './jiyao-portrait'
 import { belt, racingJacket, scarfEnd } from './jiyao-jacket'
 import { eyeLevel } from './jiyao-shape'
 
@@ -42,8 +42,10 @@ export function buildJiYao(root: T.Group, driver: boolean) {
   const hips = joint(root, 'hips'),
     chest = joint(root, 'jacket')
   const head = joint(chest, 'head')
-  head.position.set(0, eyeLevel, -0.011)
-  piece(chest, 'racing-jacket', racingJacket(driver))
+  head.position.set(0, eyeLevel - 0.006, -0.011)
+  head.scale.set(driver ? 1.115 : 1.238, driver ? 1 : 1.117, driver ? 1.056 : 1.126)
+  const jacket = piece(chest, 'racing-jacket', racingJacket(driver))
+  jacket.scale.x = driver ? 1.077 : 1.136
   const { face, eyes, mouth, lens } = jiYaoHead(driver)
   const lips = driver ? undefined : piece(head, 'mouth', mouth)
   const expression = driver
@@ -55,17 +57,14 @@ export function buildJiYao(root: T.Group, driver: boolean) {
         smiles: [geometry(portraitSmile(0)), geometry(portraitSmile(1))],
         strap: piece(chest, 'rangefinder-strap', rangefinderStrap()),
         glass: piece(head, 'goggles', lens, true),
-        hair: joint(head, 'ponytail'),
         scarf: joint(chest, 'scarf'),
       }
   if (expression) {
-    expression.mouth.position.y = -0.078
+    expression.mouth.position.y = -0.068
     expression.mouth.castShadow = expression.eyes.castShadow = false
-    expression.hair.position.set(0, -0.054, 0.139)
     expression.scarf.position.set(-0.089, 0.494, 0.058)
-    piece(expression.hair, 'locks', ponytail())
     piece(expression.scarf, 'kerchief', scarfEnd())
-    piece(hips, 'belt', belt())
+    piece(hips, 'belt', belt()).scale.x = 1.132
   } else {
     // These small kits have already been tessellated. Append their arrays
     // rather than creating temporary Three geometries to merge them.
@@ -74,8 +73,9 @@ export function buildJiYao(root: T.Group, driver: boolean) {
       face.n.push(...k.n)
       face.c.push(...k.c)
     }
-    face.ball('#331c22', [0, -0.074, 0.167], [0.046, 0.072, 0.061])
-    face.ball('#a83b3b', [0, -0.078, -0.086], [0.022, 0.005, 0.004])
+    for (let i = 0; i < mouth.p.length; i += 3) face.p.push(mouth.p[i], mouth.p[i + 1] - 0.068, mouth.p[i + 2])
+    face.n.push(...mouth.n)
+    face.c.push(...mouth.c)
   }
   piece(head, 'portrait', face)
   const camera = joint(root, 'rangefinder')
@@ -112,6 +112,15 @@ export function buildJiYao(root: T.Group, driver: boolean) {
         : undefined,
     }
   })
+  for (const { upper, lower, leg, glove } of sides) {
+    upper.scale.x = upper.scale.z = driver ? 1.06 : 1.142
+    lower.scale.x = lower.scale.z = driver ? 1.043 : 1.119
+    glove.scale.x = glove.scale.z = 1.061
+    if (leg) {
+      leg.thigh.scale.x = leg.thigh.scale.z = 1.084
+      leg.shin.scale.x = leg.shin.scale.z = 1.092
+    }
+  }
   return {
     root,
     hips,

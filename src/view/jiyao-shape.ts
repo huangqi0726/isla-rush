@@ -18,7 +18,7 @@ export const navy = '#21294b',
   brass = '#daa156'
 export const carbon = '#222737',
   leather = '#613629',
-  skin = '#edab82'
+  skin = '#e6a06b'
 
 type Coordinates = (u: number, v: number) => V3
 type Tone = Paint | ((u: number, v: number) => Paint)
