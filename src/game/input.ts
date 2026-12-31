@@ -10,6 +10,21 @@ export function drivingAction(sim: Simulation) {
   if (!sim.driving || sim.tour || sim.rewind) return
   if (sim.journey?.id === 2 && sim.journey.found >= 6) return 'bank'
   if (sim.inEvent) return
+  const host = sim.nearbyHost
+  if (
+    host &&
+    Math.abs(sim.car.speed) < 3.34 &&
+    !sim.attempt &&
+    !sim.zone &&
+    (!sim.nav || sim.nav.point === host.stop)
+  )
+    return 'chat'
+  if (sim.nearbyTask?.action === 'horn') return 'horn'
+  if (sim.nearbyTask?.action === 'photo') return 'photo'
+  const scene=sim.scenicSpot
+  if (Math.abs(sim.car.speed) < 4 && scene && sim.toast.time<.1 && (!sim.nav || sim.nav.point === scene.pose)
+    && (Math.hypot(sim.car.x-scene.pose.x,sim.car.z-scene.pose.z)<18 || (sim.near<0&&sim.nearPost<0)))
+    return 'photo'
   if (
     !sim.attempt &&
     !sim.zone &&

@@ -5,12 +5,16 @@ import { wildAt } from '../core/backcountry'
 import { snapField } from '../core/approaches'
 import { terrainY } from '../core/land'
 import { landmarks } from '../core/places'
+import { panoramas } from '../core/panorama'
+import { citizens } from '../core/residents'
+import { liveries, paintFor } from '../game/gallery'
+import { stories } from '../game/errands'
 import { livingThemes, waystops } from '../core/living-sites'
 import { nextStop, stopByPoint, stopProgress } from '../game/stops'
 import { passport, journeyReport, keepsakes, showCard, getCard } from './journal'
 import { REGIONS, regionAt } from '../core/world'
 import { gateways } from '../game/data'
-import { nearestRoad, roads } from '../core/roads'
+import { nearestRoad, roads, roadById } from '../core/roads'
 import { dist, km, timeText } from '../core/math'
 import { type Simulation } from '../game/sim'
 import { boards, carSpecs, paints, races, starCount } from '../game/data'
@@ -18,6 +22,7 @@ import { type Preferences, unlocked } from '../game/save'
 import { type Hud } from './hud'
 import { btn, ctl, icon, stars } from './icons'
 import { vehicleIcon } from './vehicle-icons'
+import { conversation } from './conversation'
 import type { View } from '../view/renderer'
 import { timeNames, weatherNames, paceNames } from '../game/climate'
 
@@ -26,7 +31,7 @@ const cover = (id: number) =>
   `--tone:${REGIONS[id].color};--vista:url('${cards['../art/cards/' + id + '.webp'] || ''}')`
 const network = roads.reduce((sum, r) => sum + r.length, 0)
 type MapPage = 'events' | 'scenes' | 'stunts' | 'wild' | 'stops'
-export const cameraNames = ['追逐', '微缩', '低机位', '车头']
+export const cameraNames = ['追逐', '微缩', '低机位', '车头', '座舱']
 const qualities = ['流畅', '均衡', '精致'],
   difficulty = ['休闲', '标准', '高手']
 const hints = [
@@ -87,7 +92,9 @@ export class Panels {
     public sim: Simulation,
     public hud: Hud,
     public view: View
-  ) {}
+  ) {
+    hud.atlas.photoSpots = panoramas.map(v => v.pose)
+  }
   get el() {
     return this.hud.overlay
   }
@@ -100,6 +107,7 @@ export class Panels {
       return
     }
     this.el.className = 'mode-' + p
+    if (p === 'chat') this.el.innerHTML = conversation(sim)
     if (p === 'passport') this.passport(this.chapter)
     if (p === 'report') this.el.innerHTML = journeyReport(sim)
     if (p === 'postcard') this.el.innerHTML = showCard(this.cardRegion, this.stored)
@@ -199,6 +207,14 @@ export class Panels {
     const locations = a.stops ? waystops : a.challenges ? stunts : landmarks,
       region = REGIONS[a.region]
     const progress = stopProgress(a.region, s.stops)
+    const shots = a.exhibit && !a.stops && !a.wild
+    const host = citizens[a.region]
+    const shot = panoramas[a.region]
+    const feature = a.stops
+      ? `<button class="track spot special-stop" data-act="friend-${a.region}" style="--track:#ff9867"><i>${icon(a.region === 0 ? 'fish' : 'talk')}</i><span><b>${host.name} · ${host.job}</b><small>${a.region === 0 ? '码头海钓' : stories[a.region].title}</small></span><em>${s.errand?.region === a.region ? '进行中' : s.favors[a.region] ? '老朋友' : '岛民'}</em></button>`
+      : shots
+        ? `<button class="track spot special-stop" data-act="vista-${a.region}" style="--track:#75e6cc"><i>${icon('camera')}</i><span><b>${shot.name}</b><small>${liveries[a.region].name} · ${timeNames[shot.camera.light]}</small></span><em>${s.photos[a.region] ? '已取景' : '七岛取景'}</em></button>`
+        : ''
     const items =
       a.exhibit || a.challenges
         ? locations
@@ -225,20 +241,31 @@ export class Panels {
                 : `<button data-act="pick-${i}" class="track" style="--track:${r.color}"><i>${icon('flag')}</i><span><b>${r.name}</b><small>${r.type} · ${km(r.path.length)}</small></span>${stars(s.medals[i])}</button>`
             )
             .join('')
-    this.el.innerHTML = `<section class="book">
-    <div class="chart"><canvas id="chart" width="1450" height="1450" aria-label="风屿全图，可点击道路放置导航点"></canvas>
+    const previous = this.el.querySelector<HTMLCanvasElement>(`.book[data-region="${a.region}"] #chart`)
+    this.el.innerHTML = `<section class="book" data-region="${a.region}">
+    <div class="chart"><canvas id="chart" width="1450" height="1450" aria-label="${region.name}地图，可点击放置路标，滚轮缩放，拖动平移，按 0 还原"></canvas>
+      <div class="map-zoom" data-map-control role="group" aria-label="地图缩放" hidden>
+        <button type="button" data-map-zoom="in" title="放大地图 +" aria-label="放大地图">+</button>
+        <button type="button" data-map-zoom="reset" title="还原地图 0" aria-label="还原地图">1×</button>
+        <button type="button" data-map-zoom="out" title="缩小地图 −" aria-label="缩小地图">−</button>
+      </div>
       <button class="to-world" data-act="world">${icon('left')} 世界地图</button><span class="compass">N</span>
       <button class="find-road" data-act="discover-${a.region}" title="绿色为已经开过的路 · ${km(coverage.driven)} / ${km(coverage.total)}" ${coverage.percent === 100 ? 'disabled' : ''}><i></i>已探索 ${coverage.percent}% ${coverage.percent < 100 ? '<strong>找条新路 ↗</strong>' : '· 全路网'} </button>
       <div class="legend">${a.stops ? `<span>${livingThemes[a.region]}</span><span>本岛 ${progress.count}/${progress.total}</span><span>全岛探访 ${s.stops.length}/${waystops.length}</span>` : `<span><b></b>奖励牌 ${s.boards.filter(Boolean).length}/${boards.length}</span><span><b></b>赛事 ${starCount(s.medals)}/${races.length * 3} ★</span><span><b></b>特技 ${totalStuntStars(s)}/${stunts.length * 3} ★</span>`}</div>
     </div>
     <div class="routes ${a.exhibit ? 'tour-list' : ''}"><div class="place region-cover" style="${cover(a.region)}"><button class="place-name" data-act="world"><b>${region.name}</b><small>${region.subtitle}</small></button><button class="jump" data-act="jump-${a.region}">进入地区 ${icon('right')}</button></div>
     <header><div class="tabs"><button data-act="events" class="${!a.exhibit && !a.challenges ? 'here' : ''}">赛事</button><button data-act="stunts" class="${a.challenges ? 'here' : ''}">特技</button><button data-act="wild" class="${a.wild ? 'here' : ''}">越野</button><button data-act="scenes" class="${a.exhibit && !a.wild && !a.stops ? 'here' : ''}">打卡</button><button data-act="stops" class="${a.stops ? 'here' : ''}">探访</button></div>${ctl('back', 'close', '返回 Esc', 'dot close')}</header>
-      <div class="eventlist ${a.stops ? 'stop-list' : a.challenges ? 'challenges' : ''}">${items}</div>
+      <div class="eventlist ${a.stops ? 'stop-list' : a.challenges ? 'challenges' : shots ? 'shot-list' : ''}">${feature}${items}</div>
       <button data-act="post-${a.region}" class="journal-cta">${icon('book')} 公路护照 <span>${s.stamps[a.region] ? '已盖章' : '本地挑战'}</span>${icon('right')}</button>
       <div class="selection"></div>
       <div class="map-help"><button data-act="route-${a.region}">导航至${region.name}</button> ${this.sim.nav ? '<button data-act="clear">取消导航</button>' : '<button data-act="tour-' + a.region + '">环岛观光 ' + icon('arrow') + '</button>'}</div>
     </div></section>`
-    const canvas = this.el.querySelector<HTMLCanvasElement>('#chart')!
+    const placeholder = this.el.querySelector<HTMLCanvasElement>('#chart')!
+    if (previous) placeholder.replaceWith(previous)
+    const canvas = previous ?? placeholder
+    for (const btn of this.el.querySelectorAll<HTMLButtonElement>('[data-map-zoom]')) {
+      btn.onclick = () => a.zoomBy(btn.dataset.mapZoom === 'in' ? 1.4 : btn.dataset.mapZoom === 'out' ? 1 / 1.4 : 0)
+    }
     canvas.onclick = e => {
       const rect = canvas.getBoundingClientRect()
       const p = a.point((e.clientX - rect.x) / rect.width, (e.clientY - rect.y) / rect.height)
@@ -253,8 +280,13 @@ export class Panels {
         return
       }
       const hit = a.pick(p)
+      if (hit?.kind === 'photo' || hit?.kind === 'person') {
+        this.feature(hit.kind === 'photo', hit.index)
+        return
+      }
       if (hit?.kind === 'event') {
         this.select(hit.index)
+        this.el.querySelector<HTMLElement>('.track.selected')?.scrollIntoView({ block: 'nearest' })
         return
       }
       if (hit?.kind === 'place') {
@@ -280,18 +312,23 @@ export class Panels {
     a.exhibit = page === 'scenes' || page === 'wild' || a.stops
     a.wild = page === 'wild'
     a.challenges = page === 'stunts'
-    a.pin = a.stops
-      ? ((nextStop(a.region, this.sim.car, this.sim.save.stops) ?? waystops.find(s => s.region === a.region))
-          ?.pose ?? null)
-      : a.challenges
-        ? (stunts.find(t => a.contains(t.pose))?.pose ?? null)
-        : a.exhibit
-          ? ((
-              landmarks.find(
-                (t, i) => a.contains(t.pose) && !!wildAt(t.pose) === a.wild && !this.sim.save.visited[i]
-              ) ?? landmarks.find(t => a.contains(t.pose) && !!wildAt(t.pose) === a.wild)
-            )?.pose ?? null)
-          : null
+    a.pin =
+      page === 'scenes' && !this.sim.save.photos[a.region]
+        ? panoramas[a.region].pose
+        : a.stops && (!this.sim.save.favors[a.region] || this.sim.save.errand?.region === a.region)
+          ? citizens[a.region].stop
+          : a.stops
+            ? ((nextStop(a.region, this.sim.car, this.sim.save.stops) ?? waystops.find(s => s.region === a.region))
+                ?.pose ?? null)
+            : a.challenges
+              ? (stunts.find(t => a.contains(t.pose))?.pose ?? null)
+              : a.exhibit
+                ? ((
+                    landmarks.find(
+                      (t, i) => a.contains(t.pose) && !!wildAt(t.pose) === a.wild && !this.sim.save.visited[i]
+                    ) ?? landmarks.find(t => a.contains(t.pose) && !!wildAt(t.pose) === a.wild)
+                  )?.pose ?? null)
+                : null
     const near = this.sim.near
     a.selection =
       page === 'events'
@@ -308,7 +345,13 @@ export class Panels {
     const a = this.hud.atlas
     a.pin = (a.stops ? waystops : a.challenges ? stunts : landmarks)[i].pose
     this.select(-1)
-    if (a.stops) this.el.querySelector<HTMLElement>('.track.selected')?.scrollIntoView({ block: 'nearest' })
+    this.el.querySelector<HTMLElement>('.track.selected')?.scrollIntoView({ block: 'nearest' })
+  }
+  feature(camera: boolean, i: number) {
+    const a = this.hud.atlas
+    a.pin = camera ? panoramas[i].pose : citizens[i].stop
+    this.select(-1)
+    this.el.querySelector<HTMLElement>('.track.selected')?.scrollIntoView({ block: 'nearest' })
   }
   select(i: number) {
     const a = this.hud.atlas,
@@ -319,8 +362,18 @@ export class Panels {
     a.selection = r ? i : -1
     if (r) a.pin = null
     this.el.querySelectorAll('.track').forEach(el => {
-      const k = Number(el.getAttribute('data-act')!.split('-')[1])
-      el.classList.toggle('selected', a.exhibit || a.challenges ? a.pin === places[k].pose : k === i)
+      const [action, number] = el.getAttribute('data-act')!.split('-')
+      const k = Number(number)
+      el.classList.toggle(
+        'selected',
+        action === 'vista'
+          ? a.pin === panoramas[k].pose
+          : action === 'friend'
+            ? a.pin === citizens[k].stop
+            : a.exhibit || a.challenges
+              ? a.pin === places[k].pose
+              : k === i
+      )
     })
     a.paint(this.sim, this.el.querySelector<HTMLCanvasElement>('#chart')!)
     const selected = this.el.querySelector<HTMLElement>('.selection')!
@@ -351,7 +404,23 @@ export class Panels {
     const stop = a.pin ? stopByPoint.get(a.pin) : undefined
     const progress = stop && stopProgress(stop.region, s.stops)
     const wild = a.pin && wildAt(a.pin)
-    if (stop) {
+    const shot = panoramas.find(v => v.pose === a.pin)
+    const host = citizens.find(v => v.stop === a.pin)
+    if (shot) {
+      text = shot.name
+      label =
+        timeNames[shot.camera.light] +
+        '取景 · ' +
+        (s.photos[shot.region]
+          ? '已解锁「' + liveries[shot.region].name + '」涂装。'
+          : '到达后按 F 拍下地标，解锁「' + liveries[shot.region].name + '」涂装。')
+    } else if (host) {
+      text = host.name + ' · ' + host.job
+      label =
+        host.region === 0
+          ? '在码头借竿，钓起六种海鱼。'
+          : stories[host.region].title + ' · ' + stories[host.region].first
+    } else if (stop) {
       text = stop.name
       label = s.stops.includes(stop.key)
         ? livingThemes[stop.region] + ' · 已收录，可随时再访。'
@@ -365,13 +434,17 @@ export class Panels {
         : r.solo
           ? '目标 ' + r.solo + ' 秒'
           : '尚无成绩'
-      : progress
-        ? '本岛 ' + progress.count + ' / ' + progress.total
-        : wild
-          ? '海拔 ' + Math.round(terrainY(wild.pose.x, wild.pose.z)) + ' m · ' + wild.paths.length + ' 条路线'
-          : a.exhibit
-            ? '打卡 ' + s.visited.filter(Boolean).length + ' / ' + landmarks.length
-            : ''
+      : host
+        ? '岛民 ' + s.favors.filter(Boolean).length + ' / ' + citizens.length
+        : shot
+          ? '取景 ' + s.photos.filter(Boolean).length + ' / ' + panoramas.length
+          : progress
+            ? '本岛 ' + progress.count + ' / ' + progress.total
+            : wild
+              ? '海拔 ' + Math.round(terrainY(wild.pose.x, wild.pose.z)) + ' m · ' + wild.paths.length + ' 条路线'
+              : a.exhibit
+                ? '打卡 ' + s.visited.filter(Boolean).length + ' / ' + landmarks.length
+                : ''
     const record = r ? sim.personal.get(r, s.model) : null
     const trialButton = r
       ? '<button type="button" class="action quiet go-trial" title="晴天单车 · 与同车型最佳影子竞速" data-act="trial">' +
@@ -393,19 +466,23 @@ export class Panels {
       '</small></span></button>'
     const actions = r
       ? trialButton + btn('start', 'flag', '开始比赛', 'action primary')
-      : progress && stop
-        ? shortcut('travel', '附近出发', stop.road ? '公路旁' : '越野入口', progress.count === progress.total) +
-          (progress.count < progress.total ? shortcut('cruise', '本岛巡游', '连续导航', true) : '')
-        : wild
-          ? wild.paths
-              .map((path, i) => shortcut('trail-' + i, '入口 ' + (i ? 'B' : 'A'), km(path.length), i === 0))
-              .join('')
-          : stunt
-            ? stunt.group === 'ramps'
-              ? btn('travel', 'boost', '跳台助跑', 'action primary')
-              : shortcut('travel', '正向助跑', km(planStunt(stunt).approachPath.length), true) +
-                shortcut('reverse', '反向助跑', km(planStunt(stunt, -1).approachPath.length))
-            : btn('travel', 'boost', '快速前往', 'action primary')
+      : host
+        ? btn('travel', 'talk', '去见' + host.name, 'action primary')
+        : shot
+          ? btn('travel', 'camera', s.photos[shot.region] ? '再次取景' : '附近出发', 'action primary')
+          : progress && stop
+            ? shortcut('travel', '附近出发', stop.road ? '公路旁' : '越野入口', progress.count === progress.total) +
+              (progress.count < progress.total ? shortcut('cruise', '本岛巡游', '连续导航', true) : '')
+            : wild
+              ? wild.paths
+                  .map((path, i) => shortcut('trail-' + i, '入口 ' + (i ? 'B' : 'A'), km(path.length), i === 0))
+                  .join('')
+              : stunt
+                ? stunt.group === 'ramps'
+                  ? btn('travel', 'boost', '跳台助跑', 'action primary')
+                  : shortcut('travel', '正向助跑', km(planStunt(stunt).approachPath.length), true) +
+                    shortcut('reverse', '反向助跑', km(planStunt(stunt, -1).approachPath.length))
+                : btn('travel', 'boost', '快速前往', 'action primary')
     const changeCar = r
       ? `<button type="button" class="race-car" data-act="garage" title="赛前换车" aria-label="赛前换车，当前${sim.spec.name}">${icon('garage')}${sim.spec.name}${icon('right')}</button>`
       : ''
@@ -417,6 +494,36 @@ export class Panels {
       r = races[a.selection],
       sim = this.sim
     const stop = a.pin && stopByPoint.get(a.pin)
+    const shot = panoramas.find(v => v.pose === a.pin)
+    const host = citizens.find(v => v.stop === a.pin)
+    if (host) {
+      if (nav) sim.setWaypoint(host.stop, host.name + ' · ' + host.job)
+      else {
+        sim.teleport(host.stop)
+        sim.talk()
+      }
+      return
+    }
+    if (shot) {
+      if (!nav && sim.save.photos[shot.region]) {
+        sim.teleport(shot.pose)
+        sim.open('photo')
+        return
+      }
+      if (!nav) {
+        const road = roadById[shot.road]
+        const forward = Math.cos(shot.pose.h - road.at(shot.s).h) > 0 ? 1 : -1
+        const p = road.at(
+          Math.max(4, Math.min(road.length - 4, shot.s - 240 * forward)),
+          forward * (shot.region === 3 ? -1.59 : 1.59)
+        )
+        if (forward < 0) p.h += Math.PI
+        sim.teleport(p)
+      }
+      sim.setWaypoint(shot.pose, shot.name)
+      sim.notify(shot.name, '沿路线抵达取景点 · 停车拍照解锁涂装')
+      return
+    }
     if (stop) {
       sim.visitStop(stop, !nav && !cruise, cruise)
       return
@@ -459,7 +566,7 @@ export class Panels {
     const stat = (txt: string) => `<div class="car-rating"><span>${txt}</span><i><b></b></i></div>`
     const models = carSpecs.map((c, i) => {
       const open = unlocked(s, i)
-      const preview = vehicleIcon(c.id, paints[s.paints[i]])
+      const preview = vehicleIcon(c.id, paintFor(s, i))
       return `<button type="button" data-act="car-${i}" aria-pressed="false"
         title="${c.name} · ${c.tag}" ${open ? '' : 'disabled aria-describedby="car-unlock"'}>${preview}${c.name}${open ? '' : icon('lock')}</button>`
     })
@@ -479,7 +586,16 @@ export class Panels {
         ${unlocked(s, 3) ? '' : `<div id="car-unlock" class="unlock">${icon('lock')} 凌光 X　${starCount(s.medals)}/6 ★ 或 ${s.xp.toLocaleString()}/8,000 XP 解锁</div>`}
       </div>
       <div class="garage-finish">
+        <div class="paint-tabs">
+          <button type="button" data-finish="solid" aria-pressed="true">车漆</button>
+          <button type="button" data-finish="edition" aria-pressed="false">七岛涂装　${s.photos.filter(Boolean).length}/7</button>
+          <small class="paint-name" aria-live="polite"></small>
+        </div>
         <div class="colors" role="group" aria-label="选择车漆">${paints.map((c, i) => `<button type="button" data-act="paint-${i}" aria-label="漆色 ${i + 1}" aria-pressed="false" style="--color:${c}">${icon('check')}</button>`).join('')}</div>
+        <div class="wraps" role="group" aria-label="选择七岛涂装">
+          <button type="button" data-act="wrap-0" aria-label="原漆" title="恢复原漆" aria-pressed="false">${icon('reset')}</button>
+          ${liveries.map((l, i) => `<button type="button" data-act="wrap-${i + 1}" title="${l.name} · ${s.photos[i] ? '已解锁' : '拍摄' + panoramas[i].name + '解锁'}" aria-label="${l.name}" aria-pressed="false" class="${s.photos[i] ? '' : 'waiting'}" style="--ink1:${l.primary};--ink2:${l.secondary};--glint:${l.flash};--band:${l.accent}">${icon(s.photos[i] ? 'check' : 'lock')}</button>`).join('')}
+        </div>
         ${keepsakes(this.sim)}
       </div>
       ${this.sim.prevPanel === 'map' ? btn('back', 'check', '确认并返回赛事', 'action primary wide') : btn('drive', 'play', '驾驶这辆车', 'action primary wide')}
@@ -491,6 +607,12 @@ export class Panels {
         card.dataset.tab = button.dataset.page!
         for (const item of tabs) item.setAttribute('aria-pressed', String(item === button))
       }
+    for (const entry of card.querySelectorAll<HTMLButtonElement>('[data-finish]')) {
+      entry.onclick = () => {
+        card.dataset.coating = entry.dataset.finish!
+        this.syncGarage()
+      }
+    }
     this.syncGarage()
   }
   // Keep the mounted card, toolbar and buttons. Replacing the overlay here
@@ -498,8 +620,8 @@ export class Panels {
   syncGarage() {
     const card = this.el.querySelector<HTMLElement>('.garage-card')
     if (!card) return
-    const { model, paints: colors, charm } = this.sim.save
-    const select = (group: 'car' | 'paint' | 'charm', i: number) => {
+    const { model, paints: colors, charm, wraps } = this.sim.save
+    const select = (group: 'car' | 'paint' | 'charm' | 'wrap', i: number) => {
       const next = card.querySelector<HTMLButtonElement>(`[data-act="${group}-${i}"]`)!
       if (next.getAttribute('aria-pressed') === 'true') return
       const previous = card.querySelector(`[data-act^="${group}-"][aria-pressed="true"]`)
@@ -523,10 +645,19 @@ export class Panels {
         .forEach((bar, i) => (bar.style.width = Math.min(100, ratings[i] * 100) + '%'))
       if (card.querySelector('.cars button:focus')) carButton.focus({ preventScroll: true })
     }
-    if (select('paint', colors[model])) {
+    const changed = select('wrap', wraps[model])
+    if (select('paint', colors[model]) || changed || carButton) {
       const icon = card.querySelector<SVGElement>(`[data-act="car-${model}"] .vehicle-icon`)!
-      icon.style.color = paints[colors[model]]
+      icon.style.color = paintFor(this.sim.save, model)
     }
+    if (carButton || changed) card.dataset.coating = wraps[model] ? 'edition' : 'solid'
+    for (const t of card.querySelectorAll<HTMLButtonElement>('[data-finish]'))
+      t.setAttribute('aria-pressed', String(t.dataset.finish === card.dataset.coating))
+    card.querySelector('.paint-name')!.textContent = wraps[model]
+      ? liveries[wraps[model] - 1].name
+      : card.dataset.coating === 'edition'
+        ? '拍摄地标解锁'
+        : ''
     const keepsake = select('charm', charm)
     if (keepsake) card.querySelector('.locker span')!.textContent = keepsake.title
   }
@@ -538,6 +669,7 @@ export class Panels {
       ${btn('back', 'play', '继续驾驶', 'action primary wide')}
       <div class="rows">
       ${r ? row('retry', 'reset', '重新比赛') + row('retire', 'flag', this.sim.journey ? '退出挑战' : '退出赛事') : row('map', 'map', '世界地图', 'M') + row('garage', 'garage', '车库', 'G')}
+      ${!r && s.errand ? row('resumeJob', 'talk', '继续委托', citizens[s.errand.region].name) : ''}
       ${r ? '' : row('passport', 'book', '公路护照', 'B')}
       ${r ? '' : row('tour', 'route', this.sim.tour ? '接管车辆' : '环岛观光', 'T')}
       ${row('photo', 'camera', '拍照模式', 'F')}${row('help', 'keys', '驾驶指南')}${row('settings', 'settings', '设置')}${r ? '' : row('home', 'home', '返回营地')}
@@ -601,6 +733,23 @@ export class Panels {
       ${btn('nextRace', 'flag', '下一场比赛', 'action quiet wide')}</section>`
   }
   photo() {
-    this.el.innerHTML = `<div class="photo-tools">${ctl('back', 'close', '退出拍照模式')}${this.sim.trial ? '' : btn('time', 'clock', this.sim.climate.clock, 'action night') + btn('weather', 'cloud', weatherNames[this.sim.save.prefs.weather], 'action night')}${btn('postcard', 'book', getCard(regionAt(this.sim.car.x, this.sim.car.z)) ? '更新明信片' : '存入护照', 'action night')}${btn('save-photo', 'save', '保存照片', 'action primary')}</div><div class="orbit-hint">拖动环视 · 滚轮缩放 · 护照每岛保留一张明信片</div>`
+    const s = this.sim,
+      v = s.exposure?.view
+    const info = v
+      ? `<div class="lens-guide"><div><b>${v.name}</b><small class="lens-state"></small></div>${ctl('compose', 'reset', '恢复推荐取景')}</div>`
+      : ''
+    this.el.innerHTML = `<div class="photo-tools">${ctl('back', 'close', '退出拍照模式')}${s.trial ? '' : btn('time', 'clock', s.climate.clock, 'action night') + btn('weather', 'cloud', weatherNames[s.exposure?.weather ?? s.save.prefs.weather], 'action night')}${btn('postcard', 'book', getCard(regionAt(s.car.x, s.car.z)) ? '更新明信片' : '存入护照', 'action night')}${btn('save-photo', 'save', '保存照片', 'action primary')}</div>${info}<div class="orbit-hint">拖动环视 · 滚轮缩放 · 护照每岛保留一张明信片</div>`
+  }
+  frameHint(framed: boolean) {
+    const v = this.sim.exposure?.view
+    if (!v) return
+    const label = this.el.querySelector<HTMLElement>('.lens-state')
+    if (!label) return
+    const text = this.sim.save.photos[v.region]
+      ? '已解锁 · ' + liveries[v.region].name
+      : framed
+        ? '拍下地标，解锁「' + liveries[v.region].name + '」'
+        : '地标已出画 · 点右侧复位'
+    if (label.textContent !== text) label.textContent = text
   }
 }

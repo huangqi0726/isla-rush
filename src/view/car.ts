@@ -470,7 +470,8 @@ export class Vehicle {
   constructor(
     public model = 0,
     public paint = paints[0],
-    public low = false
+    public low = false,
+    public wrap = 0
   ) {
     const build = low ? Kit : CoachKit
     const k = new build(),
@@ -511,7 +512,7 @@ export class Vehicle {
           shininess: 19,
           specular: new T.Color(0.052, 0.024, 0.033),
         })
-      : enamel()
+      : enamel(paint, wrap)
     this.body.add(windows.mesh(low ? paintMat : glazed(), false))
     if (!low) {
       optics(model, this.shape, k, lights, brakes)

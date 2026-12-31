@@ -12,6 +12,8 @@ import { journeyNames, outposts } from './journeys'
 import type { Simulation } from './sim'
 import { waystops } from '../core/living-sites'
 import { stopByPoint } from './stops'
+import { panoramas } from '../core/panorama'
+import { citizens } from '../core/residents'
 
 type Goal = { point: Point; label: string; section?: SectionGoal; cruise?: boolean }
 type Direction = 1 | -1
@@ -20,6 +22,8 @@ export type Trip = Goal & { pose: Sample; region: number; path: Path; direction:
 // Never read display text, world geometry or a vehicle transform from storage.
 // Retain object identity for wildAt() and the race / outpost priority rules.
 const targets = [
+  ...citizens.map(person => ({ id: 'friend:' + person.region, point: person.stop, label: person.name })),
+  ...panoramas.map(v => ({ id: 'camera:' + v.region, point: v.pose, label: v.name })),
   ...waystops.map(stop => ({ id: 'stop:' + stop.key, point: stop.pose, label: stop.name })),
   ...wildPlaces.map(f => ({ id: 'wild:' + f.kind, point: f.pose, label: f.name })),
   ...landmarks.filter(l => !wildAt(l.pose)).map(l => ({ id: 'place:' + l.name, point: l.pose, label: l.name })),

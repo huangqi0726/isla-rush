@@ -4,6 +4,9 @@ import { nearVista, scenicWeight } from '../core/backcountry'
 import { ground } from '../core/land'
 import type { Controls } from '../game/input'
 import type { Simulation } from '../game/sim'
+import { panoramaCamera } from './picture'
+import { cockpitPose } from './cockpit'
+import { citizens } from '../core/residents'
 
 // Camera setback, height, look-ahead, horizontal offset and field of view.
 const postcardViews: Record<string, number[]> = {
@@ -17,6 +20,9 @@ const postcardViews: Record<string, number[]> = {
   tide: [16, 12.5, 13.2, -3.1, 52],
 }
 export class CameraRig {
+  cockpitActive = false
+  cockpitYaw = 0
+  cockpitPitch = 0
   launch = 0
   yaw = 0
   pitch = 0
@@ -47,6 +53,7 @@ export class CameraRig {
     const isPhoto = sim.panel === 'photo',
       podium = sim.panel === 'results' || sim.panel === 'report'
     const orbit = isIntro || isGarage || podium || isPhoto
+    this.cockpitActive = false
     const free = ctrl.freeLook && !orbit && !sim.panel
     const reset = sim.cameraCut !== this.cut
     this.cut = sim.cameraCut
@@ -75,7 +82,7 @@ export class CameraRig {
     // A free camera uses a world-space heading. Keep updating the ordinary
     // chase rig underneath so leaving free look immediately faces the road.
     if (!free) this.lookAnchor = null
-    else if (this.lookAnchor === null || reset) this.lookAnchor = selected === 3 ? d.h : this.yaw
+    else if (this.lookAnchor === null || reset) this.lookAnchor = selected >= 3 ? d.h : this.yaw
     const carYaw = d.h - d.slip * 0.49
     const speed = clamp(this.speed / 65)
     // Follow the car's heading through gear changes. Only lookBack turns the view around.
@@ -83,7 +90,38 @@ export class CameraRig {
     this.pitch = damp(this.pitch, d.pitch, 5.4, dt)
     const toy = selected === 1,
       low = selected === 2
+    if (sim.panel === 'chat' && citizens[sim.speaker]) {
+      const { pose: p } = citizens[sim.speaker],
+        y = ground(p.x, p.z)
+      const horizontal = c.aspect > 1.15
+      const eye = offset(p, p.h, 0.35, 2.45)
+      const aim = offset(p, p.h, horizontal ? -0.48 : 0)
+      c.near = 0.126
+      c.fov = horizontal ? 34 : 44
+      c.position.set(eye.x, y + 1.58, eye.z)
+      c.lookAt(aim.x, y + (horizontal ? 1.372 : 1.124), aim.z)
+      c.updateProjectionMatrix()
+      return
+    }
+    if (selected === 4 && !orbit && !ctrl.lookBack && sim.panel !== 'fishing' && start > 0.988) {
+      this.cockpitActive = true
+      const heading = (this.lookAnchor ?? d.h) - d.h
+      this.cockpitYaw = clamp(heading + ctrl.orbit, -1.152, 1.152)
+      this.cockpitPitch = clamp(-ctrl.elevation, -0.344, 0.32)
+      // Absorb extra travel at the neck stops. Continuing a mouse sweep
+      // past pi must never jump directly from one side window to the other.
+      if (free) {
+        ctrl.orbit = this.cockpitYaw - heading
+        ctrl.elevation = -this.cockpitPitch
+      }
+      cockpitPose(c, d, sim.save.model, this.cockpitYaw, this.cockpitPitch, this.pitch)
+      return
+    }
     this.hood = selected === 3 && !orbit && start > 0.988 && !ctrl.lookBack
+    if (isPhoto && sim.exposure) {
+      panoramaCamera(c, d, sim.exposure.view, ctrl.orbit, ctrl.elevation, ctrl.zoom)
+      return
+    }
     if (this.hood) {
       const p = offset(d, d.h, 0, 1.075)
       const bonnetY = d.y + sim.spec.bonnet + this.pitch * 1.06

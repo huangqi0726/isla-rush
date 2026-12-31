@@ -14,6 +14,7 @@ import { type Simulation } from '../game/sim'
 import { paints, ramps, rivalPaint } from '../game/data'
 import { matrix, canvasMap, color, axisZ } from './kit'
 import { animateLoose } from './knock'
+import { paintFor } from '../game/gallery'
 import type { Knock } from '../game/knock'
 import type { Scenery } from './scenery'
 
@@ -372,7 +373,7 @@ export class Actors {
     this.traffic = new TrafficViews(scene)
     this.people = new Sidewalk(scene, sim.map)
     this.fx = new Effects(scene, camera)
-    this.player = new Vehicle(d.model, paints[d.paints[d.model]])
+    this.player = new Vehicle(d.model, paintFor(d, d.model), false, d.wraps[d.model])
     scene.add(this.player.root)
     let active = false
     const shade = scenery.batches.get('shade')
@@ -415,11 +416,11 @@ export class Actors {
     const d = sim.car,
       s = sim.save,
       c = s.model,
-      p = paints[s.paints[c]]
-    if (c !== this.player.model || p !== this.player.paint) {
+      p = paintFor(s, c)
+    if (c !== this.player.model || p !== this.player.paint || s.wraps[c] !== this.player.wrap) {
       this.keepsakes.detach()
       this.player.dispose()
-      this.player = new Vehicle(c, p)
+      this.player = new Vehicle(c, p, false, s.wraps[c])
       this.last = d.wheel
       this.scene.add(this.player.root)
     }

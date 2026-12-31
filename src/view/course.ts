@@ -237,9 +237,12 @@ export class Course {
     const d = sim.car,
       r = sim.race,
       run = sim.run
-    this.boards.forEach((m, i) => (m.visible = !sim.inEvent && !sim.save.boards[i] && dist(d, m.position) < 174))
-    for (const m of this.drift) m.visible = !sim.inEvent && dist(d, m.position) < 170
-    for (const m of this.traps) m.visible = dist(d, m.position) < 197
+    const scenic = sim.panel === 'photo' || sim.panel === 'chat' || sim.panel === 'fishing'
+    this.boards.forEach(
+      (m, i) => (m.visible = !scenic && !sim.inEvent && !sim.save.boards[i] && dist(d, m.position) < 174)
+    )
+    for (const m of this.drift) m.visible = !scenic && !sim.inEvent && dist(d, m.position) < 170
+    for (const m of this.traps) m.visible = !scenic && !sim.inEvent && dist(d, m.position) < 197
     for (const m of this.jumps) m.visible = !sim.inEvent && !sim.tour && dist(d, m.position) < 217
     this.ends.forEach((m, i) => {
       if (m) m.visible = r === races[i] && dist(d, m.position) < 228
@@ -258,8 +261,7 @@ export class Course {
       flag.rotation.set(slope.pitch, -p.h, slope.roll, 'YXZ')
       flag.scale.set(1, i === 0 ? 1 : 0.647, 1)
     })
-    this.line.visible =
-      sim.panel !== 'photo' && sim.save.prefs.guide && !!(r || sim.nav || (sim.journey && sim.journey.id !== 2))
+    this.line.visible = !scenic && sim.save.prefs.guide && !!(r || sim.nav || (sim.journey && sim.journey.id !== 2))
     if (this.line.visible) {
       if (r && run) this.guide(r.path, run.progress, sim)
       else if (sim.journey) this.guide(adventures[sim.journey.id].path, sim.journey.progress, sim)

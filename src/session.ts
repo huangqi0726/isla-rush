@@ -14,6 +14,12 @@ import { Panels, cameraNames } from './ui/panels'
 import { RoadLights } from './view/lights'
 import { Actors } from './view/actors'
 import { CameraRig } from './view/camera'
+import { cockpit } from './view/cockpit'
+import { Fishing } from './view/fishing'
+import { makeFishingUI } from './ui/fishing'
+import { inFrame } from './view/picture'
+import { applyWrap } from './game/gallery'
+import { panoramas } from './core/panorama'
 import { Course } from './view/course'
 import { races } from './game/data'
 import { clamp } from './core/math'
@@ -27,6 +33,9 @@ export class Session {
   private stampPhoto = false
   actors: Actors
   camera: CameraRig
+  private fishing: Fishing
+  private angling?: ReturnType<typeof makeFishingUI>
+  private cabin: ReturnType<typeof cockpit>
   course: Course
   lights: RoadLights
   elapsed = 0
@@ -39,11 +48,13 @@ export class Session {
   private lastRefresh = 0
   constructor(public view: View) {
     const storage = openSave()
+    this.fishing = new Fishing(view.scene, view.camera)
     const sim = (this.sim = new Simulation(storage.data, view.scenery.map))
     this.hud.saveStatus(storage.status)
     void sim.personal.load()
     const prefs = sim.save.prefs
     this.actors = new Actors(view.scene, sim, view.scenery, view.camera)
+    this.cabin = cockpit(view.scene, view.camera)
     this.camera = new CameraRig(view.camera, (this.controls = new Controls(view.canvas)))
     this.course = new Course(view.scene)
     this.lights = new RoadLights(view.scene, view.scenery.lanterns)
@@ -67,8 +78,14 @@ export class Session {
       this.hud.saveStatus(storage.status)
     }
     sim.onChange = () => {
+      if (sim.panel !== 'fishing' && this.angling) {
+        this.fishing.hide()
+        this.angling.hide()
+        this.angling = undefined
+      }
       this.hud.update(sim, performance.now(), c.mode)
       this.panels.draw()
+      if (sim.panel === 'fishing') this.angling ??= makeFishingUI(this.hud.overlay)
       c.resetOrbit()
       this.lastPaint = 0
       if (sim.panel) c.clear()
@@ -88,6 +105,10 @@ export class Session {
     }
     c.onPadAction = key => {
       const confirm = key === 'ShiftLeft'
+      if (sim.panel === 'fishing' && confirm) {
+        this.act('fish')
+        return true
+      }
       if (sim.panel) {
         if (key === 'Space' || key === 'Escape') {
           this.act('back')
@@ -178,6 +199,14 @@ export class Session {
       s.back()
       return
     }
+    if (pan === 'fishing') {
+      if (code === 'Space' || code === 'Enter' || code === 'KeyE') this.act('fish')
+      return
+    }
+    if (pan === 'chat' && (code === 'KeyE' || code === 'Enter')) {
+      this.hud.overlay.querySelector<HTMLButtonElement>('.chat-actions .primary')?.click()
+      return
+    }
     if (code === 'KeyV') {
       this.act('sound')
       return
@@ -256,11 +285,11 @@ export class Session {
     }
     if (code === 'KeyR') s.reset()
     if (code === 'KeyX') s.retryStunt()
-    if (code === 'KeyH') this.audio.cue('horn')
+    if (code === 'KeyH') this.act('horn')
     if (code === 'KeyC') this.act('camera')
     if (code === 'KeyE' || code === 'Enter') {
       const action = drivingAction(s)
-      if (action === 'bank' || action === 'near') this.act(action)
+      if (action) this.act(action)
     }
   }
   act(action: string) {
@@ -269,8 +298,35 @@ export class Session {
       pan = this.panels
     const [k, value] = action.split('-')
     const n = Number(value)
-    this.audio.cue('click')
+    if (k !== 'horn' && k !== 'fish') this.audio.cue('click')
     switch (k) {
+      case 'chat':
+        sim.talk()
+        break
+      case 'greeting':
+      case 'story':
+        sim.dialogue = k === 'greeting' ? 'hello' : 'story'
+        pan.draw()
+        break
+      case 'accept':
+        sim.acceptErrand()
+        if (sim.panel === 'chat') pan.draw()
+        break
+      case 'resumeJob':
+        sim.resumeErrand()
+        break
+      case 'horn':
+        this.audio.cue('horn')
+        sim.errandSignal('horn')
+        return
+      case 'borrow':
+        if (sim.panel === 'chat' && sim.speaker === 0) {
+          sim.open('fishing', 'chat')
+        }
+        break
+      case 'fish':
+        if (sim.panel === 'fishing') this.fishing.press()
+        return
       case 'passport':
       case 'post':
         if (!sim.inEvent) {
@@ -339,6 +395,10 @@ export class Session {
       case 'landmark':
         pan.mark(n)
         break
+      case 'vista':
+      case 'friend':
+        pan.feature(k === 'vista', n)
+        break
       case 'world':
         pan.world()
         break
@@ -374,6 +434,15 @@ export class Session {
       case 'photo':
         sim.open('photo', sim.panel)
         break
+      case 'compose':
+        this.controls.resetOrbit()
+        if (sim.exposure) {
+          sim.exposure.light = sim.exposure.view.camera.light
+          sim.exposure.weather = 1
+          sim.refreshClimate()
+          pan.photo()
+        }
+        break
       case 'showcard':
         pan.cardRegion = n
         sim.open('postcard', 'passport')
@@ -391,13 +460,15 @@ export class Session {
         this.capture = true
         break
       case 'time':
-        if (sim.journey) sim.journey.light = (sim.journey.light + 1) % timeNames.length
+        if (sim.exposure) sim.exposure.light = (sim.exposure.light + 1) % timeNames.length
+        else if (sim.journey) sim.journey.light = (sim.journey.light + 1) % timeNames.length
         else p.light = (p.light + 1) % timeNames.length
         sim.refreshClimate()
         pan.photo()
         break
       case 'weather':
-        p.weather = (p.weather + 1) % weatherNames.length
+        if (sim.exposure) sim.exposure.weather = (sim.exposure.weather + 1) % weatherNames.length
+        else p.weather = (p.weather + 1) % weatherNames.length
         sim.refreshClimate()
         pan.photo()
         break
@@ -407,6 +478,18 @@ export class Session {
         if (sim.panel === 'settings') pan.settings()
         break
       case 'near':
+        if (drivingAction(sim) === 'chat') {
+          sim.talk()
+          break
+        }
+        if (drivingAction(sim) === 'horn') {
+          this.act('horn')
+          break
+        }
+        if (drivingAction(sim) === 'photo') {
+          this.act('photo')
+          break
+        }
         if (drivingAction(sim) !== 'near') break
         if (sim.nearPost >= 0) {
           pan.chapter = sim.nearPost
@@ -450,12 +533,22 @@ export class Session {
         this.lastPaint = 0
         return // swapCar already persisted the selection.
       case 'paint':
-        if (sim.save.paints[sim.save.model] === n) return
+        if (sim.save.paints[sim.save.model] === n && !sim.save.wraps[sim.save.model]) return
         sim.save.paints[sim.save.model] = n
+        sim.save.wraps[sim.save.model] = 0
+        pan.syncGarage()
+        break
+      case 'wrap':
+        if (n && !sim.save.photos[n - 1]) {
+          const name = this.hud.overlay.querySelector('.paint-name')
+          if (name && panoramas[n - 1]) name.textContent = '拍摄' + panoramas[n - 1].name
+          return
+        }
+        if (!applyWrap(sim.save, n)) return
         pan.syncGarage()
         break
       case 'camera':
-        p.camera = (p.camera + 1) % 4
+        p.camera = (p.camera + 1) % cameraNames.length
         this.controls.resetOrbit()
         sim.notify(cameraNames[p.camera] + '视角', '', 1.11)
         break
@@ -486,7 +579,7 @@ export class Session {
             : key === 'flow'
               ? paceNames.length
               : key === 'camera'
-                ? 4
+                ? cameraNames.length
                 : key === 'light'
                   ? timeNames.length
                   : 3
@@ -512,8 +605,14 @@ export class Session {
     const sim = this.sim,
       controls = this.controls,
       panel = sim.panel
+    const interactive = panel === 'chat' || panel === 'fishing'
     const throttle =
-      sim.intro || panel === 'garage' || panel === 'photo' || panel === 'results' || panel === 'report'
+      interactive ||
+      sim.intro ||
+      panel === 'garage' ||
+      panel === 'photo' ||
+      panel === 'results' ||
+      panel === 'report'
     if (
       !this.capture &&
       this.lastPaint &&
@@ -535,21 +634,34 @@ export class Session {
       this.lastSave = sim.elapsed
       sim.persist()
     }
-    const motion = sim.panel && sim.panel !== 'results' && sim.panel !== 'report' ? 0 : dt
+    const motion = sim.panel && sim.panel !== 'results' && sim.panel !== 'report' && !interactive ? 0 : dt
     this.view.frameBudget(dt, sim.driving && !sim.rewind && !this.capture)
     const frame = this.motion.sample(sim, this.accumulator / STEP)
     this.camera.update(frame, dt)
+    if (sim.panel === 'fishing') {
+      const caught = this.fishing.update(dt, sim)
+      if (caught) sim.landFish(caught)
+      this.angling?.update(this.fishing.game, controls.mode)
+    }
     this.actors.update(frame, motion)
+    this.actors.player.root.visible = !this.camera.cockpitActive && !interactive
+    this.cabin.update(frame, motion, this.camera.cockpitActive, this.camera.cockpitYaw, this.camera.cockpitPitch)
     this.course.update(frame)
     this.lights.update(this.view.camera, frame, motion)
     this.hud.update(sim, now, controls.mode)
     this.audio.update(sim, this.view.scenery.metro.trains, this.view.camera.quaternion)
     this.view.portrait =
       sim.intro || panel === 'garage' || panel === 'photo' || panel === 'results' || panel === 'report'
+    this.view.scenicPhoto = !!sim.exposure
+    this.view.cockpit = this.camera.cockpitActive
     this.view.rush = this.view.portrait ? 0 : clamp((Math.abs(sim.car.speed) - 45) / 53 + this.camera.boost * 0.547)
     this.view.draw(frame.car, frame.car.y, motion)
+    if (sim.panel === 'photo' && sim.exposure) this.panels.frameHint(inFrame(this.view.camera, sim.exposure.view))
     if (this.capture) {
       this.capture = false
+      if (sim.panel !== 'photo') return
+      if (sim.exposure && inFrame(this.view.camera, sim.exposure.view)) sim.recordView(sim.exposure.view)
+      sim.errandSignal('photo')
       if (this.stampPhoto) {
         this.stampPhoto = false
         const id = regionAt(sim.car.x, sim.car.z)

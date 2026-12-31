@@ -66,7 +66,7 @@ export function makePostcard(source: HTMLCanvasElement, sim: Simulation, id: num
   c.font = '900 49px "Noto SC", sans-serif'
   c.textBaseline = 'middle'
   const site = landmarks.find(q => dist(q.pose, sim.car) < 82)
-  const name = site ? site.name : region.name
+  const name = sim.exposure?.view.name ?? site?.name ?? region.name
   c.fillText(name, margin + 8, y - 14)
   c.fillStyle = '#7b5151'
   c.font = 'bold 23px "Noto SC", sans-serif'

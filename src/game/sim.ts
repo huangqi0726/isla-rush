@@ -3,6 +3,11 @@ import { tideHere, crater, tidalBasin } from '../core/outer-islands'
 import { Climate } from './climate'
 import { dist, bearing, km, type Point } from '../core/math'
 import { displace, type Knock } from './knock'
+import { nearPanorama, awardPhoto, liveries } from './gallery'
+import { citizens } from '../core/residents'
+import { activeStage, currentStage, errandGoal, hostAt, workProgress } from './errands'
+import type { FishCatch } from './fishing'
+import type { Panorama } from '../core/panorama'
 import { nextStop, stopAt, stopByPoint, stopProgress, type Stop } from './stops'
 import { wildPlaces, nearVista } from '../core/backcountry'
 import { routeToPoint } from '../core/approaches'
@@ -42,8 +47,23 @@ import { defaultSave, unlocked, type SaveData } from './save'
 
 export const STEP = 1 / 100
 export type Panel =
-  'map' | 'pause' | 'garage' | 'settings' | 'photo' | 'results' | 'help' | 'passport' | 'report' | 'postcard'
+  | 'map'
+  | 'pause'
+  | 'garage'
+  | 'settings'
+  | 'photo'
+  | 'results'
+  | 'help'
+  | 'passport'
+  | 'report'
+  | 'postcard'
+  | 'chat'
+  | 'fishing'
 export type Cue =
+  | 'floatSplash'
+  | 'fishBite'
+  | 'reel'
+  | 'fishLeap'
   | 'click'
   | 'start'
   | 'tick'
@@ -113,6 +133,107 @@ export class Simulation {
   results: Score | null = null
   recording: Ghost | null = null
   panel: Panel | null = null
+  speaker = -1
+  dialogue: 'hello' | 'story' | 'switch' | 'completed' | 'caught' = 'hello'
+  fishCatch: FishCatch | undefined
+  taskProgress = 0
+  get nearbyHost() {
+    if (this.inEvent || this.tour || this.intro || this.rewind || this.car.flight) return
+    return hostAt(this.car)
+  }
+  get nearbyTask() {
+    if (!this.save.errand || this.inEvent || this.tour || this.intro || this.rewind) return
+    return activeStage(this.save, this.car)
+  }
+  talk() {
+    const host = this.nearbyHost
+    if (!host || !this.driving || Math.abs(this.car.speed) > 3.34) return
+    this.speaker = host.region
+    this.dialogue = 'hello'
+    this.car.speed = 0
+    this.car.yaw = this.car.steer = this.car.slip = 0
+    this.car.vel = this.car.h
+    this.car.boosting = false
+    this.car.gear = 0
+    if (this.nav?.point === host.stop) this.nav = null
+    const task = this.save.errand
+    if (task?.region === host.region && task.leg === 2) {
+      this.dialogue = 'completed'
+      this.save.errand = null
+      if (!this.save.favors[host.region]) {
+        this.save.favors[host.region] = true
+        this.addXP(600)
+      }
+      this.fx('win', host.pose)
+    }
+    this.open('chat')
+  }
+  landFish(caught: FishCatch) {
+    if (this.panel !== 'fishing' || this.speaker !== 0) return
+    this.fishCatch = caught
+    this.dialogue = 'caught'
+    if (!this.save.favors[0]) {
+      this.save.favors[0] = true
+      this.addXP(600)
+    }
+  }
+  acceptErrand() {
+    if (this.panel !== 'chat' || this.speaker <= 0 || !citizens[this.speaker]) return
+    if (this.save.errand && this.save.errand.region !== this.speaker && this.dialogue !== 'switch') {
+      this.dialogue = 'switch'
+      return
+    }
+    if (this.save.errand?.region !== this.speaker) {
+      this.save.errand = { region: this.speaker, leg: 0 }
+      this.taskProgress = 0
+    }
+    this.resumeErrand()
+  }
+  resumeErrand() {
+    const target = errandGoal(this.save)
+    if (!target || this.inEvent) return
+    this.setWaypoint(target.point, target.name)
+    const stage = currentStage(this.save)
+    this.notify(target.name, stage?.tip ?? '停车后与委托人交谈')
+    this.persist()
+  }
+  errandSignal(kind: 'horn' | 'photo') {
+    if (this.nearbyTask?.action === kind) this.advanceErrand()
+  }
+  private advanceErrand() {
+    const task = this.save.errand,
+      stage = currentStage(this.save)
+    if (!task || task.leg === 2 || !stage) return
+    task.leg = task.leg === 0 ? 1 : 2
+    this.taskProgress = 0
+    const next = errandGoal(this.save)!
+    if (!this.nav || this.nav.point === stage.point) {
+      const route = this.routeTo(next.point)
+      this.nav = { point: next.point, label: next.name, route, distance: route.length }
+      this.navCooldown = 0.2
+    }
+    this.notify(stage.done, '下一站 · ' + next.name, 3.25)
+    this.fx('pass')
+    this.persist()
+  }
+  private followErrand(dt: number) {
+    const stage = this.nearbyTask
+    if (!stage) this.taskProgress = 0
+    if (this.save.errand?.region === 5 && this.save.errand.leg === 1 && this.car.impact > 11) {
+      this.taskProgress = 0
+      this.save.errand.leg = 0
+      const goal = errandGoal(this.save)!
+      const route = this.routeTo(goal.point)
+      this.nav = { point: goal.point, label: goal.name, route, distance: route.length }
+      this.notify('蜂蜜罐碎了', '回河畔蜂园换一箱 · 轻碰路边物件不会损坏货物', 3.95)
+      this.persist()
+      return
+    }
+    if (stage) {
+      this.taskProgress = workProgress(stage.action, this.taskProgress, this.car, dt)
+      if (this.taskProgress >= 0.99999) this.advanceErrand()
+    }
+  }
   prevPanel: Panel | null = null
   elapsed = 0
   private guidance: Guidance | null = null
@@ -153,8 +274,33 @@ export class Simulation {
   private pendingAir = 0
   private replayLaunch?: { ramp: number; token: number; metres: number }
   climate = new Climate()
+  // The light in a scenic photo is a preview. It must not advance the clock,
+  // change the tide, or leave a storm in the player's normal driving preset.
+  exposure?: { light: number; weather: number; before: Climate; view: Panorama }
+  get scenicSpot() {
+    return this.inEvent || this.intro || this.tour || this.car.air > 1.4 ? undefined : nearPanorama(this.car)
+  }
+  recordView(view: Panorama) {
+    if (this.panel !== 'photo' || this.scenicSpot !== view || !awardPhoto(this.save, view)) return false
+    this.notify(
+      '解锁涂装 · ' + liveries[view.region].name,
+      'G 车库  ·  七岛取景 ' + this.save.photos.filter(Boolean).length + ' / ' + this.save.photos.length,
+      4
+    )
+    this.persist()
+    return true
+  }
   private climateCut = -1
   refreshClimate(dt = 0) {
+    if (this.exposure) {
+      this.climate.sync(
+        this.car,
+        { flow: 0, light: this.exposure.light, weather: this.exposure.weather },
+        0,
+        this.exposure.light
+      )
+      return
+    }
     this.climate.sync(
       this.car,
       this.trial ? clearDay : this.save.prefs,
@@ -229,6 +375,14 @@ export class Simulation {
     this.toast = { title, detail, time }
   }
   open(panel: Panel | null, from: Panel | null = null) {
+    if (this.exposure && panel !== 'photo' && !(panel === 'postcard' && from === 'photo')) {
+      Object.assign(this.climate, this.exposure.before)
+      this.exposure = undefined
+    }
+    if (panel === 'photo' && !this.exposure) {
+      const view = this.scenicSpot
+      if (view) this.exposure = { view, before: this.climate.snapshot(), light: view.camera.light, weather: 1 }
+    }
     this.prevPanel = from
     this.panel = panel
     this.refreshClimate()
@@ -242,6 +396,7 @@ export class Simulation {
     else this.open('settings')
   }
   private clearMoment() {
+    this.taskProgress = 0
     this.knocked.clear()
     this.propTime = 0
     this.attempt = null
@@ -735,6 +890,7 @@ export class Simulation {
     if (this.history.length > 180) this.history.shift()
   }
   private restoreMoment(dt: number) {
+    this.taskProgress = 0
     if (!this.rewind) {
       if (this.trial) this.trial.assisted = true
       this.rewind = true
@@ -934,6 +1090,7 @@ export class Simulation {
       return
     }
     if (!this.tour && !this.trial) this.checkDiscoveries(prev, dt)
+    if (!this.inEvent && !this.tour && this.save.errand) this.followErrand(dt)
     if (run && race) {
       if (this.recording) {
         recordGhost(this.recording, d, run.time, run.gate === race.gates.length)

@@ -22,6 +22,11 @@ export type SaveData = {
   version: 1
   model: number
   paints: number[]
+  photos: boolean[]
+  wraps: number[]
+  favors: boolean[]
+  errand: { region: number; leg: 0 | 1 | 2 } | null
+  fish: number[]
   stamps: number[]
   journeyBest: number[]
   charm: number
@@ -47,6 +52,11 @@ export function defaultSave(): SaveData {
     version: 1,
     model: 2,
     paints: carSpecs.map(c => c.default),
+    photos: REGIONS.map(() => false),
+    wraps: carSpecs.map(() => 0),
+    favors: REGIONS.map(() => false),
+    errand: null,
+    fish: Array.from({ length: 6 }, () => 0),
     stamps: REGIONS.map(() => 0),
     journeyBest: REGIONS.map(() => 0),
     charm: 0,
@@ -87,7 +97,18 @@ function intact(raw: Record<string, unknown>, data: SaveData) {
     // Resuming a waypoint is optional. A bad hint cannot lock progression.
     if (key === 'trip') continue
     const old = raw[key]
-    if (key === 'ghost') {
+    if (key === 'errand') {
+      if (
+        old !== null &&
+        (!data.errand ||
+          !old ||
+          typeof old !== 'object' ||
+          !('region' in old && 'leg' in old) ||
+          data.errand.region !== old.region ||
+          data.errand.leg !== old.leg)
+      )
+        return false
+    } else if (key === 'ghost') {
       if (old !== null && !data.ghost) return false
     } else if (key === 'prefs' || key === 'explored') {
       if (!old || typeof old !== 'object' || Array.isArray(old)) return false
@@ -132,12 +153,29 @@ function decodeSave(json: string | null) {
       for (const key of val.stops) if (stopKeys.has(key) && !data.stops.includes(key)) data.stops.push(key)
     }
     data.paints = data.paints.map((x, i) => index(val.paints?.[i], x, paints.length - 1))
+    data.photos = data.photos.map((_, i) => val.photos?.[i] === true)
+    data.favors = data.favors.map((_, i) => val.favors?.[i] === true)
+    data.fish = data.fish.map((_, i) => index(val.fish?.[i], 0, 300))
+    const task = val.errand
+    if (
+      task &&
+      Number.isInteger(task.region) &&
+      task.region > 0 &&
+      task.region < REGIONS.length &&
+      [0, 1, 2].includes(task.leg)
+    ) {
+      data.errand = { region: task.region, leg: task.leg }
+    }
+    data.wraps = data.wraps.map((_, i) => {
+      const id = val.wraps?.[i]
+      return Number.isInteger(id) && data.photos[id - 1] ? id : 0
+    })
     for (const k of ['sound', 'music', 'guide'] as const) data.prefs[k] = val.prefs?.[k] !== false
     for (const k of ['light', 'quality', 'difficulty', 'camera', 'flow', 'weather'] as const)
       data.prefs[k] = index(
         val.prefs?.[k],
         data.prefs[k],
-        k === 'weather' ? 7 : k === 'light' ? 4 : k === 'camera' ? 3 : 2
+        k === 'weather' ? 7 : k === 'light' || k === 'camera' ? 4 : 2
       )
     if (!unlocked(data, data.model)) data.model = 2
     return { data, readable: intact(val, data) }

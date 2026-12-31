@@ -19,6 +19,8 @@ export class View {
   post?: Finish
   quality = -1
   portrait = false
+  scenicPhoto = false
+  cockpit = false
   rush = 0
   fast = location.search.includes('fast')
   factor = 1
@@ -111,13 +113,19 @@ export class View {
     if (this.post && this.quality > 0) {
       const c = this.camera.position
       this.post.focusDistance.value = Math.hypot(c.x - p.x, c.y - y - 1.137, c.z - p.z)
-      this.post.lens.value = this.portrait
-        ? Math.hypot(p.x, p.z - 1940) < 167
-          ? 0.46
-          : 3.41 - scenicWeight(p) * 2.96
-        : this.quality === 2
-          ? 1.013
-          : 0.646
+      // A landscape keeps its distant subject in focus. The shallow
+      // depth of field belongs to the parked car and portrait shots.
+      this.post.lens.value = this.scenicPhoto
+        ? 0.52
+        : this.cockpit
+          ? 0.41
+          : this.portrait
+            ? Math.hypot(p.x, p.z - 1940) < 167
+              ? 0.46
+              : 3.41 - scenicWeight(p) * 2.96
+            : this.quality === 2
+              ? 1.013
+              : 0.646
       this.post.speed.value = this.rush
       this.post.render()
     } else this.engine.render(this.scene, this.camera)

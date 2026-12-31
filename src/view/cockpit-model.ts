@@ -27,7 +27,8 @@ export function makeCockpit(model: number, paint: string, wrap: number, centre: 
   leather.specularNode = vec3(0.027, 0.033, 0.042).mul(trimLight.mul(2.4).add(0.94))
   leather.emissiveNode = pigment.mul(0.09)
   const lit = new T.MeshBasicMaterial({ vertexColors: true, fog: false, side: T.DoubleSide })
-  const coat = enamel()
+  // The bonnet has its own hand-positioned stripes in cockpit coordinates.
+  const coat = enamel(paint, 0)
   const lid = bonnet(trim, paint, wrap, centre).mesh(coat, false)
   const surround = dash(trim, centre, paint).mesh(leather, false)
   lid.name = 'cockpit-bonnet'

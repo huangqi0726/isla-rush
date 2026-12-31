@@ -245,7 +245,7 @@ test('parse and persist a save, tolerate corrupt or out-of-date versions, keep l
   s.traps[0] = 130
   assert.deepEqual(parseSave(JSON.stringify(s)), s)
   const corrupt = parseSave('{"version":1,"prefs":{"camera":928},"paints":[-20,536],"xp":"5555"}')
-  assert.equal(corrupt.prefs.camera, 3)
+  assert.equal(corrupt.prefs.camera, 4)
   assert.equal(corrupt.xp, 0)
   assert.deepEqual(corrupt.paints.slice(0, 2), [0, paints.length - 1])
 })

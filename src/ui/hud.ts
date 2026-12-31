@@ -1,4 +1,6 @@
 import { availableTrip } from '../game/resume'
+import { citizens } from '../core/residents'
+import { currentStage, errandGoal, stories } from '../game/errands'
 import type { SaveStatus } from '../game/save'
 import { difference } from './trials'
 import { tidalBasin, tideLevel, saltFlat } from '../core/outer-islands'
@@ -75,6 +77,7 @@ const dashboard = `
   <div class="combo" id="combo"></div>
   <div class="rewinding" id="rewinding"></div>
   <button class="event" id="event" data-act="near"></button>
+  <button class="job-line" id="job-line" data-act="resumeJob" hidden><b id="job-title"></b><small id="job-tip"></small><i id="job-fill"></i></button>
   <button class="event stunt-retry" id="stunt-retry" data-act="retryStunt" aria-label="重试特技 X" hidden></button>
   <button type="button" class="radar" data-act="map" aria-label="地图 M">
     <canvas id="minimap" width="420" height="420"></canvas>
@@ -180,8 +183,14 @@ export class Hud {
     if (sim.tour) put(e['tour-remaining'], km(sim.tour.path.length - sim.tour.distance))
     this.atlas.radar(sim, now)
     const wild = sim.inEvent ? undefined : nearVista(d, 32)
-    const outside = !sim.inEvent && !sim.tour && (d.surface !== 'road' || !!wild)
-    put(e.location, wild?.name ?? (sim.climate.region === 3 ? districts[blockType(d)] : REGION[district(d.x, d.z)]))
+    const picture = sim.scenicSpot
+    const outside = !sim.inEvent && !sim.tour && (d.surface !== 'road' || !!wild || !!picture)
+    put(
+      e.location,
+      picture?.name ??
+        wild?.name ??
+        (sim.climate.region === 3 ? districts[blockType(d)] : REGION[district(d.x, d.z)])
+    )
     show(e.altitude, outside)
     if (outside) {
       const photo = action === 'photo'
@@ -211,7 +220,17 @@ export class Hud {
                     : '林土'
       put(
         e.altitude,
-        (photo ? (touch ? '点按拍照' : pad ? 'RB 观景' : 'F 观景') : surface) +
+        (picture
+          ? photo
+            ? '已到取景位'
+            : '取景点 · 减速停车'
+          : photo
+            ? touch
+              ? '点按拍照'
+              : pad
+                ? 'RB 观景'
+                : 'F 观景'
+            : surface) +
           '   ·   ' +
           (tide
             ? d.shallow || tideLevel(sim.climate.hour) > 0.37
@@ -301,9 +320,22 @@ export class Hud {
       put(e.vehicle, carSpecs[save.model].name)
       e.xp.style.transform = 'scaleX(' + (save.xp % 1500) / 1500 + ')'
     }
-    const event = action === 'near'
-    const post = event ? sim.nearPost : -1
-    const near = post >= 0 ? post + 100 : event ? sim.near : -1
+    const contact = action === 'chat' ? sim.nearbyHost : undefined
+    const horn = action === 'horn'
+    const scenic = action === 'photo' && (!!picture || sim.nearbyTask?.action === 'photo')
+    const event = action === 'near' || !!contact || horn || scenic
+    const post = action === 'near' ? sim.nearPost : -1
+    const near = contact
+      ? 200 + contact.region
+      : horn
+        ? 300
+        : scenic
+          ? 400 + (picture?.region ?? 10)
+          : post >= 0
+            ? post + 100
+            : event
+              ? sim.near
+              : -1
     const interact = pad ? 'RB' : 'E'
     const attempt = sim.attempt
     const retry = e['stunt-retry']
@@ -331,7 +363,24 @@ export class Hud {
       )
     }
     show(e.event, event)
-    if (event && post >= 0 && near !== this.nearIndex) {
+    if ((contact || horn || scenic) && near !== this.nearIndex) {
+      this.nearIndex = near
+      const title = contact?.name ?? (horn ? '鸣笛联络' : (picture?.name ?? '巡林照片'))
+      const detail = contact?.job ?? (horn ? (sim.nearbyTask?.tip ?? '发出信号') : '停车取景 · 记录这一刻')
+      const symbol = contact ? (contact.region ? 'talk' : 'fish') : horn ? 'sound' : 'camera'
+      e.event.style.setProperty('--accent', contact ? REGIONS[contact.region].color : '#8de9d2')
+      e.event.innerHTML =
+        icon(symbol) +
+        '<span><b>' +
+        title +
+        '</b><small>' +
+        detail +
+        '</small></span><kbd>' +
+        (pad ? 'RB' : horn ? 'H' : scenic ? 'F' : 'E') +
+        '</kbd><strong>' +
+        (contact ? '交谈' : horn ? '鸣笛' : '取景') +
+        '</strong>'
+    } else if (event && post >= 0 && near !== this.nearIndex) {
       const a = adventures[post]
       this.nearIndex = near
       e.event.style.setProperty('--accent', REGIONS[post].color)
@@ -360,9 +409,38 @@ export class Hud {
         interact +
         '</kbd><strong>参赛</strong>'
     }
+    const errand = save.errand
+    const goal = errandGoal(save)
+    const jobOn =
+      !!errand &&
+      !!goal &&
+      !sim.inEvent &&
+      !sim.rewind &&
+      !sim.tour &&
+      !sim.zone &&
+      !event &&
+      !attempt &&
+      (!sim.nav || sim.nav.point === goal.point)
+    show(e['job-line'], jobOn)
+    if (jobOn && errand && goal) {
+      const host = citizens[errand.region]
+      put(e['job-title'], host.name + ' · ' + stories[errand.region].title)
+      const near = !!sim.nearbyTask || (!!sim.nearbyHost && sim.nearbyHost.region === errand.region)
+      const tip = currentStage(save)?.tip ?? '停车交谈'
+      put(e['job-tip'], near ? tip : goal.name + ' · ' + (sim.nav ? tip : '继续导航 ↗'))
+      e['job-fill'].style.transform = 'scaleX(' + Math.min(1, sim.taskProgress) + ')'
+    }
     show(
       e.keys,
-      !sim.tour && !event && !attempt && !sim.nav && sim.elapsed < 18 && speed < 113 && !sim.inEvent && !sim.rewind
+      !jobOn &&
+        !sim.tour &&
+        !event &&
+        !attempt &&
+        !sim.nav &&
+        sim.elapsed < 13 &&
+        speed < 104 &&
+        !sim.inEvent &&
+        !sim.rewind
     )
     const entry = run || j
     const banner = entry && (entry.count > 0 || entry.time < 0.662)

@@ -23,6 +23,7 @@ import {
   vec3,
 } from 'three/tsl'
 import { skyHigh, neon, nightLight, airLight, wetness, storm, grain, sunAxisWorld, windTime } from './surfaces'
+import { liveryMap } from './livery'
 
 let warm: T.Texture, day: T.Texture
 export const reflectionMix = uniform(0),
@@ -91,14 +92,27 @@ export function glazed() {
   mat.shininessNode = float(124)
   return mat
 }
-export function enamel() {
+export function enamel(basePaint: string, wrap: number) {
   const mat = new T.MeshPhongNodeMaterial({ side: T.DoubleSide })
   const r = reflected(),
     base = attribute('color', 'vec3')
   const paint = smoothstep(0.047, 0.213, max(max(base.r, base.g), base.b))
   const edge = r.fresnel.mul(0.348).add(0.061).add(wetness.mul(0.046))
   const clear = paint.mul(0.78).add(0.217)
-  const pigment = base.mul(paint.mul(0.096).add(1.028))
+  let body = base.mul(1)
+  if (wrap) {
+    const ink = new T.Color(basePaint)
+    const unit = new T.Vector3(ink.r, ink.g, ink.b).normalize()
+    const tint = dot(normalize(base.add(0.00001)), vec3(unit.x, unit.y, unit.z))
+    const mask = smoothstep(0.964, 0.993, tint).mul(paint)
+    const uv = vec2(
+      positionGeometry.z.mul(0.172).add(positionGeometry.x.mul(0.043)).add(0.5),
+      positionGeometry.y.mul(0.355).add(abs(positionGeometry.x).mul(-0.139)).add(0.197)
+    ).clamp(0.001, 0.999)
+    const art = texture(liveryMap(wrap), uv).rgb
+    body = mix(base, art, mask)
+  }
+  const pigment = body.mul(paint.mul(0.096).add(1.028))
   const uv = vec2(
     positionGeometry.x.add(positionGeometry.z.mul(0.92)),
     positionGeometry.y.add(positionGeometry.z.mul(0.43))

@@ -2,6 +2,7 @@ import { adventures, foundMark, targetOf, outposts } from '../game/journeys'
 import { stunts, zones } from '../game/stunts'
 import { wildAt } from '../core/backcountry'
 import { landmarks } from '../core/places'
+import { citizens } from '../core/residents'
 import { waystops } from '../core/living-sites'
 import { roads, type Path, type Road } from '../core/roads'
 import { type Point, TAU, randomSeed, clamp, dist } from '../core/math'
@@ -21,7 +22,7 @@ const range = EDGE * 2
 const density = atlasPixels / range
 const tileRadius = 512
 type AtlasHit = {
-  kind: 'event' | 'place' | 'trap' | 'ramp' | 'board' | 'photo'
+  kind: 'event' | 'place' | 'trap' | 'ramp' | 'board' | 'photo' | 'person'
   index: number
   point: Point
 }
@@ -348,6 +349,19 @@ function selectedRing(c: Ctx, p: Point, r: number) {
   c.lineTo(p.x, p.z - r * 1.81)
   c.lineTo(p.x + r * 0.44, p.z - r * 1.34)
   c.fill()
+}
+function person(c: Ctx, p: Point, r: number, done: boolean) {
+  c.save()
+  c.translate(p.x, p.z)
+  c.scale(r, r)
+  dot(c, 0, 0, 1, done ? '#217669' : '#c95538', cream, 0.138)
+  dot(c, 0, -0.24, 0.29, cream)
+  c.beginPath()
+  c.ellipse(0, 0.49, 0.57, 0.4, 0, Math.PI, TAU)
+  c.closePath()
+  c.fillStyle = cream
+  c.fill()
+  c.restore()
 }
 function camera(c: Ctx, p: Point, r: number) {
   c.save()
@@ -809,6 +823,7 @@ export class Atlas {
       }
       stunts.forEach((a, i) => add('place', a.pose, i, 1.19))
     } else if (this.stops) {
+      add('person', citizens[this.region].stop, this.region, 1.3)
       waystops.forEach((stop, i) => add('place', stop.pose, i, 1.19))
     } else if (this.exhibit) {
       if (!this.wild && this.photoSpots[this.region]) add('photo', this.photoSpots[this.region], this.region, 1.32)
@@ -872,7 +887,10 @@ export class Atlas {
       }
     }
     const pinned =
-      this.pin && !this.markers.some(m => (m.kind === 'place' || m.kind === 'photo') && m.point === this.pin)
+      this.pin &&
+      !this.markers.some(
+        m => (m.kind === 'place' || m.kind === 'photo' || m.kind === 'person') && m.point === this.pin
+      )
     if (this.pin && pinned) reserved.push({ ...this.pin, radius: unit })
     const active = race?.path ?? navigation?.route
     const current = this.markers.find(m => (m.kind === 'event' && m.index === index) || m.point === this.pin)
@@ -880,7 +898,13 @@ export class Atlas {
       const places = this.stops ? waystops : this.challenges ? stunts : landmarks
       const name =
         race?.name ??
-        (current.kind === 'photo' ? '推荐取景' : current.kind === 'place' ? places[current.index].name : undefined)
+        (current.kind === 'person'
+          ? citizens[current.index].name
+          : current.kind === 'photo'
+            ? '推荐取景'
+            : current.kind === 'place'
+              ? places[current.index].name
+              : undefined)
       if (name) this.caption = selectionName(c, current, name, frame, unit, reserved, controls, active)
       if (this.caption) controls.push(this.caption)
     }
@@ -902,6 +926,10 @@ export class Atlas {
     for (const m of this.markers) {
       const i = m.index
       switch (m.kind) {
+        case 'person':
+          if (this.pin === m.point) selectedRing(c, m, unit * 1.14)
+          person(c, m, unit * 1.14, sim.save.favors[i])
+          break
         case 'photo':
           if (this.pin === m.point) selectedRing(c, m, unit * 1.14)
           camera(c, m, unit * 1.14)
@@ -1044,6 +1072,22 @@ export class Atlas {
         flag(c, { x: 0, z: 0 }, size, race.color, false)
         c.restore()
       }
+      for (const friend of citizens)
+        if (reserve(friend.stop, 15)) {
+          c.save()
+          c.translate(friend.stop.x, friend.stop.z)
+          c.rotate(d.h)
+          person(c, { x: 0, z: 0 }, 13, sim.save.favors[friend.region])
+          c.restore()
+        }
+      for (const p of this.photoSpots)
+        if (reserve(p, 13)) {
+          c.save()
+          c.translate(p.x, p.z)
+          c.rotate(d.h)
+          camera(c, { x: 0, z: 0 }, 11.5)
+          c.restore()
+        }
       for (const [i, p] of outposts.entries()) {
         if (!reserve(p, 15)) continue
         dot(c, p.x, p.z, 13.27, REGIONS[i].color, ink, 3)
