@@ -77,7 +77,7 @@ test('Race contact is scored once on impact, before the next drive tick clears i
   const q = r.path.at(22, 2.58)
   s.car = driver(q)
   s.car.speed = 50
-  run.rivals = [{ ...r.path.at(26.63, 2.58), speed: 10, s: 26.63, lane: 2.58, index: 1, finish: 0, bump: 0 }]
+  run.rivals = [{ ...run.rivals[1], ...r.path.at(26.63, 2.58), speed: 10, s: 26.63, lane: 2.58 }]
   let crashes = 0
   s.fx = c => {
     if (c === 'crash') crashes++

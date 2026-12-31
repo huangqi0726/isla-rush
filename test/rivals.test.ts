@@ -2,13 +2,60 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { carPair, hulls } from '../src/core/collision'
 import { angle, dist } from '../src/core/math'
-import { carSpecs, races, rivalModel, segmentPose, type Race } from '../src/game/data'
+import { carSpecs, races, rivalModel, rivalNames, rivalPaint, segmentPose, type Race } from '../src/game/data'
 import { driver, neutral, toLocal } from '../src/game/drive'
 import { createRace, raceStep, resetPose } from '../src/game/race'
 import { Simulation } from '../src/game/sim'
 
 const dt = 0.01
 const event = (id: string) => races.find(r => r.id === id)!
+
+test('each race has a repeatable five-car field, every car races, and trials stay solo', () => {
+  const seen = new Set<number>()
+  assert.deepEqual(races[0].grid, rivalModel)
+  for (const r of races) {
+    const trial = createRace(r, true)
+    assert.equal(trial.rivals.length, 0)
+    assert.equal(trial.place, 1)
+    const run = createRace(r)
+    if (r.solo) {
+      assert.deepEqual(run, trial)
+      continue
+    }
+    assert.equal(run.rivals.length, 5)
+    assert.equal(run.place, 6)
+    const models = run.rivals.map(a => a.model)
+    assert.equal(new Set(models).size, 5, r.id)
+    assert.deepEqual(models, r.grid)
+    assert.deepEqual(createRace(r).rivals, run.rivals)
+    for (const a of run.rivals) {
+      assert.ok(carSpecs[a.model] && hulls[a.model])
+      assert.ok(rivalNames[a.index] && Number.isInteger(rivalPaint[a.index]))
+      seen.add(a.model)
+    }
+  }
+  assert.deepEqual(seen, new Set(carSpecs.keys()))
+  assert.ok(event('sands').grid.includes(5))
+  assert.ok(event('redwood').grid.includes(6))
+  assert.ok(event('harbour').grid.includes(4) && event('harbour').grid.includes(7))
+})
+
+test('launch acceleration follows the car, even when the same driver changes cars on a cached route', () => {
+  const r = event('sunset')
+  const d = driver(r.spawn)
+  d.x += 10000
+  const launch = (model: number, slot: number) => {
+    const run = createRace(r)
+    const bot = run.rivals[slot]
+    bot.model = model
+    run.rivals = [bot]
+    raceStep(r, run, d, d, dt, 2)
+    assert.ok(bot.speed > 0 && bot.speed <= carSpecs[model].power * dt)
+    return bot.speed
+  }
+  for (const model of carSpecs.keys()) assert.equal(launch(model, 0), launch(model, 3))
+  assert.ok(launch(7, 1) > launch(2, 1))
+})
 
 test('reset on GO preserves the full run-up, including the solo grid', () => {
   const s = new Simulation()
@@ -25,7 +72,7 @@ test('reset on GO preserves the full run-up, including the solo grid', () => {
     s.reset()
     assert.ok(toLocal(r.spawn, s.car).along < -21, r.id)
     assert.equal(run.gate, 0)
-    assert.ok(run.rivals.every(a => !carPair(s.car, hulls[2], a, hulls[rivalModel[a.index]])))
+    assert.ok(run.rivals.every(a => !carPair(s.car, hulls[2], a, hulls[a.model])))
   }
 })
 
@@ -37,7 +84,7 @@ test('a crowded reset chooses a clear lane without advancing to the next gate', 
   const blocked = resetPose(r, run)
   Object.assign(run.rivals[0], blocked)
   const clear = resetPose(r, run)
-  assert.ok(!carPair(clear, hulls[2], run.rivals[0], hulls[rivalModel[0]]))
+  assert.ok(!carPair(clear, hulls[2], run.rivals[0], hulls[run.rivals[0].model]))
   assert.ok(r.path.closest(clear).s <= run.progress)
 })
 
@@ -119,7 +166,7 @@ test('rivals brake on the straight before the city turn and respect their power 
   d.x += 10000
   run.rivals.length = 1
   const a = run.rivals[0],
-    car = carSpecs[rivalModel[a.index]]
+    car = carSpecs[a.model]
   let early = false
   for (let i = 0; i < 3000; i++) {
     const before = a.speed,
@@ -162,8 +209,8 @@ function field(r: Race, difficulty: number) {
     for (const a of run.rivals) {
       if (a.finish) continue
       for (const b of run.rivals) {
-        if (b.finish || b.index >= a.index || Math.abs(a.s - b.s) > 80) continue
-        assert.ok(!carPair(a, hulls[rivalModel[a.index]], b, hulls[rivalModel[b.index]]), r.id + ' at ' + a.s)
+        if (b.finish || b.index >= a.index) continue
+        assert.ok(!carPair(a, hulls[a.model], b, hulls[b.model]), r.id + ' at ' + a.s)
       }
     }
   }
@@ -175,8 +222,9 @@ test('the field stays separated on hairpins and different car classes lead on di
   const dust = event('dust')
   const [easy, standard, hard] = [0, 1, 2].map(level => field(dust, level)[0])
   assert.ok(easy.finish > standard.finish && standard.finish > hard.finish)
-  assert.equal(rivalModel[hard.index], 1)
+  assert.equal(hard.model, 1)
+  assert.equal(field(event('sands'), 2)[0].model, 1)
   const fast = field(event('harbour'), 2)
-  assert.equal(rivalModel[fast[0].index], 3)
-  field(event('lake'), 2)
+  assert.equal(fast[0].model, 3)
+  for (const difficulty of [0, 1, 2]) field(event('lake'), difficulty)
 })

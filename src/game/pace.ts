@@ -1,19 +1,25 @@
 import { angle, clamp, mix, offset } from '../core/math'
 import { surface } from '../core/land'
 import { roadNear, type Path, type Pose } from '../core/roads'
-import { carSpecs, rivalModel, segmentPose } from './data'
+import { carSpecs, segmentPose } from './data'
 
-// Each driver has a preferred cruising speed (m/s), cornering effort and throttle.
-// Order follows rivalModel. The hatch favours late braking, the X long straights.
+// Driving limits follow the car, independent of the starting slot. In carSpecs
+// order: cruising speed (m/s), cornering effort, throttle and braking (m/s²).
 const styles = [
-  { cruise: 49, corner: 0.95, throttle: 0.95, brake: 13.7 },
   { cruise: 52, corner: 0.97, throttle: 0.96, brake: 13.5 },
+  { cruise: 49, corner: 0.95, throttle: 0.95, brake: 13.7 },
   { cruise: 46, corner: 0.96, throttle: 0.93, brake: 13 },
   { cruise: 55, corner: 0.86, throttle: 0.93, brake: 12 },
+  { cruise: 53, corner: 0.89, throttle: 0.92, brake: 12.8 },
+  { cruise: 44.5, corner: 0.93, throttle: 0.9, brake: 13.1 },
   { cruise: 47, corner: 0.9, throttle: 0.91, brake: 12.6 },
+  { cruise: 54, corner: 0.87, throttle: 0.89, brake: 12.3 },
 ]
 const levels = [0.72, 0.95, 1]
 const lines = new WeakMap<Path, RacingLine>()
+// Opposite sides of a tight hairpin can run less than a car width apart.
+// Funnel into the middle early, then ease back out over the same distance.
+const laneTransition = 64
 
 type Note = Pose & {
   bend: number
@@ -74,22 +80,22 @@ class RacingLine {
       )
       this.notes[i].separation = Math.min(
         this.notes[i].separation,
-        this.notes[i + 1].separation + this.spacing / 19
+        this.notes[i + 1].separation + this.spacing / laneTransition
       )
     }
     for (let i = 1; i <= n; i++)
       this.notes[i].separation = Math.min(
         this.notes[i].separation,
-        this.notes[i - 1].separation + this.spacing / 19
+        this.notes[i - 1].separation + this.spacing / laneTransition
       )
   }
-  private profile(id: number, difficulty: number) {
-    const key = difficulty * styles.length + id
+  private profile(model: number, difficulty: number) {
+    const key = difficulty * styles.length + model
     const cached = this.limits.get(key)
     if (cached) return cached
     const pace = levels[difficulty],
-      style = styles[id],
-      car = carSpecs[rivalModel[id]]
+      style = styles[model],
+      car = carSpecs[model]
     const limits = new Float32Array(this.notes.length)
     // Solve v² = v_exit² + 2ad backwards. Each car starts braking at the
     // distance it needs for the next corner, even after a very long straight.
@@ -108,17 +114,17 @@ class RacingLine {
     this.limits.set(key, limits)
     return limits
   }
-  pace(s: number, speed: number, id: number, difficulty: number) {
-    const plan = this.profile(id, difficulty)
+  pace(s: number, speed: number, model: number, difficulty: number) {
+    const plan = this.profile(model, difficulty)
     const f = clamp(s / this.spacing, 0, plan.length - 1)
     const i = Math.min(Math.floor(f), plan.length - 2)
     const note = this.notes[i],
-      car = carSpecs[rivalModel[id]]
+      car = carSpecs[model]
     const sand = note.surface === 'sand',
       road = note.surface === 'road'
     const off = road ? 1 : sand ? 0.316 + 0.65 * car.trail : 0.52 + 0.48 * car.trail
     const top = car.speed * off
-    const power = car.power * off * styles[id].throttle * Math.min(1, levels[difficulty])
+    const power = car.power * off * styles[model].throttle * Math.min(1, levels[difficulty])
     const drag = 0.5 + 0.014 * speed + 0.000415 * speed ** 2 + (road ? 0 : sand ? 1.05 : 0.56)
     return {
       target: Math.min(top, mix(plan[i], plan[i + 1], f - i)),

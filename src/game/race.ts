@@ -1,6 +1,6 @@
 import { angle, clamp, damp, type Point } from '../core/math'
 import type { Pose } from '../core/roads'
-import { type Race, rivalModel, segmentPose } from './data'
+import { type Race, segmentPose } from './data'
 import { carPair, hulls } from '../core/collision'
 import { carContact, toLocal, type Driver } from './drive'
 import { racingLine } from './pace'
@@ -10,6 +10,7 @@ export type Rival = Pose & {
   s: number
   lane: number
   index: number
+  model: number
   finish: number
   bump: number
   braking?: boolean
@@ -33,17 +34,19 @@ const gridStart = -21.49
 export function createRace(r: Race, solo = !!r.solo): RaceStatus {
   const rivals: Rival[] = []
   // Build the route while entering the event, before the first live driving tick.
-  if (!solo) racingLine(r.path)
-  for (let i = 0; i < (solo ? 0 : 5); i++) {
-    const lane = i % 2 === 0 ? -2.58 : 2.58,
-      s = -i * 3.82 - 1.56
-    rivals.push({ ...segmentPose(r.path, s, lane), index: i, s, lane, speed: 0, finish: 0, bump: 0 })
+  if (!solo) {
+    racingLine(r.path)
+    for (const [index, model] of r.grid.entries()) {
+      const lane = index % 2 === 0 ? -2.58 : 2.58,
+        s = -index * 3.82 - 1.56
+      rivals.push({ ...segmentPose(r.path, s, lane), index, model, s, lane, speed: 0, finish: 0, bump: 0 })
+    }
   }
   return {
     time: 0,
     count: 3.25,
     gate: 0,
-    place: solo ? 1 : 6,
+    place: 1 + rivals.length,
     progress: gridStart,
     wrong: 0,
     outside: 0,
@@ -64,7 +67,7 @@ export function resetPose(r: Race, run: RaceStatus) {
   for (let back = 0; back <= 36; back += 6) {
     for (const lane of [preferred, -3.55, 3.55, 0]) {
       const p = segmentPose(r.path, Math.max(gridStart, s - back), lane)
-      if (run.rivals.every(a => a.finish || !carPair(p, hulls[2], a, hulls[rivalModel[a.index]]))) return p
+      if (run.rivals.every(a => a.finish || !carPair(p, hulls[2], a, hulls[a.model]))) return p
     }
   }
   return segmentPose(r.path, gridStart, gridLane)
@@ -97,15 +100,14 @@ function updateRival(
     }
     return
   }
-  const id = bot.index,
-    line = racingLine(r.path)
-  const plan = line.pace(bot.s, bot.speed, id, difficulty)
+  const line = racingLine(r.path)
+  const plan = line.pace(bot.s, bot.speed, bot.model, difficulty)
   let target = plan.target
   const local = within(d, bot, 65) && d.air < 1.77 ? toLocal(bot, d) : null
   const gap = local && Math.abs(run.progress - bot.s) < 65 ? run.progress - bot.s : (local?.along ?? Infinity)
   const speed = local ? Math.max(0, d.speed * Math.cos(d.vel - bot.h)) : 0
   const side = local && Math.abs(run.progress - bot.s) >= 65 ? local.side + bot.lane : playerLane
-  bot.hand ??= id % 2 ? 1 : -1
+  bot.hand ??= bot.index % 2 ? 1 : -1
   const hand = bot.hand
   // A faster car commits to the open side. Check the blind spot as well as
   // the entry gap so two cars never both dive into the same gap.
@@ -146,7 +148,7 @@ function updateRival(
   // Leave a passing corridor when the player approaches from behind. If the
   // player is ahead and stops, take the wider side before resorting to braking.
   if (local && gap > -12 - Math.max(0, speed - bot.speed) && gap < 16 + Math.max(0, bot.speed - speed) * 1.4) {
-    const clearance = hulls[model].width + hulls[rivalModel[id]].width + 0.84
+    const clearance = hulls[model].width + hulls[bot.model].width + 0.84
     let sign = Math.abs(bot.lane - side) < 1.05 || plan.headway > 13 ? bot.hand : Math.sign(bot.lane - side)
     if (
       gap > 6 &&
@@ -178,7 +180,7 @@ function updateRival(
     return
   }
   if (local && within(d, bot, 5.9)) {
-    const push = carPair(d, hulls[model], bot, hulls[rivalModel[id]])
+    const push = carPair(d, hulls[model], bot, hulls[bot.model])
     if (push) {
       const { nx, nz, depth: depenetrate } = push
       const lateral = Math.cos(bot.h) * nx + Math.sin(bot.h) * nz

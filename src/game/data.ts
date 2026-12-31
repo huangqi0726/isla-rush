@@ -143,6 +143,20 @@ export const carSpecs = [
   },
 ]
 export type CarSpec = (typeof carSpecs)[number]
+
+// A slot identifies the driver (name, colour and starting lane). Each event
+// chooses that driver's car before the countdown, so retries keep the grid.
+type Grid = readonly [number, number, number, number, number]
+const grids = {
+  coast: [1, 0, 4, 3, 7],
+  street: [1, 0, 6, 3, 7],
+  endurance: [6, 0, 4, 3, 7],
+  alpine: [1, 6, 2, 3, 7],
+  rally: [1, 5, 2, 6, 0],
+  dunes: [1, 5, 2, 6, 4],
+  mixed: [1, 0, 2, 6, 5],
+} as const satisfies Record<string, Grid>
+export const rivalModel = grids.coast
 function event(
   id: string,
   name: string,
@@ -153,7 +167,8 @@ function event(
   end: number,
   laps = 1,
   solo = 0,
-  description = ''
+  description = '',
+  grid: Grid = rivalModel
 ) {
   let path = following(route)
   const circuit = route[0] === route[route.length - 1]
@@ -183,6 +198,7 @@ function event(
     type,
     color,
     description,
+    grid,
     path,
     laps,
     solo,
@@ -205,7 +221,19 @@ export const races = [
     0,
     '沿西岸一路向北，在灯塔后的连续弯抢占内线。'
   ),
-  event('village', '椰林环道', '双圈竞速', '#56efc8', 'IJKLPI', 82, 0, 2, 0, '穿过小镇和山谷，连续跑完两圈。'),
+  event(
+    'village',
+    '椰林环道',
+    '双圈竞速',
+    '#56efc8',
+    'IJKLPI',
+    82,
+    0,
+    2,
+    0,
+    '穿过小镇和山谷，连续跑完两圈。',
+    grids.street
+  ),
   event(
     'dust',
     '红峡飞尘',
@@ -216,7 +244,8 @@ export const races = [
     36,
     1,
     0,
-    '从高地穿越红土山路，拉力车和皮卡更擅长这里。'
+    '从高地穿越红土山路，拉力车和皮卡更擅长这里。',
+    grids.rally
   ),
   event(
     'high',
@@ -252,7 +281,8 @@ export const races = [
     0,
     1,
     0,
-    '绕行整座岛屿，在长直道积攒氮气，争夺冠军。'
+    '绕行整座岛屿，在长直道积攒氮气，争夺冠军。',
+    grids.endurance
   ),
   event(
     'summit',
@@ -264,7 +294,8 @@ export const races = [
     58,
     1,
     0,
-    '穿过山脚木屋，在缆车下连续攻弯。留出足够的雪地制动距离。'
+    '穿过山脚木屋，在缆车下连续攻弯。留出足够的雪地制动距离。',
+    grids.alpine
   ),
   event(
     'ice-run',
@@ -276,7 +307,8 @@ export const races = [
     44,
     1,
     0,
-    '从雪峰眺望群岛，沿东侧山脊下行，提防山口的横向弯道。'
+    '从雪峰眺望群岛，沿东侧山脊下行，提防山口的横向弯道。',
+    grids.alpine
   ),
   event(
     'sands',
@@ -288,7 +320,8 @@ export const races = [
     81,
     1,
     0,
-    '穿越沙丘、绿洲和飞沙区，越野车可以更快地出弯。'
+    '穿越沙丘、绿洲和飞沙区，越野车可以更快地出弯。',
+    grids.dunes
   ),
   event(
     'mirage',
@@ -312,7 +345,8 @@ export const races = [
     0,
     1,
     0,
-    '在高楼和轨道之间穿行，跟着路面箭头转过直角路口。'
+    '在高楼和轨道之间穿行，跟着路面箭头转过直角路口。',
+    grids.street
   ),
   event(
     'harbour',
@@ -336,7 +370,8 @@ export const races = [
     53,
     1,
     0,
-    '穿过高大的红杉与伐木营地，树荫下的土路更容易甩尾。'
+    '穿过高大的红杉与伐木营地，树荫下的土路更容易甩尾。',
+    grids.mixed
   ),
   event(
     'lake',
@@ -348,7 +383,8 @@ export const races = [
     0,
     1,
     0,
-    '沿着山中湖泊跑完一圈，注意林间木栏后的急弯。'
+    '沿着山中湖泊跑完一圈，注意林间木栏后的急弯。',
+    grids.mixed
   ),
   event(
     'cross',
@@ -360,7 +396,8 @@ export const races = [
     78,
     1,
     0,
-    '从雪山的西坡出发，跨过两座长桥，经森林驶入城市。'
+    '从雪山的西坡出发，跨过两座长桥，经森林驶入城市。',
+    grids.endurance
   ),
   event(
     'expedition',
@@ -372,7 +409,8 @@ export const races = [
     0,
     1,
     0,
-    '一场串联五地的长距离赛事。经过四个海峡、雪岭、沙漠和都市后返回主岛。'
+    '一场串联五地的长距离赛事。经过四个海峡、雪岭、沙漠和都市后返回主岛。',
+    grids.endurance
   ),
   event(
     'orchard',
@@ -384,7 +422,8 @@ export const races = [
     86,
     1,
     0,
-    '从田间风车起跑，在高处转进草甸，越过横跨深谷的北桥。'
+    '从田间风车起跑，在高处转进草甸，越过横跨深谷的北桥。',
+    grids.mixed
   ),
   event(
     'ravine',
@@ -396,7 +435,8 @@ export const races = [
     61,
     1,
     0,
-    '从谷底一口气翻过三座峡谷桥，提早刹车切入桥畔的发卡弯。'
+    '从谷底一口气翻过三座峡谷桥，提早刹车切入桥畔的发卡弯。',
+    grids.mixed
   ),
   event(
     'wool',
@@ -408,7 +448,8 @@ export const races = [
     98,
     1,
     0,
-    '从牧场离开公路，穿过羊群和沿坡花田，在海角迎接终点。'
+    '从牧场离开公路，穿过羊群和沿坡花田，在海角迎接终点。',
+    grids.rally
   ),
   event(
     'ascent',
@@ -420,7 +461,8 @@ export const races = [
     66,
     1,
     0,
-    '从海岸一路上山，沿火口外侧奔向烟柱。进连续弯前给刹车留出余地。'
+    '从海岸一路上山，沿火口外侧奔向烟柱。进连续弯前给刹车留出余地。',
+    grids.alpine
   ),
   event(
     'rim',
@@ -444,7 +486,8 @@ export const races = [
     0,
     1,
     0,
-    '从盐湖西缘出发，掠过潮汐岛和黑沙滩，经地热谷归来。'
+    '从盐湖西缘出发，掠过潮汐岛和黑沙滩，经地热谷归来。',
+    grids.mixed
   ),
   event(
     'bridge',
@@ -468,7 +511,8 @@ export const races = [
     0,
     1,
     0,
-    '从港湾出发，跨越森林、高原、雪山、沙漠和火山，在都市转向最后的归途。'
+    '从港湾出发，跨越森林、高原、雪山、沙漠和火山，在都市转向最后的归途。',
+    grids.endurance
   ),
 ]
 export const gateways = REGIONS.map((r, i) => roadById[r.entry].at(r.s, i === 3 ? -3.282 : 1.74))
@@ -573,7 +617,6 @@ export const ramps: [Pose, string][] = [
 ]
 export const rivalNames = ['阿岚', '马可', '小野', '瑞娜', '阿洛']
 export const rivalPaint = [2, 1, 6, 7, 4]
-export const rivalModel = [1, 0, 2, 3, 0]
 
 export const starCount = (stars: number[]) => stars.reduce((a, b) => a + b, 0)
 export function eventRating(race: Race, place: number, time: number) {
