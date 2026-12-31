@@ -12,6 +12,7 @@ import type { Driver } from './drive'
 import {
   bridgePanel,
   contactSound,
+  Footfalls,
   geothermal,
   islandSounds,
   listenerRight,
@@ -50,6 +51,10 @@ function createMix(ac: AudioContext) {
   // without opening the engine, tyre and impact bus behind the panel.
   const outdoors = gain(0)
   outdoors.connect(master)
+  // Vehicle-only sounds have an independent envelope. Stepping out cuts a
+  // running engine or a fading tyre scrape without muting wind, trains or sea.
+  const vehicle = gain(1)
+  vehicle.connect(world)
 
   const motor = gain(0),
     body = gain(0),
@@ -57,7 +62,7 @@ function createMix(ac: AudioContext) {
   exhaust.type = 'lowpass'
   exhaust.frequency.value = 418
   exhaust.Q.value = 0.621
-  exhaust.connect(motor).connect(world)
+  exhaust.connect(motor).connect(vehicle)
   const firing = ac.createOscillator(),
     crank = ac.createOscillator()
   firing.connect(exhaust)
@@ -102,7 +107,7 @@ function createMix(ac: AudioContext) {
     vent = pan(),
     foliage = pan(outdoors),
     traffic = pan(outdoors),
-    contact = pan()
+    contact = pan(vehicle)
   const strikes = new Map<Material, AudioBuffer>()
   // All resonances are below 1.1 kHz. Five 24 kHz clips take less than
   // 140 KiB and never need synthesis during a collision.
@@ -128,6 +133,7 @@ function createMix(ac: AudioContext) {
     master,
     world,
     outdoors,
+    vehicle,
     spots: new Map<SpotSound, AudioBuffer>(),
     leaves: band(distant, 741, 0.68, foliage),
     leafPan: foliage.pan,
@@ -147,9 +153,9 @@ function createMix(ac: AudioContext) {
     gritRate: grit.playbackRate,
     air: band(wind, 328, 0.52),
     rain: band(wind, 1750, 0.7),
-    roll: band(terrain, 418, 0.83),
-    grain: band(grit, 1400, 0.67),
-    skid: band(terrain, 1360, 3.2),
+    roll: band(terrain, 418, 0.83, vehicle),
+    grain: band(grit, 1400, 0.67, vehicle),
+    skid: band(terrain, 1360, 3.2, vehicle),
     wash: band(distant, 391, 0.54, water),
     foam: band(wind, 1550, 0.57, water),
     waterPan: water.pan,
@@ -168,7 +174,9 @@ export class AudioEngine {
   private mix?: ReturnType<typeof createMix>
   private voices = new Map<AudioScheduledSourceNode, () => void>()
   private details = new Set<AudioScheduledSourceNode>()
-  private field?: 'drive' | 'fishing' | 'chat'
+  private field?: 'drive' | 'walk' | 'fishing' | 'chat'
+  private feet = new Footfalls()
+  private onFoot = false
   private fieldTime = -1
   private fieldCut = -1
   private nextCall = 0
@@ -282,7 +290,7 @@ export class AudioEngine {
     const out = filter ? source.connect(filter) : source
     out
       .connect(level)
-      .connect(spot ?? (moving === 'impact' ? this.mix.contact : moving ? this.mix.world : this.mix.master))
+      .connect(spot ?? (moving === 'impact' ? this.mix.contact : moving ? this.mix.vehicle : this.mix.master))
     if (spot) this.details.add(source)
     const release = () => {
       source.onended = null
@@ -327,7 +335,9 @@ export class AudioEngine {
         : sim.panel === 'fishing' || sim.panel === 'chat'
           ? sim.panel
           : !sim.panel && sim.driving
-            ? 'drive'
+            ? sim.walker
+              ? 'walk'
+              : 'drive'
             : undefined
     if (!mode && !this.field) return
     const reset = mode !== this.field || this.fieldCut !== sim.cameraCut || t - this.fieldTime > 0.48
@@ -343,7 +353,7 @@ export class AudioEngine {
     }
     if (!mode || (!reset && t - this.fieldTime < 0.082)) return
     this.fieldTime = t
-    const parked = mode !== 'drive'
+    const parked = mode === 'chat' || mode === 'fishing'
     const d = sim.car,
       c = sim.climate
     const place = islandSounds(d, right, c, sim.map?.living ?? [], t)
@@ -505,7 +515,8 @@ export class AudioEngine {
       return
     }
     const dt = t - this.lastUpdate
-    const reset = !this.live || sim.cameraCut !== this.cut || dt > 0.2
+    const walker = sim.walker
+    const reset = !this.live || this.onFoot !== !!walker || sim.cameraCut !== this.cut || dt > 0.2
     // The audio graph interpolates between targets, even on high-refresh displays.
     if (!reset && dt < 1 / 64 && d.gear === this.gear) return
     this.lastUpdate = t
@@ -517,65 +528,73 @@ export class AudioEngine {
       if (!this.live) p.setValueAtTime(value, t)
       else p.setTargetAtTime(value, t, tau)
     }
-    const model = sim.save.model
-    if (model !== this.model) {
-      this.model = model
-      g.firing.setPeriodicWave(g.timbres[model].firing)
-      g.crank.setPeriodicWave(g.timbres[model].crank)
-      param(g.body, motors[model].body)
-    }
-    const engine = powertrain(d, model, t)
-    param(g.firing.frequency, engine.firing, 0.026)
-    param(g.crank.frequency, engine.crank, 0.026)
-    param(g.cutoff, engine.cutoff, 0.043)
-    param(g.motor, engine.gain, d.shift ? 0.014 : 0.052)
-    param(g.intake, engine.intake)
-
-    const speed = Math.abs(d.speed),
-      fast = clamp(speed / 68)
-    const panel = d.surface === 'road' && !d.flight ? bridgePanel(d) : 0
-    if (!reset && !d.flight && speed > 7) {
-      if (
-        !motors[model].electric &&
-        this.gear > 0 &&
-        Math.abs(d.gear - this.gear) === 1 &&
-        t - this.lastShift > 0.32
-      ) {
-        const up = d.gear > this.gear
-        this.hiss(up && model === 1 ? 1830 : 790, 150, up ? 0.149 : 0.091, up ? 0.29 : 0.21, true)
-        this.beep(up ? 101 : 71, up ? 56 : 119, 0.111, 0.072, 'triangle', true)
-        this.lastShift = t
-      }
-      if (panel !== this.deck && t - this.lastSeam > 0.32) {
-        // The second axle follows the first at the actual speed over a joint.
-        this.hiss(530, 92, 0.13, 0.25 + 0.22 * fast, true)
-        this.hiss(417, 85, 0.112, 0.17 + 0.17 * fast, true, 2.65 / speed)
-        this.lastSeam = t
-      }
-    }
-    this.gear = d.gear
-    this.deck = panel
-
+    this.onFoot = !!walker
+    param(g.vehicle.gain, walker ? 0 : 1, 0.012)
     const c = sim.climate
-    const surface = contactSound(d, c.wet, !!panel)
-    param(g.roll.gain, surface.body, 0.041)
-    param(g.roll.hz, surface.bodyHz)
-    param(g.grain.gain, surface.grain, 0.044)
-    param(g.grain.hz, surface.grainHz)
-    param(g.gritRate, surface.rate)
-    if (surface.scrub > 0) param(g.skid.hz, surface.scrubHz + 86 * Math.sin(t * 22), 0.035)
-    param(g.skid.gain, surface.scrub, 0.038)
+    const speed = walker ? 0 : Math.abs(d.speed),
+      fast = clamp(speed / 68)
+    const panel = !walker && d.surface === 'road' && !d.flight ? bridgePanel(d) : 0
+    if (walker) {
+      this.gear = this.deck = 0
+      const foot = this.feet.update(walker, right, reset)
+      if (foot) this.spot(foot.kind, foot.pan, foot.gain)
+    } else {
+      const model = sim.save.model
+      if (model !== this.model) {
+        this.model = model
+        g.firing.setPeriodicWave(g.timbres[model].firing)
+        g.crank.setPeriodicWave(g.timbres[model].crank)
+        param(g.body, motors[model].body)
+      }
+      const engine = powertrain(d, model, t)
+      param(g.firing.frequency, engine.firing, 0.026)
+      param(g.crank.frequency, engine.crank, 0.026)
+      param(g.cutoff, engine.cutoff, 0.043)
+      param(g.motor, engine.gain, d.shift ? 0.014 : 0.052)
+      param(g.intake, engine.intake)
+
+      if (!reset && !d.flight && speed > 7) {
+        if (
+          !motors[model].electric &&
+          this.gear > 0 &&
+          Math.abs(d.gear - this.gear) === 1 &&
+          t - this.lastShift > 0.32
+        ) {
+          const up = d.gear > this.gear
+          this.hiss(up && model === 1 ? 1830 : 790, 150, up ? 0.149 : 0.091, up ? 0.29 : 0.21, true)
+          this.beep(up ? 101 : 71, up ? 56 : 119, 0.111, 0.072, 'triangle', true)
+          this.lastShift = t
+        }
+        if (panel !== this.deck && t - this.lastSeam > 0.32) {
+          // The second axle follows the first at the actual speed over a joint.
+          this.hiss(530, 92, 0.13, 0.25 + 0.22 * fast, true)
+          this.hiss(417, 85, 0.112, 0.17 + 0.17 * fast, true, 2.65 / speed)
+          this.lastSeam = t
+        }
+      }
+      this.gear = d.gear
+      this.deck = panel
+
+      const surface = contactSound(d, c.wet, !!panel)
+      param(g.roll.gain, surface.body, 0.041)
+      param(g.roll.hz, surface.bodyHz)
+      param(g.grain.gain, surface.grain, 0.044)
+      param(g.grain.hz, surface.grainHz)
+      param(g.gritRate, surface.rate)
+      if (surface.scrub > 0) param(g.skid.hz, surface.scrubHz + 86 * Math.sin(t * 22), 0.035)
+      param(g.skid.gain, surface.scrub, 0.038)
+    }
     const gust = c.wind * (0.79 + 0.21 * Math.sin(t * 0.83 + Math.sin(t * 0.53)))
     param(
       g.air.gain,
-      fast * (0.285 + (panel ? 0.108 : 0)) + gust * (0.05 + 0.073 * c.dust) + (d.boosting ? 0.201 : 0)
+      fast * (0.285 + (panel ? 0.108 : 0)) + gust * (0.05 + 0.073 * c.dust) + (!walker && d.boosting ? 0.201 : 0)
     )
     param(g.air.hz, 188 + 217 * fast + gust * 106)
     param(g.rain.gain, c.rain * (0.119 + 0.041 * fast), 0.18)
     if (c.rain > 0.001) param(g.rain.hz, 1518 + fast * 762 + Math.sin(t * 1.373) * 133, 0.12)
 
     this.right = right
-    const rubbing = scrapeLevel(d)
+    const rubbing = walker ? 0 : scrapeLevel(d)
     if (rubbing > 0) {
       const m = materials[collisionMaterial(d.hitKind)]
       const roughness = 0.88 + 0.17 * Math.sin(d.wheel * 1.053) + 0.073 * Math.sin(d.wheel * 3.107)

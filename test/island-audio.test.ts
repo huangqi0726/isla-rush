@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import * as T from 'three/webgpu'
 import { citizens } from '../src/core/residents'
+import { stepLength } from '../src/core/gait'
 import { spawn } from '../src/core/roads'
 import {
+  Footfalls,
   islandSounds,
   listenerRight,
   renderSpot,
@@ -17,6 +19,7 @@ import { Climate } from '../src/game/climate'
 import { driver } from '../src/game/drive'
 import { defaultSave } from '../src/game/save'
 import type { Cue, Simulation } from '../src/game/sim'
+import type { Walker } from '../src/game/walking'
 import { Fishing } from '../src/view/fishing'
 
 test('short spot samples are bounded, click-free at both ends and contain no excessive high-frequency energy', () => {
@@ -44,8 +47,8 @@ test('short spot samples are bounded, click-free at both ends and contain no exc
     assert.ok(difference / energy < 0.34, name)
     signatures.add(Math.round((difference / energy) * 1000))
   }
-  assert.equal(signatures.size, 7)
-  assert.ok(bytes < 240 * 1024)
+  assert.equal(signatures.size, Object.keys(spotDurations).length)
+  assert.ok(bytes < 336 * 1024)
 })
 
 test('regional encounters respect the shore, actual market and camera, and thin out at speed or after dark', () => {
@@ -279,4 +282,114 @@ test('wildlife is sparse and no active spot survives a pause, disabled sound or 
   assert.ok(ctx.sources.at(-1)!.disconnected)
   assert.equal(ctx.gains[0].gain.value, 0)
   assert.equal(ctx.state, 'suspended')
+})
+
+function pedestrian(speed = 2.52): Walker {
+  return {
+    ...driver(spawn),
+    speed,
+    h: 0,
+    boosting: speed > 3,
+    stride: 0,
+    grounded: true,
+    jumpHeld: false,
+    vx: 0,
+    vz: -speed,
+  }
+}
+
+test('steps follow travelled metres and the animated gait at walking and running speeds', () => {
+  const forward = listenerRight(0),
+    back = listenerRight(Math.PI)
+  for (const speed of [2.52, 6.12]) {
+    const actor = pedestrian(speed),
+      feet = new Footfalls()
+    const step = stepLength(speed)
+    assert.equal(feet.update(actor, forward, true), undefined)
+    actor.stride = 0.9 * step
+    assert.equal(feet.update(actor, forward), undefined)
+    actor.stride = step * 1.002
+    const left = feet.update(actor, forward)!
+    assert.equal(left.kind, 'stepRoad')
+    actor.stride += step
+    const right = feet.update(actor, forward)!
+    assert.equal(left.pan, -right.pan)
+    actor.stride += step
+    assert.equal(feet.update(actor, back)!.pan, right.pan)
+    actor.grounded = false
+    assert.equal(feet.update(actor, forward), undefined)
+    actor.grounded = true
+    const landing = feet.update(actor, forward)!
+    assert.ok(landing.gain > left.gain && landing.pan === 0)
+    assert.equal(feet.update(actor, forward), undefined)
+    actor.stride += 74
+    assert.equal(feet.update(actor, forward), undefined)
+  }
+})
+
+test('grass, loose soils, snow, tarmac and shallow water choose different contact sounds', () => {
+  const actor = pedestrian(),
+    feet = new Footfalls(),
+    right = listenerRight(0)
+  for (const [ground, clip] of [
+    ['road', 'stepRoad'],
+    ['dirt', 'stepDirt'],
+    ['grass', 'stepGrass'],
+    ['snow', 'stepSnow'],
+    ['ice', 'stepSnow'],
+    ['sand', 'stepDirt'],
+    ['loam', 'stepDirt'],
+  ] as const) {
+    actor.surface = ground
+    actor.stride += 0.773
+    assert.equal(feet.update(actor, right)!.kind, clip)
+  }
+  actor.shallow = true
+  actor.stride += 0.773
+  assert.equal(feet.update(actor, right)!.kind, 'stepWater')
+})
+
+test('parking silences vehicle-only sounds, preserves scenery and never replays steps from a menu', t => {
+  const { sim, ctx, engine } = probe(t)
+  const [, world, ambient, vehicle] = ctx.gains
+  const walker = pedestrian()
+  sim.car.speed = 14
+  sim.car.slide = 0.91
+  engine.update(sim)
+  assert.equal(vehicle.gain.value, 1)
+  const initial = ctx.sources.length
+  const car = sim.car
+  Object.assign(sim, { parked: car, car: walker, walker })
+  engine.update(sim)
+  assert.deepEqual(
+    [world, ambient, vehicle].map(bus => bus.gain.value),
+    [1, 1, 0]
+  )
+  for (let i = 0; i < 100; i++) {
+    walker.stride += walker.speed * 0.02
+    ctx.tick(0.02)
+    engine.update(sim)
+  }
+  const steps = Math.floor(walker.stride / stepLength(walker.speed))
+  assert.equal(ctx.sources.length, initial + steps)
+  for (const panel of ['chat', 'pause'] as const) {
+    sim.panel = panel
+    for (let i = 0; i < 8; i++) {
+      walker.stride += 0.85
+      ctx.tick(0.11)
+      engine.update(sim)
+    }
+    assert.equal(ambient.gain.value, panel === 'chat' ? 1 : 0)
+    assert.equal(world.gain.value, 0)
+    assert.equal(ctx.sources.length, initial + steps)
+  }
+  sim.panel = null
+  engine.update(sim)
+  assert.equal(ctx.sources.length, initial + steps)
+  Object.assign(sim, { walker: undefined, parked: null, car })
+  engine.update(sim)
+  assert.deepEqual(
+    [world, ambient, vehicle].map(bus => bus.gain.value),
+    [1, 1, 1]
+  )
 })

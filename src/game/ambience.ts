@@ -4,9 +4,11 @@ import { coastDistance } from '../core/land'
 import { clamp, dist, mix, randomSeed, smooth, TAU, type Point } from '../core/math'
 import { bridges } from '../core/roads'
 import { citizens } from '../core/residents'
+import { stepLength } from '../core/gait'
 import { waterfront } from '../core/world'
 import type { Climate } from './climate'
 import type { Driver } from './drive'
+import type { Walker } from './walking'
 
 // Firing pulses per revolution, crank resonances and exhaust harmonics, in carSpecs order.
 // Both oscillators stay phase-continuous through shifts, including on a held throttle.
@@ -322,8 +324,50 @@ export function islandSounds(car: Driver, right: Point, climate: Climate, sites:
   } as const
 }
 
+// Distance follows the same footfall phase as the animated character. Do
+// not repay skipped steps after a cut, a menu, or an airborne interval.
+export class Footfalls {
+  private measured = 0
+  private phase = 0
+  private side = 1
+  private grounded = true
+  update(person: Walker, right: Point, reset = false) {
+    const distance = person.stride - this.measured
+    const landed = !this.grounded && person.grounded
+    this.measured = person.stride
+    this.grounded = person.grounded
+    if (reset || distance < 0 || distance > 1.65) {
+      this.phase = 0
+      this.side = 1
+      return
+    }
+    if (!person.grounded) return
+    if (!landed) {
+      if (distance <= 0 || Math.abs(person.speed) < 0.086) return
+      this.phase += distance / stepLength(person.speed)
+      if (this.phase < 1) return
+      this.phase -= 1
+    } else this.phase = 0
+    const kind = person.shallow
+      ? 'stepWater'
+      : person.surface === 'road'
+        ? 'stepRoad'
+        : person.surface === 'snow' || person.surface === 'ice'
+          ? 'stepSnow'
+          : person.surface === 'grass'
+            ? 'stepGrass'
+            : 'stepDirt'
+    const pan = this.side * 0.147 * (Math.cos(person.h) * right.x + Math.sin(person.h) * right.z)
+    this.side = -this.side
+    const gain = landed
+      ? 0.184
+      : (person.boosting ? 0.143 : 0.102) * (0.671 + 0.329 * smooth(0, 2.5, Math.abs(person.speed)))
+    return { kind, pan: landed ? 0 : pan, gain } as const
+  }
+}
+
 // Short, mono samples rendered on first use at 24 kHz. The whole cache is
-// under 240 KiB. All envelopes start and end at zero, including a gear tooth.
+// under 336 KiB. All envelopes start and end at zero, including a gear tooth.
 export const spotDurations = {
   floatSplash: 0.261,
   fishBite: 0.346,
@@ -332,6 +376,11 @@ export const spotDurations = {
   gull: 0.579,
   warbler: 0.281,
   stall: 0.251,
+  stepRoad: 0.161,
+  stepDirt: 0.176,
+  stepGrass: 0.187,
+  stepSnow: 0.218,
+  stepWater: 0.211,
 }
 export type SpotSound = keyof typeof spotDurations
 export const spotRate = 24000
@@ -355,7 +404,46 @@ export function renderSpot(kind: SpotSound, samples: Float32Array) {
       samples[offset + j] += env * (Math.sin(phase) * ring + (lo - body) * noise)
     }
   }
-  if (kind === 'reel') {
+  if (kind.startsWith('step')) {
+    // The heel seats first. The softer second contact is the rolling toe;
+    // grass brushes, compacted snow and loose grit then release differently.
+    const road = kind === 'stepRoad',
+      snow = kind === 'stepSnow',
+      water = kind === 'stepWater',
+      grass = kind === 'stepGrass'
+    impulse(
+      0,
+      road ? 0.087 : 0.138,
+      road ? 184 : water ? 167 : 135,
+      road ? -104 : -61,
+      road ? 0.492 : grass ? 0.212 : 0.326,
+      water ? 0.61 : road ? 0.317 : 0.272
+    )
+    impulse(
+      road ? 0.049 : 0.067,
+      road ? 0.097 : 0.108,
+      road ? 293 : 143,
+      -82,
+      road ? 0.172 : 0.084,
+      grass ? 0.324 : 0.186
+    )
+    if (water) {
+      for (let i = 0; i < 7; i++) impulse(0.014 + random() * 0.078, 0.084, 483 + random() * 294, 701, 0.093, 0.309)
+    } else if (!road) {
+      const count = snow ? 21 : grass ? 12 : 8
+      for (let i = 0; i < count; i++) {
+        const start = 0.012 + random() * (snow ? 0.138 : 0.098)
+        impulse(
+          start,
+          snow ? 0.069 : grass ? 0.057 : 0.037,
+          (grass ? 532 : 827) + random() * 556,
+          -436,
+          snow ? 0.053 : 0.019,
+          grass ? 0.238 : snow ? 0.267 : 0.398
+        )
+      }
+    }
+  } else if (kind === 'reel') {
     for (let j = 0; j < 8; j++) {
       const strength = (j % 2 ? 0.71 : 0.96) * (1 - j / 14)
       impulse(0.0153 * j + 0.00113 * j * j, 0.037, 840 + random() * 240, -413, 0.28 * strength, 0.781 * strength)
@@ -411,10 +499,13 @@ export function renderSpot(kind: SpotSound, samples: Float32Array) {
   // Dampen the high-frequency edge of water spray and the spool's repeated
   // clicks before normalising. A slower playback rate can soften them further.
   let peak = 0.01,
-    soft = 0
+    soft = 0,
+    offset = 0
   for (let i = 0; i < samples.length; i++) {
     soft += (samples[i] - soft) * 0.584
-    samples[i] = soft * Math.min(1, i / 31, (samples.length - i - 1) / 132)
+    // Remove the low-frequency bias from short heel and toe impulses.
+    offset += (soft - offset) * 0.0074
+    samples[i] = (soft - offset) * Math.min(1, i / 31, (samples.length - i - 1) / 132)
     peak = Math.max(peak, Math.abs(samples[i]))
   }
   for (let i = 0; i < samples.length; i++) samples[i] *= 0.84 / peak
