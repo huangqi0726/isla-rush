@@ -5,6 +5,7 @@ import type { Driver } from './drive'
 // over several steps instead of rotating the whole collision box in one tick.
 export function contactStep(d: Driver, dt: number) {
   d.impact = 0
+  d.blocked = Math.max(0, d.blocked - dt)
   d.impactLock = Math.max(0, d.impactLock - dt)
   if (d.scrape > 0) d.scrape = d.scrape < 0.003 ? 0 : d.scrape * Math.exp(-dt * 11)
   if (d.crash > 0) d.crash = d.crash < 0.0005 ? 0 : d.crash * Math.exp(-dt * 6.8)
@@ -87,6 +88,7 @@ export function hit(d: Driver, nx: number, nz: number, penetration: number, elas
   const reversing = d.speed * sign < 0
   const speed = reversing ? Math.min(rebound, magnitude) : magnitude * Math.cos(excess)
   d.speed = speed < 0.035 ? 0 : clamp(sign * speed, -16, 90)
+  if (closing > 0.012 && Math.abs(d.speed) < 2.8) d.blocked = 0.35
   d.vel = d.h + clamp(turn, -0.956, 0.956)
   impulse(
     d,

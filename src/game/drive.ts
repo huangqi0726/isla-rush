@@ -65,6 +65,7 @@ export interface Driver extends Pose {
   normalX: number
   normalZ: number
   collisionTurn: number
+  blocked: number
   cargo: number
   lastRamp: number
   rampClock: number
@@ -135,6 +136,7 @@ export function driver(p: Pose): Driver {
     normalX: 0,
     normalZ: 0,
     collisionTurn: 0,
+    blocked: 0,
     cargo: 0,
     lastRamp: -1,
     rampClock: 0,
@@ -390,9 +392,17 @@ export function drive(
   contactStep(d, dt)
   d.steer = damp(d.steer, input.steer, input.steer === 0 ? 13 : 8.8, dt)
   d.slide = damp(d.slide, input.handbrake && a > 7 ? 1 : 0, input.handbrake ? 7.5 : 3.68, dt)
-  const speedFactor = smooth(0, 8, a)
+  let wheelTurn = smooth(0, 8, a) * Math.sign(d.speed)
+  // A bumper that is jammed against a solid can still pivot on its outside
+  // wheel. Use the requested drive direction even when repeated contact
+  // reduces speed to zero. Releasing either pedal or steering ends the aid.
+  const pedal = input.throttle - input.brake
+  if (d.blocked > 0 && input.steer && !air && !input.handbrake && Math.abs(pedal) > 0.08 && a < 4) {
+    const support = smooth(0, 0.18, d.blocked) * smooth(4, 1.45, a) * smooth(0.08, 0.65, Math.abs(pedal))
+    wheelTurn = mix(wheelTurn, Math.sign(pedal) * 0.68, support)
+  }
   const steerLimit = mix(1.83, 0.608, smooth(8, 60, a))
-  const target = d.steer * speedFactor * steerLimit * (1 + d.slide * 0.77) * Math.sign(d.speed) * car.steer
+  const target = d.steer * wheelTurn * steerLimit * (1 + d.slide * 0.77) * car.steer
   d.yaw = damp(d.yaw, air ? target * 0.27 : target, air ? 3.56 : 11.2 - d.slide * 6.18, dt)
   d.h += d.yaw * dt
   d.vel += angle(d.h - d.vel) * (1 - Math.exp(-dt * (air ? 0.414 : mix(11.7 * traction, 1.94, d.slide))))

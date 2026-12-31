@@ -102,3 +102,30 @@ test('repeated stationary contact does not bounce, spin, or accumulate energy', 
     assert.equal(d.h, 0)
   }
 })
+
+test('a pressed bumper can steer clear in either gear without passing through walls or trunks', () => {
+  for (const model of carSpecs.keys())
+    for (const direction of [-1, 1])
+      for (const steer of [-1, 1])
+        for (const trunk of [false, true]) {
+          const road = roadById.丙秋.at(58)
+          const car = driver({ ...road, h: 0 }),
+            hull = hulls[model]
+          const world = new CollisionWorld()
+          const z = road.z - direction * (hull.length + 0.52)
+          if (trunk) world.addCollider({ x: road.x, z }, 0.5, 'tree', 15)
+          else world.addWall({ x: road.x - 45, z }, { x: road.x + 45, z }, 0.5, 'rail', 2)
+          const input = { ...neutral(), throttle: Number(direction === 1), brake: Number(direction === -1) }
+          const label = JSON.stringify({ model, direction, steer, trunk })
+          for (let tick = 0; tick < 320; tick++) {
+            if (tick === 60) {
+              assert.equal(car.h, 0, label)
+              assert.ok(car.blocked > 0, label)
+            }
+            input.steer = tick >= 60 && Math.abs(car.h) < 1.55 ? steer : 0
+            drive(car, input, carSpecs[model], world as ObjectMap, 0.01)
+            assert.ok(!contact(car, hull, world.obstacles[0]), label)
+          }
+          assert.ok((car.x - road.x) * steer > 4.5 && direction * car.speed > 4, label)
+        }
+})
